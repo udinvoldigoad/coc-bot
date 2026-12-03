@@ -1,0 +1,349 @@
+"""Test strategy: mock LLM, tanpa .env dan tanpa panggilan API asli."""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+import logging
+import time
+
+import pytest
+
+from core.contracts import Action, BattlePlan, Side, SpawnPoint, Strategy
+from core.fakes import sample_army, sample_base
+from strategy import LLMStrategy, rule_based_plan
+from strategy import config
+from strategy.geometry import path_point, usable_spawn_points
+from strategy.llm import LLMConfigError, make_openai_llm
+from strategy.parse import PlanError, extract_json, parse_plan
+from strategy.prompt import build_messages
+
+
+class MockLLM:
+    """Mengembalikan jawaban berurutan; elemen Exception dilempar."""
+
+    def __init__(self, *responses):
+        self.responses = list(responses)
+        self.calls: list[tuple[list[dict], float]] = []
+
+    def __call__(self, messages, timeout):
+        self.calls.append((messages, timeout))
+        r = self.responses[min(len(self.calls) - 1, len(self.responses) - 1)]
+        if isinstance(r, BaseException):
+            raise r
+        return r
+
+
+def plan_json(actions, reasoning="tes"):
+    return json.dumps({"reasoning": reasoning, "actions": actions})
+
+
+GOOD = plan_json([
+    {"t_ms": 0, "type": "deploy", "unit": "valkyrie", "spawn_id": 4, "count": 6},
+    {"t_ms": 0, "type": "deploy", "unit": "valkyrie", "spawn_id": 5, "count": 6},
+    {"t_ms": 500, "type": "deploy", "unit": "wall_wrecker", "spawn_id": 4},
+    {"t_ms": 2000, "type": "deploy", "unit": "barbarian_king", "spawn_id": 5},
+    {"t_ms": 3000, "type": "spell", "unit": "rage", "target": "PATH1", "count": 1},
+    {"t_ms": 3500, "type": "spell", "unit": "lightning", "target": "D1", "count": 3},
+    {"t_ms": 6000, "type": "hero_ability", "unit": "barbarian_king"},
+])
+
+
+@pytest.fixture
+def base():
+    return sample_base()
+
+
+@pytest.fixture
+def army():
+    return sample_army()
+
+
+def no_factory():
+    raise AssertionError("factory tidak boleh dipanggil saat llm diberikan")
+
+
+# ---------- jalur LLM ----------
+
+def test_satisfies_strategy_protocol():
+    s: Strategy = LLMStrategy(llm=MockLLM(GOOD))
+    assert hasattr(s, "plan_attack")
+
+
+def test_valid_llm_plan_maps_ids_to_coordinates(base, army):
+    llm = MockLLM(GOOD)
+    strat = LLMStrategy(llm=llm, llm_factory=no_factory)
+    plan = strat.plan_attack(base, army)
+
+    assert strat.last_fallback_reason is None
+    assert len(llm.calls) == 1
+    assert plan.reasoning == "tes"
+    by_id = {sp.id: sp.pos for sp in base.spawn_points}
+    deploys = [a for a in plan.actions if a.type == "deploy"]
+    assert deploys[0] == Action(0, "deploy", "valkyrie", by_id[4], 6)
+    assert {a.pos for a in deploys} <= set(by_id.values())
+
+    rage = next(a for a in plan.actions if a.unit == "rage")
+    origin = ((by_id[4][0] + by_id[5][0]) // 2, (by_id[4][1] + by_id[5][1]) // 2)
+    assert rage.pos == path_point(origin, base.core_center, 1)
+    lightning = next(a for a in plan.actions if a.unit == "lightning")
+    assert lightning.pos == base.defenses[1].bbox.center
+    assert plan.actions[-1].type == "end"
+    assert plan.actions[-1].t_ms == 6000
+
+
+def test_path2_is_two_thirds(base, army):
+    text = plan_json([
+        {"t_ms": 0, "type": "deploy", "unit": "valkyrie", "spawn_id": 0, "count": 1},
+        {"t_ms": 0, "type": "deploy", "unit": "valkyrie", "spawn_id": 0, "count": 1},
+        {"t_ms": 0, "type": "deploy", "unit": "wizard", "spawn_id": 2, "count": 1},
+        {"t_ms": 100, "type": "spell", "unit": "rage", "target": "path2"},
+    ])
+    plan = parse_plan(text, base, army, base.spawn_points).actions
+    origin = base.spawn_points[0].pos  # sisi utama TOP_LEFT (2 deploy), spawn 0 saja
+    assert plan[-2].pos == path_point(origin, base.core_center, 2)
+
+
+def test_actions_sorted_by_t_ms(base, army):
+    text = plan_json([
+        {"t_ms": 3000, "type": "spell", "unit": "lightning", "target": "TH"},
+        {"t_ms": 0, "type": "deploy", "unit": "wizard", "spawn_id": 1, "count": 2},
+    ])
+    plan = parse_plan(text, base, army, base.spawn_points)
+    assert [a.t_ms for a in plan.actions] == [0, 3000, 3000]
+    assert plan.actions[1].pos == base.town_hall.bbox.center
+    BattlePlan(plan.actions)  # tidak menurun
+
+
+@pytest.mark.parametrize("prefix, suffix", [
+    ("```json\n", "\n```"),
+    ("Ini plannya:\n", "\nSemoga menang!"),
+    ("<think>pakai { sisi } kiri</think>", ""),
+])
+def test_extract_json_from_wrapped_text(prefix, suffix, base, army):
+    text = prefix + GOOD + suffix
+    plan = LLMStrategy(llm=MockLLM(text)).plan_attack(base, army)
+    assert plan.reasoning == "tes"
+
+
+def test_retry_once_then_valid(base, army):
+    llm = MockLLM("bukan json", GOOD)
+    strat = LLMStrategy(llm=llm)
+    plan = strat.plan_attack(base, army)
+    assert strat.last_fallback_reason is None
+    assert len(llm.calls) == 2
+    retry_msgs = llm.calls[1][0]
+    assert retry_msgs[-2] == {"role": "assistant", "content": "bukan json"}
+    assert "tidak valid" in retry_msgs[-1]["content"]
+    assert plan.reasoning == "tes"
+
+
+def test_invalid_after_retry_falls_back(base, army, caplog):
+    llm = MockLLM("{rusak", '{"actions": "x"}')
+    strat = LLMStrategy(llm=llm)
+    with caplog.at_level(logging.WARNING, logger="strategy.planner"):
+        plan = strat.plan_attack(base, army)
+    assert len(llm.calls) == 2
+    assert "invalid setelah 1 retry" in strat.last_fallback_reason
+    assert "fallback rule-based" in plan.reasoning
+    assert any("fallback rule-based" in r.message for r in caplog.records)
+
+
+def test_request_error_falls_back_without_retry(base, army):
+    llm = MockLLM(ConnectionError("down"))
+    strat = LLMStrategy(llm=llm)
+    plan = strat.plan_attack(base, army)
+    assert len(llm.calls) == 1
+    assert "request LLM gagal" in strat.last_fallback_reason
+    assert "ConnectionError" in plan.reasoning
+
+
+def test_sdk_timeout_error_falls_back(base, army):
+    class APITimeoutError(Exception):
+        pass
+
+    strat = LLMStrategy(llm=MockLLM(APITimeoutError("lambat")))
+    strat.plan_attack(base, army)
+    assert strat.last_fallback_reason.startswith("timeout")
+
+
+def test_hard_deadline_when_llm_hangs(base, army):
+    def slow(messages, timeout):
+        time.sleep(3)
+        return GOOD
+
+    strat = LLMStrategy(llm=slow, total_timeout_s=1.2)
+    t0 = time.monotonic()
+    plan = strat.plan_attack(base, army)
+    assert time.monotonic() - t0 < 2.0
+    assert strat.last_fallback_reason.startswith("timeout")
+    assert any(a.type == "deploy" for a in plan.actions)
+
+
+def test_timeout_passed_is_remaining_budget(base, army):
+    llm = MockLLM("x", GOOD)
+    LLMStrategy(llm=llm, total_timeout_s=10).plan_attack(base, army)
+    t1, t2 = llm.calls[0][1], llm.calls[1][1]
+    assert 9 < t1 <= 10 and t2 <= t1
+
+
+def test_missing_env_falls_back(base, army, monkeypatch):
+    def factory():
+        raise LLMConfigError("env belum diisi: LLM_BASE_URL")
+
+    strat = LLMStrategy(llm_factory=factory)
+    plan = strat.plan_attack(base, army)
+    assert "env belum diisi" in strat.last_fallback_reason
+    assert plan.actions[-1].type == "end"
+
+
+def test_make_openai_llm_requires_env(monkeypatch):
+    monkeypatch.setattr(config, "ENV_FILES", ())
+    for k in (config.ENV_BASE_URL, config.ENV_API_KEY, config.ENV_MODEL):
+        monkeypatch.delenv(k, raising=False)
+    with pytest.raises(LLMConfigError, match="LLM_BASE_URL"):
+        make_openai_llm()
+
+
+def test_make_openai_llm_builds_client_without_network(monkeypatch):
+    monkeypatch.setattr(config, "ENV_FILES", ())
+    monkeypatch.setenv(config.ENV_BASE_URL, "http://localhost:1/v1")
+    monkeypatch.setenv(config.ENV_API_KEY, "dummy")
+    monkeypatch.setenv(config.ENV_MODEL, "combo-x")
+    assert callable(make_openai_llm())
+
+
+# ---------- validasi ----------
+
+@pytest.mark.parametrize("action, msg", [
+    ({"t_ms": 0, "type": "deploy", "unit": "valkyrie", "spawn_id": 99, "count": 1}, "spawn_id 99 tidak ada"),
+    ({"t_ms": 0, "type": "deploy", "unit": "valkyrie", "pos": [10, 10], "count": 1}, "spawn_id None tidak ada"),
+    ({"t_ms": 0, "type": "deploy", "unit": "golem", "spawn_id": 0}, "tidak ada di army"),
+    ({"t_ms": 0, "type": "deploy", "unit": "archer_queen", "spawn_id": 0}, "tidak ready"),
+    ({"t_ms": 0, "type": "deploy", "unit": "valkyrie", "spawn_id": 0, "count": 13}, "melebihi"),
+    ({"t_ms": 0, "type": "deploy", "unit": "rage", "spawn_id": 0}, "adalah spell"),
+    ({"t_ms": 0, "type": "spell", "unit": "valkyrie", "target": "TH"}, "bukan spell"),
+    ({"t_ms": 0, "type": "spell", "unit": "lightning", "target": "D5"}, "D0..D1"),
+    ({"t_ms": 0, "type": "spell", "unit": "lightning", "target": [100, 200]}, "target string"),
+    ({"t_ms": 0, "type": "spell", "unit": "lightning", "target": "PATH1"}, "PATH hanya untuk"),
+    ({"t_ms": 0, "type": "spell", "unit": "rage", "target": "PATH3"}, "PATH1..PATH2"),
+    ({"t_ms": 0, "type": "hero_ability", "unit": "valkyrie"}, "hanya untuk hero"),
+    ({"t_ms": 0, "type": "hero_ability", "unit": "barbarian_king"}, "sebelum hero itu di-deploy"),
+    ({"t_ms": -1, "type": "wait"}, "t_ms"),
+    ({"t_ms": 0, "type": "nuke"}, "tidak dikenal"),
+])
+def test_invalid_action_rejected(action, msg, base, army):
+    ok = {"t_ms": 0, "type": "deploy", "unit": "wizard", "spawn_id": 0, "count": 1}
+    with pytest.raises(PlanError) as ei:
+        parse_plan(plan_json([ok, action]), base, army, base.spawn_points)
+    assert any(msg in e for e in ei.value.errors), ei.value.errors
+
+
+def test_plan_without_deploy_rejected(base, army):
+    with pytest.raises(PlanError, match="minimal satu deploy"):
+        parse_plan(plan_json([{"t_ms": 0, "type": "wait"}]), base, army, base.spawn_points)
+
+
+def test_count_accumulates_across_actions(base, army):
+    acts = [{"t_ms": 0, "type": "spell", "unit": "lightning", "target": "D0", "count": 2}] * 2
+    acts = [{"t_ms": 0, "type": "deploy", "unit": "wizard", "spawn_id": 0}] + acts
+    with pytest.raises(PlanError, match="melebihi"):
+        parse_plan(plan_json(acts), base, army, base.spawn_points)
+
+
+def test_extract_json_empty():
+    with pytest.raises(PlanError):
+        extract_json("   ")
+
+
+# ---------- hidden_bottom ----------
+
+def _base_with_covered_spawn():
+    b = sample_base()
+    covered = SpawnPoint(id=8, pos=(800, 960), side=Side.BOTTOM_LEFT)  # di area bar troop (y slot = 1000)
+    return dataclasses.replace(b, spawn_points=[*b.spawn_points, covered])
+
+
+def test_hidden_bottom_drops_spawns_under_troop_bar(army):
+    b = _base_with_covered_spawn()
+    assert 8 not in {sp.id for sp in usable_spawn_points(b, army)}
+    visible = dataclasses.replace(b, hidden_bottom=False)
+    assert 8 in {sp.id for sp in usable_spawn_points(visible, army)}
+
+
+def test_hidden_bottom_spawn_not_in_prompt_and_rejected(army):
+    b = _base_with_covered_spawn()
+    spawns = usable_spawn_points(b, army)
+    user = build_messages(b, army, spawns)[1]["content"]
+    assert '"id": 8' not in user
+    assert "hidden_bottom" in user
+    text = plan_json([{"t_ms": 0, "type": "deploy", "unit": "wizard", "spawn_id": 8}])
+    with pytest.raises(PlanError, match="tertutup bar troop"):
+        parse_plan(text, b, army, spawns)
+
+
+def test_rule_based_never_uses_covered_spawn(army):
+    b = _base_with_covered_spawn()
+    plan = rule_based_plan(b, army)
+    assert (800, 960) not in {a.pos for a in plan.actions}
+
+
+# ---------- rule-based ----------
+
+def test_rule_based_attacks_from_weak_side(base, army):
+    plan = rule_based_plan(base, army)
+    weak = {sp.pos for sp in base.spawn_points_on(base.weak_side)}
+    deploys = [a for a in plan.actions if a.type == "deploy"]
+    assert deploys and all(a.pos in weak for a in deploys)
+    assert "BOTTOM_LEFT" in plan.reasoning
+
+
+def test_rule_based_order_and_counts(base, army):
+    plan = rule_based_plan(base, army)
+    deploys = [a for a in plan.actions if a.type == "deploy"]
+    first_hero = min(a.t_ms for a in deploys if a.unit == "barbarian_king")
+    last_troop = max(a.t_ms for a in deploys if a.unit in ("valkyrie", "wizard"))
+    assert first_hero > last_troop
+    assert sum(a.count for a in deploys if a.unit == "valkyrie") == 12
+    assert all(a.unit != "archer_queen" for a in plan.actions)  # tidak ready
+    assert any(a.type == "hero_ability" and a.unit == "barbarian_king" for a in plan.actions)
+    assert plan.actions[-1].type == "end"
+
+
+def test_rule_based_spells(base, army):
+    plan = rule_based_plan(base, army)
+    spells = {a.unit: a for a in plan.actions if a.type == "spell"}
+    side = base.spawn_points_on(base.weak_side)
+    origin = (sum(sp.pos[0] for sp in side) // len(side), sum(sp.pos[1] for sp in side) // len(side))
+    assert spells["rage"].pos == path_point(origin, base.core_center, config.RULE_PATH_SPELL_INDEX["rage"])
+    assert spells["lightning"].pos in {d.bbox.center for d in base.defenses}
+    assert spells["lightning"].count == 3
+
+
+def test_rule_based_side_without_weak_side(army):
+    b = dataclasses.replace(sample_base(), weak_side=None)
+    plan = rule_based_plan(b, army)
+    assert any(a.type == "deploy" for a in plan.actions)
+
+
+def test_rule_based_no_spawns(army):
+    b = dataclasses.replace(sample_base(), spawn_points=[])
+    plan = rule_based_plan(b, army)
+    assert [a.type for a in plan.actions] == ["end"]
+
+
+def test_llm_strategy_no_spawns_falls_back(army):
+    b = dataclasses.replace(sample_base(), spawn_points=[])
+    llm = MockLLM(GOOD)
+    strat = LLMStrategy(llm=llm)
+    strat.plan_attack(b, army)
+    assert not llm.calls
+    assert "spawn point" in strat.last_fallback_reason
+
+
+@pytest.mark.parametrize("size", [(1600, 720), (3200, 1440)])
+def test_other_resolutions(size):
+    b, a = sample_base(size), sample_army(size)
+    for plan in (rule_based_plan(b, a), LLMStrategy(llm=MockLLM(GOOD)).plan_attack(b, a)):
+        w, h = size
+        assert all(0 <= x < w and 0 <= y < h for x, y in (act.pos for act in plan.actions if act.pos))
