@@ -28,8 +28,15 @@ Frame default `FakeDevice` hanya buffer hitam; test vision tetap pakai fixture a
 
 - Python 3.11+, virtualenv di `.venv/`, dependensi di `requirements.txt`.
 - Test pakai `pytest`. Jalankan `pytest -q` sebelum selesai; semua harus lulus.
-- Data uji ada di `tests/fixtures/` (`bases/` = screenshot base musuh, `army/` = bar troop).
+- Data uji ada di `tests/fixtures/`:
+  - `bases/` = screenshot base musuh FULL (sudah zoom out, `fully_visible=True`)
+  - `bases_zoomed/` = screenshot base musuh terzoom / batas terpotong (`fully_visible=False`)
+  - `army/` = bar troop
+
 Resolusi referensi 2400x1080. Jangan hardcode koordinat absolut; skalakan dari ukuran layar.
+- **Zoom out sebelum analisis.** Pipeline memanggil `device.zoom_out()` sebelum screenshot
+base. Vision WAJIB mengisi `BaseAnalysis.fully_visible`; kalau False, pipeline
+`zoom_out()` lagi, screenshot ulang, dan analisis ulang.
 - **Bebas bahasa game.** Bot harus jalan di bahasa game apa pun. DILARANG deteksi UI
 lewat teks/OCR kata. Pakai template IKON (crop tanpa teks), warna + bentuk tombol,
 dan posisi relatif. Angka (loot, biaya) dibaca pakai template digit 0-9.

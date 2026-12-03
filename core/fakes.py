@@ -65,7 +65,10 @@ _REF_SPAWNS: dict[Side, list[Point]] = {
 }
 
 
-def sample_base(screen_size: tuple[int, int] = REFERENCE_SIZE) -> BaseAnalysis:
+def sample_base(
+    screen_size: tuple[int, int] = REFERENCE_SIZE,
+    fully_visible: bool = True,
+) -> BaseAnalysis:
     """BaseAnalysis contoh yang valid: TH di tengah, 2 defense, 8 spawn point."""
     spawns: list[SpawnPoint] = []
     for side, pts in _REF_SPAWNS.items():
@@ -74,6 +77,7 @@ def sample_base(screen_size: tuple[int, int] = REFERENCE_SIZE) -> BaseAnalysis:
     return BaseAnalysis(
         screen_size=screen_size,
         town_hall=Detection("TownHall", _scale_bbox(1150, 490, 100, 100, screen_size), 0.95),
+        fully_visible=fully_visible,
         defenses=[
             Detection("AirDefense", _scale_bbox(1000, 400, 70, 70, screen_size), 0.88),
             Detection("WizardTower", _scale_bbox(1300, 600, 60, 60, screen_size), 0.81),
@@ -162,23 +166,48 @@ class FakeDevice:
     def screen_size(self) -> tuple[int, int]:
         return self._size
 
+    def zoom_out(self) -> None:
+        self.calls.append(Call("zoom_out", ()))
+
+    @property
+    def zoom_outs(self) -> int:
+        return sum(1 for c in self.calls if c.name == "zoom_out")
+
 
 class FakeVision:
-    """Vision palsu: mengembalikan BaseAnalysis/army yang disiapkan dan merekam input."""
+    """Vision palsu: mengembalikan BaseAnalysis/army yang disiapkan dan merekam input.
+
+    `base` boleh satu BaseAnalysis atau urutan BaseAnalysis: tiap panggilan
+    `analyze_base` mengambil elemen berikutnya, elemen terakhir dipakai terus.
+    Berguna untuk mensimulasikan base terpotong -> zoom_out -> base utuh.
+    """
 
     def __init__(
         self,
-        base: BaseAnalysis | None = None,
+        base: BaseAnalysis | Sequence[BaseAnalysis] | None = None,
         army: list[ArmySlot] | None = None,
     ) -> None:
-        self.base = base if base is not None else sample_base()
+        if base is None:
+            self.bases: list[BaseAnalysis] = [sample_base()]
+        elif isinstance(base, BaseAnalysis):
+            self.bases = [base]
+        else:
+            self.bases = list(base)
+            if not self.bases:
+                raise ValueError("FakeVision butuh minimal satu BaseAnalysis")
         self.army = army if army is not None else sample_army()
         self.analyzed: list[Image] = []
         self.army_requests: list[Image] = []
 
+    @property
+    def base(self) -> BaseAnalysis:
+        """BaseAnalysis terakhir di urutan (yang dipakai terus setelah urutan habis)."""
+        return self.bases[-1]
+
     def analyze_base(self, img: Image) -> BaseAnalysis:
+        idx = min(len(self.analyzed), len(self.bases) - 1)
         self.analyzed.append(img)
-        return self.base
+        return self.bases[idx]
 
     def detect_army(self, img: Image) -> list[ArmySlot]:
         self.army_requests.append(img)

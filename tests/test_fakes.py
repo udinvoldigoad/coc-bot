@@ -161,3 +161,51 @@ def test_pipeline_with_fakes():
 def test_sample_army_slots_anchored_bottom_left_on_wide_screen():
     # 16:9 tinggi sama: slot kiri tidak bergeser walau layar lebih sempit
     assert [s.slot_pos for s in sample_army((1920, 1080))] == [s.slot_pos for s in sample_army()]
+
+
+# ---------- zoom_out / fully_visible ----------
+
+def test_sample_base_fully_visible_flag():
+    assert sample_base().fully_visible is True
+    assert sample_base(fully_visible=False).fully_visible is False
+
+
+def test_fake_device_records_zoom_out():
+    dev = FakeDevice()
+    assert dev.zoom_outs == 0
+    dev.zoom_out()
+    dev.zoom_out()
+    assert dev.zoom_outs == 2
+    assert [c.name for c in dev.calls] == ["zoom_out", "zoom_out"]
+
+
+def test_fake_vision_sequence_then_repeats_last():
+    cut, full = sample_base(fully_visible=False), sample_base()
+    vision = FakeVision(base=[cut, full])
+    assert vision.analyze_base(1) is cut
+    assert vision.analyze_base(2) is full
+    assert vision.analyze_base(3) is full
+    assert vision.base is full
+    assert vision.analyzed == [1, 2, 3]
+
+
+def test_fake_vision_rejects_empty_sequence():
+    with pytest.raises(ValueError):
+        FakeVision(base=[])
+
+
+def test_pipeline_zooms_out_until_fully_visible():
+    dev = FakeDevice()
+    vision = FakeVision(base=[sample_base(fully_visible=False), sample_base()])
+
+    dev.zoom_out()
+    base = vision.analyze_base(dev.screenshot())
+    for _ in range(3):
+        if base.fully_visible:
+            break
+        dev.zoom_out()
+        base = vision.analyze_base(dev.screenshot())
+
+    assert base.fully_visible
+    assert dev.zoom_outs == 2
+    assert [c.name for c in dev.calls] == ["zoom_out", "screenshot", "zoom_out", "screenshot"]

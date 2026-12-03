@@ -47,13 +47,20 @@ def test_loot_rejects_negative():
 
 
 def test_base_analysis_default_loot():
-    assert BaseAnalysis(screen_size=(2400, 1080), town_hall=None).loot == Loot()
+    assert BaseAnalysis(screen_size=(2400, 1080), town_hall=None, fully_visible=True).loot == Loot()
+
+
+def test_base_analysis_requires_fully_visible():
+    with pytest.raises(TypeError):
+        BaseAnalysis(screen_size=(2400, 1080), town_hall=None)  # type: ignore[call-arg]
+    assert BaseAnalysis((2400, 1080), None, False).fully_visible is False
 
 
 def test_spawn_points_on_side():
     base = BaseAnalysis(
         screen_size=(2400, 1080),
         town_hall=None,
+        fully_visible=True,
         spawn_points=[
             SpawnPoint(0, (1, 1), Side.TOP_LEFT),
             SpawnPoint(1, (2, 2), Side.BOTTOM_RIGHT),
@@ -210,3 +217,11 @@ def test_profile_is_frozen():
 def test_profile_validation(kwargs):
     with pytest.raises(ValueError):
         ScreenProfile(**kwargs)
+
+
+# ---------- Device.zoom_out ----------
+
+def test_device_protocol_declares_zoom_out():
+    from core.contracts import Device
+
+    assert "zoom_out" in Device.__dict__

@@ -4,8 +4,10 @@ ATURAN: file ini milik Claude (owner arsitektur). Agent lain JANGAN mengubahnya.
 Kalau butuh field/fungsi baru, tulis usulan di `NOTES_<folder>.md` di folder kamu.
 
 Alur pipeline:
+    device.zoom_out()
     device.screenshot()
       -> vision.analyze_base(img)          -> BaseAnalysis
+         (kalau base.fully_visible False: device.zoom_out(), screenshot & analisis ulang)
       -> vision.detect_army(img)           -> list[ArmySlot]
       -> strategy.plan_attack(base, army)  -> BattlePlan
       -> executor.execute(plan, army, device, dry_run=True)
@@ -173,8 +175,17 @@ class Loot:
 
 @dataclass
 class BaseAnalysis:
+    """Hasil analisis satu screenshot base musuh.
+
+    `fully_visible`: True = seluruh batas base musuh terlihat di layar.
+    Vision WAJIB mengisinya (tidak ada default) dan set False kalau batas base
+    terpotong (mis. masih terzoom). Pipeline lalu memanggil `device.zoom_out()`,
+    screenshot ulang, dan analisis ulang.
+    """
+
     screen_size: tuple[int, int]            # (w, h)
     town_hall: Detection | None
+    fully_visible: bool
     defenses: list[Detection] = field(default_factory=list)
     other_buildings: list[Detection] = field(default_factory=list)
     spawn_points: list[SpawnPoint] = field(default_factory=list)
@@ -271,6 +282,9 @@ class Device(Protocol):
     def tap(self, x: int, y: int) -> None: ...
     def swipe(self, x1: int, y1: int, x2: int, y2: int, duration_ms: int = 300) -> None: ...
     def screen_size(self) -> tuple[int, int]: ...
+    def zoom_out(self) -> None:
+        """Zoom out maksimal (dipanggil sebelum screenshot untuk analisis base)."""
+        ...
 
 
 class Vision(Protocol):
