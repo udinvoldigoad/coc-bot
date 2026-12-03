@@ -247,6 +247,9 @@ class Action:
     - deploy / spell : wajib `unit` dan `pos`, `count` >= 1
     - hero_ability   : wajib `unit` (nama hero)
     - wait / end     : cukup `t_ms`
+
+    `end` = timeline selesai: executor BERHENTI mengirim aksi. BUKAN perintah menekan
+    tombol Akhiri Serangan; battle tetap berjalan sampai selesai sendiri.
     """
 
     t_ms: int                   # waktu relatif dari awal battle
