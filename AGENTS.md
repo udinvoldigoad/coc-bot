@@ -17,7 +17,10 @@ LLM menyusun strategi, lalu eksekusi serangan lewat tap ADB.
 - Kerjakan HANYA folder milikmu. Butuh perubahan di folder lain atau di `contracts.py`?
   Tulis usulannya di `NOTES_<folder>.md` di folder kamu, jangan edit langsung.
 - Semua data antar modul pakai tipe dari `core/contracts.py`. Jangan bikin format sendiri.
-- Folder lain belum jadi? Pakai mock/fake di test kamu sendiri.
+- Folder lain belum jadi? Pakai `core/fakes.py`: `FakeDevice`, `FakeVision`,
+  `FakeStrategy`, `FakeExecutor`, plus `sample_base()` / `sample_army()` /
+  `scale_point()` (koordinat referensi 2400x1080 diskalakan ke ukuran layar).
+  Frame default `FakeDevice` hanya buffer hitam; test vision tetap pakai fixture asli.
 
 ## Teknis
 
