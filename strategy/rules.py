@@ -5,6 +5,7 @@
 - Siege + troop utama dulu, lalu clan castle, lalu hero; hero ability belakangan.
 - Spell: rage/heal ke titik jalur (PATH), sisanya ke defense terdekat jalur
   spawn -> core (kalau tidak ada defense: ke core).
+- Diakhiri Action "end": executor berhenti mengirim aksi, BUKAN tombol Akhiri Serangan.
 """
 
 from __future__ import annotations

@@ -14,7 +14,7 @@ from core.fakes import sample_army, sample_base
 from strategy import LLMStrategy, rule_based_plan
 from strategy import config
 from strategy.geometry import path_point, usable_spawn_points
-from strategy.llm import LLMConfigError, make_openai_llm
+from strategy.llm import LLMConfigError, LLMResponse, make_openai_llm, resolve_timeout
 from strategy.parse import PlanError, extract_json, parse_plan
 from strategy.prompt import build_messages
 
@@ -47,6 +47,14 @@ GOOD = plan_json([
     {"t_ms": 3500, "type": "spell", "unit": "lightning", "target": "D1", "count": 3},
     {"t_ms": 6000, "type": "hero_ability", "unit": "barbarian_king"},
 ])
+
+
+@pytest.fixture(autouse=True)
+def hermetic_env(monkeypatch):
+    """Jangan baca .env asli; env LLM dikosongkan."""
+    monkeypatch.setattr(config, "ENV_FILES", ())
+    for k in (config.ENV_BASE_URL, config.ENV_API_KEY, config.ENV_MODEL, config.ENV_TIMEOUT):
+        monkeypatch.delenv(k, raising=False)
 
 
 @pytest.fixture
@@ -187,8 +195,8 @@ def test_timeout_passed_is_remaining_budget(base, army):
     assert 9 < t1 <= 10 and t2 <= t1
 
 
-def test_missing_env_falls_back(base, army, monkeypatch):
-    def factory():
+def test_missing_env_falls_back(base, army):
+    def factory(timeout_s):
         raise LLMConfigError("env belum diisi: LLM_BASE_URL")
 
     strat = LLMStrategy(llm_factory=factory)
@@ -197,20 +205,112 @@ def test_missing_env_falls_back(base, army, monkeypatch):
     assert plan.actions[-1].type == "end"
 
 
-def test_make_openai_llm_requires_env(monkeypatch):
-    monkeypatch.setattr(config, "ENV_FILES", ())
-    for k in (config.ENV_BASE_URL, config.ENV_API_KEY, config.ENV_MODEL):
-        monkeypatch.delenv(k, raising=False)
+def test_make_openai_llm_requires_env():
     with pytest.raises(LLMConfigError, match="LLM_BASE_URL"):
         make_openai_llm()
 
 
-def test_make_openai_llm_builds_client_without_network(monkeypatch):
-    monkeypatch.setattr(config, "ENV_FILES", ())
+def _set_llm_env(monkeypatch):
     monkeypatch.setenv(config.ENV_BASE_URL, "http://localhost:1/v1")
     monkeypatch.setenv(config.ENV_API_KEY, "dummy")
     monkeypatch.setenv(config.ENV_MODEL, "combo-x")
+
+
+def test_make_openai_llm_builds_client_without_network(monkeypatch):
+    _set_llm_env(monkeypatch)
     assert callable(make_openai_llm())
+
+
+class _FakeOpenAI:
+    """Pengganti openai.OpenAI: merekam timeout & request, balas dengan usage."""
+
+    instances: list["_FakeOpenAI"] = []
+
+    def __init__(self, **kwargs):
+        self.kwargs = kwargs
+        self.request_timeouts: list[float] = []
+        self.requests: list[dict] = []
+        _FakeOpenAI.instances.append(self)
+        self.chat = self
+        self.completions = self
+
+    def with_options(self, timeout):
+        self.request_timeouts.append(timeout)
+        return self
+
+    def create(self, **kwargs):
+        from types import SimpleNamespace as NS
+        self.requests.append(kwargs)
+        return NS(choices=[NS(message=NS(content=GOOD))], usage=NS(prompt_tokens=321, completion_tokens=123))
+
+
+@pytest.fixture
+def fake_openai(monkeypatch):
+    import openai
+    _FakeOpenAI.instances = []
+    monkeypatch.setattr(openai, "OpenAI", _FakeOpenAI)
+    _set_llm_env(monkeypatch)
+    return _FakeOpenAI
+
+
+def test_client_timeout_follows_strategy_timeout(fake_openai, base, army):
+    strat = LLMStrategy(total_timeout_s=17)
+    plan = strat.plan_attack(base, army)
+    client = fake_openai.instances[0]
+    assert client.kwargs["timeout"] == 17
+    assert client.kwargs["max_retries"] == 0
+    assert 0 < client.request_timeouts[0] <= 17
+    assert client.requests[0]["model"] == "combo-x"
+    assert client.requests[0]["max_tokens"] == config.LLM_MAX_TOKENS == 800
+    assert "response_format" not in client.requests[0]
+    assert strat.last_fallback_reason is None and plan.reasoning == "tes"
+
+
+def test_logs_attempt_time_and_tokens(fake_openai, base, army, caplog):
+    with caplog.at_level(logging.INFO, logger="strategy.planner"):
+        LLMStrategy().plan_attack(base, army)
+    msgs = [r.getMessage() for r in caplog.records]
+    assert any("percobaan 1" in m and "in=321 out=123" in m and "valid" in m for m in msgs), msgs
+
+
+def test_logs_invalid_attempt(base, army, caplog):
+    with caplog.at_level(logging.INFO, logger="strategy.planner"):
+        LLMStrategy(llm=MockLLM(LLMResponse("x", 10, 2), GOOD)).plan_attack(base, army)
+    msgs = [r.getMessage() for r in caplog.records]
+    assert any("percobaan 1" in m and "in=10 out=2" in m and "invalid" in m for m in msgs), msgs
+    assert any("percobaan 2" in m and "in=None out=None" in m for m in msgs), msgs
+
+
+# ---------- timeout dari env ----------
+
+def test_default_timeout_is_25():
+    assert config.LLM_TOTAL_TIMEOUT_S == 25
+    assert resolve_timeout() == 25
+    assert LLMStrategy(llm=MockLLM(GOOD)).total_timeout_s == 25
+
+
+def test_timeout_env_override(monkeypatch):
+    monkeypatch.setenv(config.ENV_TIMEOUT, "12.5")
+    assert LLMStrategy(llm=MockLLM(GOOD)).total_timeout_s == 12.5
+    assert LLMStrategy(llm=MockLLM(GOOD), total_timeout_s=3).total_timeout_s == 3
+
+
+@pytest.mark.parametrize("raw", ["abc", "0", "-5"])
+def test_timeout_env_invalid_uses_default(monkeypatch, raw):
+    monkeypatch.setenv(config.ENV_TIMEOUT, raw)
+    assert resolve_timeout() == config.LLM_TOTAL_TIMEOUT_S
+
+
+def test_factory_receives_timeout(base, army, monkeypatch):
+    monkeypatch.setenv(config.ENV_TIMEOUT, "9")
+    got = []
+
+    def factory(timeout_s):
+        got.append(timeout_s)
+        return MockLLM(GOOD)
+
+    LLMStrategy(llm_factory=factory).plan_attack(base, army)
+    assert got == [9]
 
 
 # ---------- validasi ----------
@@ -274,9 +374,9 @@ def test_hidden_bottom_drops_spawns_under_troop_bar(army):
 def test_hidden_bottom_spawn_not_in_prompt_and_rejected(army):
     b = _base_with_covered_spawn()
     spawns = usable_spawn_points(b, army)
-    user = build_messages(b, army, spawns)[1]["content"]
-    assert '"id": 8' not in user
-    assert "hidden_bottom" in user
+    payload = json.loads(build_messages(b, army, spawns)[1]["content"])
+    assert 8 not in [row[0] for row in payload["spawns"]]
+    assert "hidden_bottom" in payload
     text = plan_json([{"t_ms": 0, "type": "deploy", "unit": "wizard", "spawn_id": 8}])
     with pytest.raises(PlanError, match="tertutup bar troop"):
         parse_plan(text, b, army, spawns)
@@ -347,3 +447,39 @@ def test_other_resolutions(size):
     for plan in (rule_based_plan(b, a), LLMStrategy(llm=MockLLM(GOOD)).plan_attack(b, a)):
         w, h = size
         assert all(0 <= x < w and 0 <= y < h for x, y in (act.pos for act in plan.actions if act.pos))
+
+
+# ---------- prompt ringkas / output pendek ----------
+
+def test_prompt_only_sends_used_fields(base, army):
+    msgs = build_messages(base, army, base.spawn_points)
+    user = msgs[1]["content"]
+    payload = json.loads(user)
+    assert set(payload) == {"weak_side", "th", "core", "defenses", "spawns", "army", "cols", "hidden_bottom"}
+    assert "archer_queen" not in user  # tidak ready
+    assert "confidence" not in user and "loot" not in user and "slot_pos" not in user
+    assert ": " not in user  # JSON tanpa spasi
+    assert f"maks {config.NOTE_MAX_WORDS} kata" in msgs[0]["content"]
+    assert "reasoning maks 2 kalimat" in msgs[0]["content"]
+
+
+def test_note_and_reasoning_shortened(base, army):
+    text = plan_json(
+        [{"t_ms": 0, "type": "deploy", "unit": "wizard", "spawn_id": 0,
+          "note": "satu dua tiga empat lima enam tujuh delapan"}],
+        reasoning="Kalimat satu. Kalimat dua! Kalimat tiga? Empat.",
+    )
+    plan = parse_plan(text, base, army, base.spawn_points)
+    assert plan.actions[0].note == "satu dua tiga empat lima enam"
+    assert plan.reasoning == "Kalimat satu. Kalimat dua!"
+
+
+def test_llm_end_dropped_single_end_appended(base, army):
+    text = plan_json([
+        {"t_ms": 0, "type": "deploy", "unit": "wizard", "spawn_id": 0},
+        {"t_ms": 100, "type": "end"},
+        {"t_ms": 900, "type": "wait"},
+    ])
+    plan = parse_plan(text, base, army, base.spawn_points)
+    assert [a.type for a in plan.actions] == ["deploy", "wait", "end"]
+    assert plan.actions[-1].t_ms == 900

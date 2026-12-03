@@ -6,6 +6,9 @@ LLM tidak pernah memberi koordinat. Ia memakai id:
            (titik n/PATH_SEGMENTS di jalur spawn sisi serang -> core, khusus spell
            di config.PATH_TARGET_SPELLS)
 Koordinat dipetakan di sini.
+
+Action "end" dari LLM dibuang; parser menambah satu "end" di akhir plan. "end" artinya
+executor berhenti mengirim aksi, BUKAN menekan tombol Akhiri Serangan.
 """
 
 from __future__ import annotations
@@ -22,10 +25,12 @@ from .geometry import centroid, core_target, main_side, path_point
 
 ACTION_TYPES = ("deploy", "spell", "hero_ability", "wait", "end")
 NOTE_MAX_LEN = 80
+REASONING_MAX_SENTENCES = 2
 
 _THINK_RE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
 _DEF_RE = re.compile(r"^D(\d+)$")
 _PATH_RE = re.compile(r"^PATH(\d+)$")
+_SENTENCE_END_RE = re.compile(r"(?<=[.!?])\s+")
 
 
 class PlanError(ValueError):
@@ -93,7 +98,7 @@ def parse_plan(
         raise PlanError(['JSON harus objek {"reasoning": str, "actions": [...]}'])
 
     reasoning = data.get("reasoning", "")
-    reasoning = reasoning if isinstance(reasoning, str) else str(reasoning)
+    reasoning = _short_reasoning(reasoning if isinstance(reasoning, str) else str(reasoning))
 
     slots: dict[str, ArmySlot] = {}
     for s in army:
@@ -200,8 +205,7 @@ def parse_plan(
     actions: list[Action] = []
     for t, i, r in sorted(items, key=lambda x: (x[0], x[1])):
         typ = r["type"]
-        note = r.get("note", "")
-        note = (note if isinstance(note, str) else str(note))[:NOTE_MAX_LEN]
+        note = _short_note(r.get("note", ""))
         if typ == "wait":
             actions.append(Action(t, "wait", note=note))
         elif typ == "hero_ability":
@@ -221,6 +225,15 @@ def parse_plan(
     end_t = actions[-1].t_ms if actions else 0
     actions.append(Action(end_t, "end"))
     return ParsedPlan(actions, reasoning)
+
+
+def _short_note(note: Any) -> str:
+    words = (note if isinstance(note, str) else str(note)).split()
+    return " ".join(words[: config.NOTE_MAX_WORDS])[:NOTE_MAX_LEN]
+
+
+def _short_reasoning(text: str) -> str:
+    return " ".join(_SENTENCE_END_RE.split(text.strip())[:REASONING_MAX_SENTENCES])
 
 
 def _check_target(target: Any, unit: str, base: BaseAnalysis) -> str | None:

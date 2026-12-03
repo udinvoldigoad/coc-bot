@@ -9,6 +9,7 @@ from pathlib import Path
 ENV_BASE_URL = "LLM_BASE_URL"
 ENV_API_KEY = "LLM_API_KEY"
 ENV_MODEL = "LLM_MODEL"
+ENV_TIMEOUT = "LLM_TIMEOUT_S"   # override LLM_TOTAL_TIMEOUT_S (detik)
 
 # Worktree tidak punya .env: baca dari repo utama kalau ada, lalu .env lokal (kalau ada).
 ENV_FILES: tuple[Path, ...] = (
@@ -16,11 +17,13 @@ ENV_FILES: tuple[Path, ...] = (
     Path(__file__).resolve().parent.parent / ".env",
 )
 
-LLM_TOTAL_TIMEOUT_S = 10.0     # total untuk semua percobaan (timer scouting ~30 dtk)
+LLM_TOTAL_TIMEOUT_S = 25.0     # total semua percobaan (timer scouting ~30 dtk); env LLM_TIMEOUT_S
 LLM_MIN_ATTEMPT_S = 1.0        # sisa waktu di bawah ini: jangan coba lagi
 LLM_RETRIES_ON_INVALID = 1     # retry kalau JSON/plan tidak valid
 LLM_TEMPERATURE = 0.2
-LLM_MAX_TOKENS = 1200
+LLM_MAX_TOKENS = 800          # batasi output supaya cepat
+
+NOTE_MAX_WORDS = 6
 
 # ---------- Target spell ----------
 

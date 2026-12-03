@@ -2,7 +2,8 @@
 
 Alur: prompt -> LLM -> parse/validasi -> (retry 1x kalau invalid) -> BattlePlan.
 Fallback rule-based kalau env kosong, request gagal, timeout, atau JSON tetap invalid.
-Seluruh percobaan dibatasi satu deadline (config.LLM_TOTAL_TIMEOUT_S).
+Seluruh percobaan dibatasi satu deadline (env LLM_TIMEOUT_S, default config.LLM_TOTAL_TIMEOUT_S).
+Action "end" di akhir plan = executor berhenti mengirim aksi, BUKAN tombol Akhiri Serangan.
 """
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ from core.contracts import ArmySlot, BaseAnalysis, BattlePlan
 
 from . import config
 from .geometry import usable_spawn_points
-from .llm import LLMCall, make_openai_llm
+from .llm import LLMCall, LLMResponse, make_openai_llm, resolve_timeout
 from .parse import PlanError, parse_plan
 from .prompt import build_messages, retry_message
 from .rules import rule_based_plan
@@ -30,38 +31,49 @@ _POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="strategy-llm")
 class LLMStrategy:
     """Strategy berbasis LLM dengan fallback rule-based.
 
-    `llm`: callable (messages, timeout_s) -> teks. None = client 9Router dari env,
-    dibuat saat pertama dipakai (test tidak butuh .env).
+    `llm`: callable (messages, timeout_s) -> str | LLMResponse. None = client 9Router
+    dari env, dibuat saat pertama dipakai (test tidak butuh .env).
+    `total_timeout_s`: batas waktu semua percobaan. None = env LLM_TIMEOUT_S, atau
+    config.LLM_TOTAL_TIMEOUT_S. Nilai yang sama dipakai sebagai timeout client OpenAI.
+    `llm_factory`: (timeout_s) -> LLMCall, dipanggil kalau `llm` None.
+
+    Plan selalu diakhiri Action "end". Artinya: executor berhenti mengirim aksi
+    (timeline selesai). BUKAN perintah menekan tombol Akhiri Serangan; battle
+    tetap berjalan sampai selesai sendiri.
     """
 
     def __init__(
         self,
         llm: LLMCall | None = None,
-        total_timeout_s: float = config.LLM_TOTAL_TIMEOUT_S,
+        total_timeout_s: float | None = None,
         retries: int = config.LLM_RETRIES_ON_INVALID,
-        llm_factory: Callable[[], LLMCall] = make_openai_llm,
+        llm_factory: Callable[[float], LLMCall] = make_openai_llm,
     ) -> None:
         self._llm = llm
         self._factory = llm_factory
-        self.total_timeout_s = total_timeout_s
+        self.total_timeout_s = total_timeout_s if total_timeout_s is not None else resolve_timeout()
         self.retries = retries
         self.last_fallback_reason: str | None = None
 
     def plan_attack(self, base: BaseAnalysis, army: list[ArmySlot]) -> BattlePlan:
         self.last_fallback_reason = None
+        t0 = time.monotonic()
         try:
-            return self._plan_llm(base, army)
+            plan = self._plan_llm(base, army)
         except _Fallback as fb:
             self.last_fallback_reason = str(fb)
             log.warning("fallback rule-based: %s", fb)
-            return rule_based_plan(base, army, reason=str(fb))
+            plan = rule_based_plan(base, army, reason=str(fb))
+        log.info("plan_attack selesai %.2fs (%d action, fallback=%s)",
+                 time.monotonic() - t0, len(plan.actions), self.last_fallback_reason is not None)
+        return plan
 
     # ---------- internal ----------
 
     def _get_llm(self) -> LLMCall:
         if self._llm is None:
             try:
-                self._llm = self._factory()
+                self._llm = self._factory(self.total_timeout_s)
             except Exception as e:  # LLMConfigError, import error, dll
                 raise _Fallback(f"client LLM tidak bisa dibuat: {e}") from e
         return self._llm
@@ -75,33 +87,44 @@ class LLMStrategy:
         messages = build_messages(base, army, spawns)
 
         last_err: PlanError | None = None
-        for attempt in range(self.retries + 1):
+        for attempt in range(1, self.retries + 2):
             remaining = deadline - time.monotonic()
             if remaining < config.LLM_MIN_ATTEMPT_S:
-                raise _Fallback(f"timeout {self.total_timeout_s:g}s habis (percobaan {attempt + 1})"
+                raise _Fallback(f"timeout {self.total_timeout_s:g}s habis (percobaan {attempt})"
                                 + (f", error terakhir: {last_err}" if last_err else ""))
-            text = self._call(llm, messages, remaining)
+            resp, elapsed = self._call(llm, messages, remaining, attempt)
             try:
-                parsed = parse_plan(text, base, army, spawns)
+                parsed = parse_plan(resp.text, base, army, spawns)
             except PlanError as e:
                 last_err = e
-                log.info("jawaban LLM invalid (percobaan %d): %s", attempt + 1, e)
-                messages = messages + [{"role": "assistant", "content": text}, retry_message(e.errors)]
+                _log_attempt(attempt, elapsed, resp, f"invalid: {e}")
+                messages = messages + [{"role": "assistant", "content": resp.text}, retry_message(e.errors)]
                 continue
+            _log_attempt(attempt, elapsed, resp, "valid")
             return BattlePlan(parsed.actions, reasoning=parsed.reasoning or "LLM")
         raise _Fallback(f"JSON tetap invalid setelah {self.retries} retry: {last_err}")
 
-    def _call(self, llm: LLMCall, messages: list[dict], remaining: float) -> str:
+    def _call(self, llm: LLMCall, messages: list[dict], remaining: float, attempt: int) -> tuple[LLMResponse, float]:
+        t0 = time.monotonic()
         fut = _POOL.submit(llm, messages, remaining)
         try:
-            return fut.result(timeout=remaining)
+            out = fut.result(timeout=remaining)
         except FutureTimeout as e:
             fut.cancel()
+            log.info("LLM percobaan %d: %.2fs, timeout", attempt, time.monotonic() - t0)
             raise _Fallback(f"timeout {self.total_timeout_s:g}s") from e
         except Exception as e:
+            log.info("LLM percobaan %d: %.2fs, gagal: %s", attempt, time.monotonic() - t0, type(e).__name__)
             if _is_timeout(e):
                 raise _Fallback(f"timeout request: {e}") from e
             raise _Fallback(f"request LLM gagal: {type(e).__name__}: {e}") from e
+        resp = out if isinstance(out, LLMResponse) else LLMResponse(str(out))
+        return resp, time.monotonic() - t0
+
+
+def _log_attempt(attempt: int, elapsed: float, resp: LLMResponse, status: str) -> None:
+    log.info("LLM percobaan %d: %.2fs, token in=%s out=%s, %s",
+             attempt, elapsed, resp.input_tokens, resp.output_tokens, status)
 
 
 class _Fallback(Exception):
