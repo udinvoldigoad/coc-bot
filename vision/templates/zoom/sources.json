@@ -1,0 +1,30 @@
+[
+  {
+    "file": "gold_storage.png",
+    "source": "tests/fixtures/bases/base_001.png",
+    "roi": [
+      1475,
+      327,
+      77,
+      71
+    ],
+    "reference_size": [
+      2400,
+      1080
+    ]
+  },
+  {
+    "file": "mortar_barrel.png",
+    "source": "tests/fixtures/bases/base_001.png",
+    "roi": [
+      871,
+      461,
+      32,
+      28
+    ],
+    "reference_size": [
+      2400,
+      1080
+    ]
+  }
+]

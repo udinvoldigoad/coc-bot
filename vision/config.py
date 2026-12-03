@@ -59,6 +59,14 @@ ZOOM_TOP_EXTRAPOLATION_ALLOWANCE = 240
 # At the reference mid-height the smallest measured lateral margin is 180.65px.
 # Keep a 150px clearance; larger camera footprints must still be rejected.
 ZOOM_SIDE_CLEARANCE = 150
+# Camera magnification is separate from device/UI calibration in ScreenProfile.
+# Oversized world icons veto misleading fits to internal roofs/walls.
+ZOOM_CAMERA_MAGNIFICATIONS = (1.5, 2.0, 2.5, 3.0)
+ZOOM_MATCH_DOWNSAMPLE = 0.5
+ZOOM_LANDMARKS = (
+    (TEMPLATE_DIR / "zoom" / "gold_storage.png", 0.65),
+    (TEMPLATE_DIR / "zoom" / "mortar_barrel.png", 0.85),
+)
 COMPLETE_BOUNDARY_AREA_FRACTION = 0.60
 BOUNDARY_UI_MASKS = ((0, 0, 460, 330), (1850, 0, 2400, 260),
                      (0, 760, 1000, 890), (1960, 690, 2400, 890))

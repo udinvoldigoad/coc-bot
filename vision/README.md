@@ -81,10 +81,19 @@ posisi lateral dinilai pada tengah tinggi referensi sehingga sisi bawah yang
 tertutup UI tidak wajib terdeteksi. Puncak hasil ekstrapolasi dibolehkan sampai
 240 piksel referensi di atas layar karena garis deploy bergerigi. Clearance
 lateral minimal 150 piksel referensi; keduanya mengikuti ScreenProfile.scale.
-Kalibrasi memakai 52 fixture zoom maksimal: false negative turun dari 36/52
-menjadi 0/52. Nilai ini adalah hasil pada set kalibrasi, bukan validasi kondisi
-terzoom. Akurasi kondisi terzoom belum terukur karena bases_zoomed kosong.
-Tidak ada template TH/defense atau OCR kata dalam deteksi spawn/zoom.
+Garis internal bangunan dapat menyerupai sisi atas base. Pemeriksaan tambahan
+menolak kamera terzoom bila ikon gold storage atau laras mortar cocok pada
+ukuran yang membesar. Crop tanpa teks berasal dari base_001; ROI sumber dicatat
+di templates/zoom/sources.json. Skala device memakai ScreenProfile.template_scales(),
+lalu pengali pembesaran kamera diuji terpisah. Ikon ini hanya menjadi bukti
+zoom yang salah, tidak mengisi town_hall/defenses dalam BaseAnalysis.
+Varian bangunan yang belum dikenal tetap bergantung pada pemeriksaan geometri;
+hasil kalibrasi ini belum menjamin semua level bangunan, scenery, dan device.
+Tidak ada OCR kata dalam deteksi spawn/zoom.
+
+Hasil kalibrasi saat ini: bases/ 52/52 True dan bases_zoomed/ 6/6 False.
+Tabel per file dan batas validasi ada di zoom_report.md. Keempat false positive
+awal juga diuji pada resolusi 1200x540 dari screenshot asli.
 
 Audit yang dapat diulang (hasil snapshot ada di zoom_calibration.json):
 
@@ -102,5 +111,6 @@ Semua test memakai screenshot asli dan LLM palsu. Fixture autouse melarang HTTP
 asli. Test end-to-end menyimulasikan approval hanya dalam direktori sementara,
 lalu memeriksa army/count/loot terhadap nilai fixture yang diketahui. Katalog
 produksi sudah disetujui pengguna; seluruh 24 entri approved=true. Test setiap
-fixture bases/ mewajibkan zoom_ok=True, dan test zoomed skip bila folder kosong.
+fixture bases/ mewajibkan zoom_ok=True, dan setiap fixture bases_zoomed/ wajib
+zoom_ok=False. Folder negatif kosong sekarang membuat test gagal, bukan skip.
 Tidak ada screenshot sintetis untuk mengganti data asli.

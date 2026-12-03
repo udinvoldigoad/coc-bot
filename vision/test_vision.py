@@ -139,12 +139,13 @@ def test_real_base_boundary_outputs(source, tmp_path):
     assert [sp.id for sp in base.spawn_points] == list(range(len(base.spawn_points)))
 
 
-def test_zoomed_real_fixtures(tmp_path):
-    paths = sorted((config.FIXTURE_DIR / "bases_zoomed").glob("*.png"))
-    if not paths:
-        pytest.skip("tests/fixtures/bases_zoomed/ kosong: tambahkan screenshot asli base terzoom untuk validasi zoom_ok=False.")
-    for path in paths:
-        assert Vision(tmp_path).analyze_base(read_image(path)).zoom_ok is False, path.name
+@pytest.mark.parametrize("path", sorted((config.FIXTURE_DIR / "bases_zoomed").glob("*.png")), ids=lambda p: p.stem)
+def test_zoomed_real_fixtures(path, tmp_path):
+    assert Vision(tmp_path).analyze_base(read_image(path)).zoom_ok is False, path.name
+
+
+def test_zoomed_fixture_set_is_present():
+    assert list((config.FIXTURE_DIR / "bases_zoomed").glob("*.png")), "Tambahkan screenshot asli base terzoom."
 
 
 def test_overlay_writes_image_and_diagnostics(source_image, tmp_path):

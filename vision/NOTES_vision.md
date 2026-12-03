@@ -11,8 +11,8 @@
 - Loot tidak terbaca direpresentasikan sebagai 0 plus diagnostik. Usulan untuk
   owner core: status keterbacaan/confidence per resource agar unknown berbeda
   dari nol asli. ability_ready=None karena fixture scouting belum memvalidasinya.
-- Pengguna mengizinkan lanjut tanpa bases_zoomed: test skip dengan alasan jelas.
-  Tidak boleh mengganti fixture dengan screenshot sintetis.
+- Fixture bases_zoomed kini tersedia (6 screenshot asli). Test negatif aktif
+  per file; folder kosong menghasilkan kegagalan eksplisit.
 - Kalibrasi zoom pada 52 fixture bases/: 36 false negative sebelum perubahan,
   0 setelah perubahan. Snapshot angka dan daftar file: zoom_calibration.json.
   Perpotongan empat sisi penuh diganti pemeriksaan dua sisi atas pada tengah
@@ -20,8 +20,13 @@
   clearance samping 150px pada skala referensi berasal dari set kalibrasi:
   puncak terendah -224.22px, clearance terkecil 180.65px. Tidak ada pengecualian
   menurut nama file atau path dalam detector. Perangkat memakai ScreenProfile.
-- Hasil 0/52 belum mengukur false positive pada kamera terzoom. Belum ada fixture
-  negatif asli, jadi test negatif gambar tetap skip. Test aljabar menolak sisi
+- Pemeriksaan geometri awal menghasilkan 4/6 false positive pada kamera terzoom.
+  Ikon gold storage dan laras mortar dari base_001 kini memberi veto bila
+  terdeteksi terlalu besar; ini tidak mengaktifkan deteksi defense yang ditunda.
+  Perangkat memakai ScreenProfile.template_scales(); pengali kamera terpisah
+  dari kalibrasi device. Varian bangunan tak dikenal masih bergantung geometri.
+  Hasil akhir: bases/ 52/52 True, bases_zoomed/ 6/6 False. Lihat zoom_report.md.
+  Test aljabar menolak sisi
   yang tidak didukung, koefisien invalid, viewport terlalu sempit, dan crop di
   luar allowance; ini bukan pengganti validasi pada screenshot terzoom asli.
   Owner pipeline tetap sebaiknya membatasi jumlah retry zoom_out. File pipeline

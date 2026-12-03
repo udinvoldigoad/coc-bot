@@ -6,11 +6,46 @@ fabricated spawn point. Bottom occlusion is independent of zoom validity.
 
 from __future__ import annotations
 
+from functools import lru_cache
+
 import cv2
 import numpy as np
 
 from core.contracts import Corner, ScreenProfile, Side, SpawnPoint
 from vision import config
+
+
+@lru_cache(maxsize=128)
+def _landmark_template(path, scale: float) -> np.ndarray:
+    image = cv2.imread(str(path))
+    if image is None:
+        raise FileNotFoundError(f"Template zoom tidak terbaca: {path}")
+    size = tuple(max(1, round(d * scale)) for d in image.shape[1::-1])
+    return cv2.resize(image, size, interpolation=cv2.INTER_AREA)
+
+
+def oversized_landmark(image: np.ndarray, profile: ScreenProfile, army_top: int) -> bool:
+    """Reject a close camera using text-free world icons, even after a pan.
+
+    These crops only provide negative zoom evidence, not building detections.
+    Missing/unrecognized building variants leave the geometric check in charge.
+    Device scaling always comes from the supplied ScreenProfile.
+    """
+    left, top, right, _ = profile.insets
+    view = image[top:army_top, left:image.shape[1] - right]
+    sample = config.ZOOM_MATCH_DOWNSAMPLE
+    view = cv2.resize(view, None, fx=sample, fy=sample, interpolation=cv2.INTER_AREA)
+    scales = sorted({ui * camera * sample for ui in profile.template_scales()
+                     for camera in config.ZOOM_CAMERA_MAGNIFICATIONS})
+    for path, threshold in config.ZOOM_LANDMARKS:
+        for scale in scales:
+            template = _landmark_template(path, scale)
+            if any(a > b for a, b in zip(template.shape[:2], view.shape[:2])):
+                continue
+            scores = cv2.matchTemplate(view, template, cv2.TM_CCOEFF_NORMED)
+            if cv2.minMaxLoc(scores)[1] >= threshold:
+                return True
+    return False
 
 
 def zoom_from_upper_edges(fits: dict[Side, tuple[float, float]], profile: ScreenProfile) -> bool:
@@ -19,8 +54,8 @@ def zoom_from_upper_edges(fits: dict[Side, tuple[float, float]], profile: Screen
     Deployment outlines follow individual buildings, not four straight sides.
     Their fitted upper runs can meet above the screenshot even at maximum zoom.
     Use a bounded, fixture-calibrated extrapolation allowance and lateral
-    clearance at the reference mid-height. This is a positive-set calibration;
-    accuracy on real zoomed frames must be measured separately when available.
+    clearance at the reference mid-height. Internal walls can pass this check;
+    analyze_boundary also checks for oversized world icons.
     """
     if Side.TOP_LEFT not in fits or Side.TOP_RIGHT not in fits:
         return False
@@ -107,7 +142,8 @@ def analyze_boundary(image: np.ndarray, profile: ScreenProfile):
         fits[side] = (slope, intercept)
 
     margin = config.DEPLOY_EDGE_MARGIN * profile.scale
-    zoom_ok = zoom_from_upper_edges(fits, profile)
+    zoom_ok = (zoom_from_upper_edges(fits, profile)
+               and not oversized_landmark(image, profile, army_top))
     # A jagged red boundary is not a perfect diamond. Extrapolating its bottom
     # from two internal roof/edge segments can falsely declare it visible.
     # Only a complete visible contour surrounding the base certifies visibility.

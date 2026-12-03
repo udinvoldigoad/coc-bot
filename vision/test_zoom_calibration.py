@@ -43,3 +43,12 @@ def test_resized_actual_frame_keeps_zoom_and_occlusion_flags():
     reduced = cv2.resize(image, (1200, 540), interpolation=cv2.INTER_AREA)
     zoom_ok, hidden, spawns, _ = analyze_boundary(reduced, ScreenProfile((1200, 540)))
     assert zoom_ok and hidden and spawns
+
+
+@pytest.mark.parametrize("name", ["zoom_001", "zoom_002", "zoom_003", "zoom_005"])
+def test_resized_zoomed_frame_rejects_internal_edge_fits(name):
+    image = read_image(config.FIXTURE_DIR / f"bases_zoomed/{name}.png")
+    reduced = cv2.resize(image, (1200, 540), interpolation=cv2.INTER_AREA)
+    zoom_ok, hidden, _, _ = analyze_boundary(reduced, ScreenProfile((1200, 540)))
+    assert not zoom_ok
+    assert hidden
