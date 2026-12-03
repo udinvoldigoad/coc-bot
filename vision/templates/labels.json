@@ -1,0 +1,535 @@
+{
+  "version": 1,
+  "approved": false,
+  "templates": [
+    {
+      "name": "army_001_pekka",
+      "label": "pekka",
+      "category": "troop",
+      "approved": false,
+      "origin": "auto_army",
+      "path": "army/army_001_pekka.png",
+      "source": "tests/fixtures/bases/base_003.png",
+      "source_size": [
+        2400,
+        1080
+      ],
+      "roi": [
+        570,
+        940,
+        114,
+        76
+      ],
+      "examples": 52,
+      "review_id": 8,
+      "sha256": "c1be0eed83b7a3947c5a518907220111d6beb40292ef6005cff297c5341096d1"
+    },
+    {
+      "name": "army_002_clone",
+      "label": "clone",
+      "category": "spell",
+      "approved": false,
+      "origin": "auto_army",
+      "path": "army/army_002_clone.png",
+      "source": "tests/fixtures/bases/base_001.png",
+      "source_size": [
+        2400,
+        1080
+      ],
+      "roi": [
+        1156,
+        940,
+        114,
+        76
+      ],
+      "examples": 52,
+      "review_id": 3,
+      "sha256": "a016a3123ffaf59aa09bf6ee62899eb2002ec21a6bcb530aff9571370da0d858"
+    },
+    {
+      "name": "army_003_lightning",
+      "label": "lightning",
+      "category": "spell",
+      "approved": false,
+      "origin": "auto_army",
+      "path": "army/army_003_lightning.png",
+      "source": "tests/fixtures/bases/base_009.png",
+      "source_size": [
+        2400,
+        1080
+      ],
+      "roi": [
+        1432,
+        940,
+        114,
+        76
+      ],
+      "examples": 52,
+      "review_id": 6,
+      "sha256": "7a7276561428bd57e0537263309c94815564e2915ece66249dbf9b5ce53bc260"
+    },
+    {
+      "name": "army_004_archer_queen",
+      "label": "archer_queen",
+      "category": "hero",
+      "approved": false,
+      "origin": "auto_army",
+      "path": "army/army_004_archer_queen.png",
+      "source": "tests/fixtures/bases/base_032.png",
+      "source_size": [
+        2400,
+        1080
+      ],
+      "roi": [
+        1000,
+        940,
+        114,
+        76
+      ],
+      "examples": 52,
+      "review_id": 1,
+      "sha256": "c67cae318878b0f626196cf9aec62d30a925c38b10443e416b938103040fadbe"
+    },
+    {
+      "name": "army_005_dragon",
+      "label": "dragon",
+      "category": "troop",
+      "approved": false,
+      "origin": "auto_army",
+      "path": "army/army_005_dragon.png",
+      "source": "tests/fixtures/bases/base_003.png",
+      "source_size": [
+        2400,
+        1080
+      ],
+      "roi": [
+        432,
+        940,
+        114,
+        76
+      ],
+      "examples": 52,
+      "review_id": 4,
+      "sha256": "a14332df4333cf0d0c6dfde369923ddc55903df0aa8630464b5f68ce316e5257"
+    },
+    {
+      "name": "army_006_wall_breaker",
+      "label": "wall_breaker",
+      "category": "troop",
+      "approved": false,
+      "origin": "auto_army",
+      "path": "army/army_006_wall_breaker.png",
+      "source": "tests/fixtures/bases/base_003.png",
+      "source_size": [
+        2400,
+        1080
+      ],
+      "roi": [
+        708,
+        940,
+        114,
+        76
+      ],
+      "examples": 52,
+      "review_id": 9,
+      "sha256": "5eb15428466a7d3eba7dc5b844eaae8e10a6334638e38f3617de5213876f9a7c"
+    },
+    {
+      "name": "army_007_barbarian_king",
+      "label": "barbarian_king",
+      "category": "hero",
+      "approved": false,
+      "origin": "auto_army",
+      "path": "army/army_007_barbarian_king.png",
+      "source": "tests/fixtures/bases/base_024.png",
+      "source_size": [
+        2400,
+        1080
+      ],
+      "roi": [
+        862,
+        940,
+        114,
+        76
+      ],
+      "examples": 52,
+      "review_id": 2,
+      "sha256": "fcfe642534c526e37c6cd7a89ae348b7def259c1727c6a3f797cfd78b570725a"
+    },
+    {
+      "name": "army_008_haste",
+      "label": "haste",
+      "category": "spell",
+      "approved": false,
+      "origin": "auto_army",
+      "path": "army/army_008_haste.png",
+      "source": "tests/fixtures/bases/base_007.png",
+      "source_size": [
+        2400,
+        1080
+      ],
+      "roi": [
+        1294,
+        940,
+        114,
+        76
+      ],
+      "examples": 52,
+      "review_id": 5,
+      "sha256": "855050f3461a00ff59016bbb1c83c6132bd51bcfdab56d572e9802a5c02ccb2e"
+    },
+    {
+      "name": "pekka",
+      "category": "troop",
+      "label": "pekka",
+      "path": "pekka.png",
+      "source": "tests/fixtures/bases/base_001.png",
+      "source_size": [
+        2400,
+        1080
+      ],
+      "roi": [
+        568,
+        939,
+        114,
+        77
+      ],
+      "approved": true,
+      "origin": "manual",
+      "review_id": 7,
+      "sha256": "261c9be35661fdc20a3e5e1f7701f133d3d5856bcac044f983c4c684e017647f"
+    },
+    {
+      "label": "1",
+      "category": "count_digit",
+      "approved": false,
+      "origin": "auto_digits",
+      "source": "tests/fixtures/bases/base_001.png",
+      "source_size": [
+        2400,
+        1080
+      ],
+      "roi": [
+        1392,
+        904,
+        13,
+        26
+      ],
+      "resource": "count",
+      "name": "count_digit_1",
+      "path": "digits/count_digit_1.png",
+      "review_id": 11,
+      "sha256": "c0e0df63890dd7d3a21dba473ff81da64a8ec5559cfb124fe86b95d76609e71d"
+    },
+    {
+      "label": "2",
+      "category": "count_digit",
+      "approved": false,
+      "origin": "auto_digits",
+      "source": "tests/fixtures/bases/base_001.png",
+      "source_size": [
+        2400,
+        1080
+      ],
+      "roi": [
+        1248,
+        903,
+        20,
+        27
+      ],
+      "resource": "count",
+      "name": "count_digit_2",
+      "path": "digits/count_digit_2.png",
+      "review_id": 12,
+      "sha256": "f27490bb2528cd836276029888bc1bf03d5bb5af498572d5057f24ce7d3c1c06"
+    },
+    {
+      "label": "4",
+      "category": "count_digit",
+      "approved": false,
+      "origin": "auto_digits",
+      "source": "tests/fixtures/bases/base_001.png",
+      "source_size": [
+        2400,
+        1080
+      ],
+      "roi": [
+        1519,
+        904,
+        24,
+        26
+      ],
+      "resource": "count",
+      "name": "count_digit_4",
+      "path": "digits/count_digit_4.png",
+      "review_id": 14,
+      "sha256": "6fb0e1d399a26c534f3d4a8200a92dc42ad590eed03f833a7003832bf568a875"
+    },
+    {
+      "label": "5",
+      "category": "count_digit",
+      "approved": false,
+      "origin": "auto_digits",
+      "source": "tests/fixtures/bases/base_001.png",
+      "source_size": [
+        2400,
+        1080
+      ],
+      "roi": [
+        799,
+        903,
+        21,
+        27
+      ],
+      "resource": "count",
+      "name": "count_digit_5",
+      "path": "digits/count_digit_5.png",
+      "review_id": 15,
+      "sha256": "af734fb342012b43b4774fb2e54e9146aeba6b1da47a0ff635289372dde1326d"
+    },
+    {
+      "label": "9",
+      "category": "count_digit",
+      "approved": false,
+      "origin": "auto_digits",
+      "source": "tests/fixtures/bases/base_001.png",
+      "source_size": [
+        2400,
+        1080
+      ],
+      "roi": [
+        523,
+        903,
+        22,
+        27
+      ],
+      "resource": "count",
+      "name": "count_digit_9",
+      "path": "digits/count_digit_9.png",
+      "review_id": 19,
+      "sha256": "9214fd59f274e5f1051ec110a2d6fdfb6b7d2dca9ec882e5ae12d971c7fb45dd"
+    },
+    {
+      "label": "0",
+      "category": "loot_digit",
+      "approved": false,
+      "origin": "auto_digits",
+      "source": "tests/fixtures/bases/base_002.png",
+      "source_size": [
+        2400,
+        1080
+      ],
+      "roi": [
+        239,
+        199,
+        25,
+        27
+      ],
+      "resource": "elixir",
+      "name": "loot_digit_0",
+      "path": "digits/loot_digit_0.png",
+      "review_id": 10,
+      "sha256": "4f5bfd7bbee254b7bc0b8aa295223e62692fcc0fbeb18b04021395508bec9028"
+    },
+    {
+      "label": "1",
+      "category": "loot_digit",
+      "approved": false,
+      "origin": "auto_digits",
+      "source": "tests/fixtures/bases/base_002.png",
+      "source_size": [
+        2400,
+        1080
+      ],
+      "roi": [
+        194,
+        262,
+        13,
+        26
+      ],
+      "resource": "dark_elixir",
+      "name": "loot_digit_1",
+      "path": "digits/loot_digit_1.png",
+      "review_id": 11,
+      "sha256": "2f6f19b1901307cdc632dd5c7ea7729e3662242a8df0d38d9943e6f7d33122af"
+    },
+    {
+      "label": "2",
+      "category": "loot_digit",
+      "approved": false,
+      "origin": "auto_digits",
+      "source": "tests/fixtures/bases/base_001.png",
+      "source_size": [
+        2400,
+        1080
+      ],
+      "roi": [
+        280,
+        137,
+        20,
+        27
+      ],
+      "resource": "gold",
+      "name": "loot_digit_2",
+      "path": "digits/loot_digit_2.png",
+      "review_id": 12,
+      "sha256": "8c38c52a679f72935aaaefe56506aaa89d50255adb5aa9174bd398afb818a0eb"
+    },
+    {
+      "label": "3",
+      "category": "loot_digit",
+      "approved": false,
+      "origin": "auto_digits",
+      "source": "tests/fixtures/bases/base_001.png",
+      "source_size": [
+        2400,
+        1080
+      ],
+      "roi": [
+        264,
+        261,
+        21,
+        28
+      ],
+      "resource": "dark_elixir",
+      "name": "loot_digit_3",
+      "path": "digits/loot_digit_3.png",
+      "review_id": 13,
+      "sha256": "4fdc173ab68511e263d54727a58cd29a14137c2a5b7a7a8e5710b7e5f51425f9"
+    },
+    {
+      "label": "4",
+      "category": "loot_digit",
+      "approved": false,
+      "origin": "auto_digits",
+      "source": "tests/fixtures/bases/base_002.png",
+      "source_size": [
+        2400,
+        1080
+      ],
+      "roi": [
+        283,
+        199,
+        24,
+        26
+      ],
+      "resource": "elixir",
+      "name": "loot_digit_4",
+      "path": "digits/loot_digit_4.png",
+      "review_id": 14,
+      "sha256": "2f0843ca788463c3a13636fb62d16638d23d56ec4020875bf79f3f346345ed58"
+    },
+    {
+      "label": "5",
+      "category": "loot_digit",
+      "approved": false,
+      "origin": "auto_digits",
+      "source": "tests/fixtures/bases/base_002.png",
+      "source_size": [
+        2400,
+        1080
+      ],
+      "roi": [
+        190,
+        199,
+        21,
+        27
+      ],
+      "resource": "elixir",
+      "name": "loot_digit_5",
+      "path": "digits/loot_digit_5.png",
+      "review_id": 15,
+      "sha256": "6c5f6f0b9fb9e70f0270188285c6118b59f438c4a7708dcb1e66e5b1898c2049"
+    },
+    {
+      "label": "6",
+      "category": "loot_digit",
+      "approved": false,
+      "origin": "auto_digits",
+      "source": "tests/fixtures/bases/base_002.png",
+      "source_size": [
+        2400,
+        1080
+      ],
+      "roi": [
+        208,
+        198,
+        23,
+        27
+      ],
+      "resource": "elixir",
+      "name": "loot_digit_6",
+      "path": "digits/loot_digit_6.png",
+      "review_id": 16,
+      "sha256": "0622c7ec50422f0dab645e8b0751e056a6faa9b81d2f0d898fa9c514c19030e2"
+    },
+    {
+      "label": "7",
+      "category": "loot_digit",
+      "approved": false,
+      "origin": "auto_digits",
+      "source": "tests/fixtures/bases/base_002.png",
+      "source_size": [
+        2400,
+        1080
+      ],
+      "roi": [
+        233,
+        262,
+        20,
+        26
+      ],
+      "resource": "dark_elixir",
+      "name": "loot_digit_7",
+      "path": "digits/loot_digit_7.png",
+      "review_id": 17,
+      "sha256": "6ce92148806f59e9541910caa7ec85a97b95931767fb85a63760377a003bcdf7"
+    },
+    {
+      "label": "8",
+      "category": "loot_digit",
+      "approved": false,
+      "origin": "auto_digits",
+      "source": "tests/fixtures/bases/base_001.png",
+      "source_size": [
+        2400,
+        1080
+      ],
+      "roi": [
+        258,
+        138,
+        24,
+        26
+      ],
+      "resource": "gold",
+      "name": "loot_digit_8",
+      "path": "digits/loot_digit_8.png",
+      "review_id": 18,
+      "sha256": "401a34524a3bcfa912b184bc21bce93752476a877378b9c4ec7990bc02612370"
+    },
+    {
+      "label": "9",
+      "category": "loot_digit",
+      "approved": false,
+      "origin": "auto_digits",
+      "source": "tests/fixtures/bases/base_002.png",
+      "source_size": [
+        2400,
+        1080
+      ],
+      "roi": [
+        263,
+        199,
+        22,
+        27
+      ],
+      "resource": "elixir",
+      "name": "loot_digit_9",
+      "path": "digits/loot_digit_9.png",
+      "review_id": 19,
+      "sha256": "587e5f8be31558b81cc28f1f60e0462b2143dbe3751fb796ed511e1fa448f212"
+    }
+  ],
+  "review_image": "labels_review.png",
+  "review_sha256": "1383bed9a8fea101d7675e530a18f1dec105e6014150731efdab050c86356849"
+}

@@ -1,0 +1,150 @@
+"""OpenCV implementation of core.contracts.Vision.
+
+Unknown icons are omitted; unreadable counts yield count=0, ready=False.
+This conservative behavior avoids inventing deployable units from missing crops.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from core.contracts import ArmySlot, BaseAnalysis, BBox, Corner, Detection, Loot, ScreenProfile
+from vision import config
+from vision.boundary import analyze_boundary
+from vision.matching import TemplateMatcher, nms
+from vision.tools.auto_army import bottom_center
+
+
+class Vision:
+    def __init__(self, template_dir: Path = config.TEMPLATE_DIR, profile: ScreenProfile | None = None):
+        self.matcher = TemplateMatcher(template_dir)
+        self.profile = profile
+        self.diagnostics: list[str] = []
+        self.detections: list[Detection] = []
+
+    def _profile(self, image: np.ndarray) -> ScreenProfile:
+        if not isinstance(image, np.ndarray) or image.ndim != 3 or image.shape[2] != 3 or image.dtype != np.uint8 or not image.size:
+            raise ValueError("Vision membutuhkan gambar BGR uint8 HxWx3, bukan frame kosong.")
+        size = (image.shape[1], image.shape[0])
+        if self.profile is not None and self.profile.screen_size != size:
+            raise ValueError("Ukuran screenshot berbeda dari ScreenProfile device.")
+        return self.profile or ScreenProfile(size)
+
+    @staticmethod
+    def _region(profile: ScreenProfile, bounds: tuple[int, int, int, int], corner: Corner) -> BBox:
+        x, y = profile.to_screen(bounds[:2], corner)
+        right, bottom = profile.to_screen(bounds[2:], corner)
+        return BBox(x, y, max(1, right - x), max(1, bottom - y))
+
+    @staticmethod
+    def _army_region(profile: ScreenProfile) -> BBox:
+        left, top = bottom_center(profile, config.ARMY_LEFT, config.ARMY_TOP)
+        right, bottom = bottom_center(profile, profile.reference_size[0] - config.ARMY_RIGHT_MARGIN, config.ARMY_BOTTOM)
+        return BBox(left, top, max(1, right - left), max(1, bottom - top))
+
+    def _number(self, image: np.ndarray, profile: ScreenProfile, region: BBox, category: str) -> int | None:
+        if not self.matcher.has_category(category):
+            return None
+        found = self.matcher.find(image, profile, {category}, region)
+        digits = sorted((d for _, d in found), key=lambda d: d.bbox.x)
+        self.detections.extend(digits)
+        if not digits:
+            return None
+        # Reject incomplete reads: every substantial white glyph must be covered
+        # by a matched digit, and neighboring glyph boxes may not overlap.
+        if any(a.bbox.x + a.bbox.w > b.bbox.x + 2 * profile.scale for a, b in zip(digits, digits[1:])):
+            return None
+        x, y = max(0, region.x), max(0, region.y)
+        right, bottom = min(image.shape[1], region.x + region.w), min(image.shape[0], region.y + region.h)
+        if right <= x or bottom <= y:
+            return None
+        hsv = cv2.cvtColor(image[y:bottom, x:right], cv2.COLOR_BGR2HSV)
+        white = ((hsv[:, :, 1] <= config.DIGIT_WHITE_SATURATION) & (hsv[:, :, 2] >= config.DIGIT_WHITE_VALUE)).astype(np.uint8)
+        _, components, stats, _ = cv2.connectedComponentsWithStats(white)
+        covered = np.zeros(white.shape, np.uint8)
+        for digit in digits:
+            b = digit.bbox
+            cv2.rectangle(covered, (b.x - x, b.y - y), (b.x + b.w - x, b.y + b.h - y), 1, -1)
+        for idx, (_, _, _, height, area) in enumerate(stats[1:], 1):
+            minimum_height = max(config.DIGIT_MIN_HEIGHT * profile.scale,
+                                 config.DIGIT_HEIGHT_FRACTION * float(np.median([d.bbox.h for d in digits])))
+            if height < minimum_height or area < config.DIGIT_MIN_AREA * profile.scale**2:
+                continue
+            glyph = components == idx
+            if float(covered[glyph].mean()) < config.DIGIT_COVERAGE:
+                return None
+        return int("".join(d.label for d in digits))
+
+    def _cards(self, image: np.ndarray, profile: ScreenProfile, region: BBox) -> list[BBox]:
+        x, y = max(0, region.x), max(0, region.y)
+        view = image[y:min(image.shape[0], region.y + region.h), x:min(image.shape[1], region.x + region.w)]
+        if not view.size:
+            return []
+        edges = cv2.Canny(cv2.cvtColor(view, cv2.COLOR_BGR2GRAY), *config.CARD_CANNY)
+        contours, _ = cv2.findContours(edges, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)
+        candidates = []
+        for contour in contours:
+            cx, cy, w, h = cv2.boundingRect(contour)
+            if (config.CARD_WIDTH_RANGE[0] * config.ARMY_SLOT_WIDTH * profile.scale <= w <= config.CARD_WIDTH_RANGE[1] * config.ARMY_SLOT_WIDTH * profile.scale
+                and config.CARD_HEIGHT_RANGE[0] * config.ARMY_SLOT_HEIGHT * profile.scale <= h <= config.CARD_HEIGHT_RANGE[1] * config.ARMY_SLOT_HEIGHT * profile.scale):
+                candidates.append(Detection("slot", BBox(x + cx, y + cy, w, h), min(1.0, w * h / (config.ARMY_SLOT_WIDTH * config.ARMY_SLOT_HEIGHT * profile.scale**2))))
+        return [d.bbox for d in nms(candidates)]
+
+    def detect_army(self, img: np.ndarray) -> list[ArmySlot]:
+        profile = self._profile(img)
+        self.diagnostics = []
+        self.detections = []
+        categories = {"troop", "spell", "hero", "siege", "clan_castle"}
+        if not any(self.matcher.has_category(c) for c in categories):
+            self.diagnostics.append("Template army belum tersedia/disetujui; jalankan auto_prepare dan review labels_review.png.")
+            return []
+        region = self._army_region(profile)
+        cards = self._cards(img, profile, region)
+        found = self.matcher.find(img, profile, categories, region)
+        slots: list[ArmySlot] = []
+        used: set[BBox] = set()
+        for template, detection in found:
+            cx, cy = detection.bbox.center
+            card = next((b for b in cards if b.x <= cx < b.x + b.w and b.y <= cy < b.y + b.h), None)
+            if card is None or card in used:
+                continue
+            used.add(card)
+            # Header height is anchored to the bar, independent of cropped icon
+            # or a partial card contour (common for hero crowns and spell art).
+            count_region = BBox(card.x, region.y, card.w, max(1, round(config.ARMY_COUNT_HEIGHT * profile.scale)))
+            count = 1 if template.category == "hero" else self._number(img, profile, count_region, "count_digit")
+            if count is None:
+                self.diagnostics.append(f"Jumlah {template.label} tidak terbaca; slot tidak ready.")
+            b = detection.bbox
+            hsv = cv2.cvtColor(img[b.y:b.y + b.h, b.x:b.x + b.w], cv2.COLOR_BGR2HSV)
+            colorful = float(np.median(hsv[:, :, 1])) >= config.READY_SATURATION
+            slots.append(ArmySlot(template.label, template.category, count or 0, card.center,
+                                  ready=count is not None and count > 0 and colorful,
+                                  ability_ready=None))
+            self.detections.append(Detection(f"{template.category}:{template.label}", card, detection.confidence))
+        return sorted(slots, key=lambda s: s.slot_pos[0])
+
+    def analyze_base(self, img: np.ndarray) -> BaseAnalysis:
+        profile = self._profile(img)
+        self.diagnostics = []
+        self.detections = []
+        loot_values = {}
+        for name, bounds in config.LOOT_REGIONS.items():
+            value = self._number(img, profile, self._region(profile, bounds, Corner.TOP_LEFT), "loot_digit")
+            if value is None:
+                self.diagnostics.append(f"Loot {name} tidak terbaca; nilai kontrak 0 berarti belum diketahui.")
+            loot_values[name] = value or 0
+        # TODO: TH and defense deliberately deferred by user instruction.
+        # Do not attempt those templates or block the scouting pipeline.
+        town_hall, defenses = None, []
+        zoom_ok, hidden_bottom, spawn_points, center = analyze_boundary(img, profile)
+        if center is None:
+            self.diagnostics.append("Batas deploy tidak cukup jelas; zoom_ok=False dan spawn point kosong.")
+        if self.matcher.rejected:
+            self.diagnostics.append(f"{len(self.matcher.rejected)} template belum disetujui/berubah; tidak digunakan produksi.")
+        return BaseAnalysis(profile.screen_size, town_hall, zoom_ok, hidden_bottom,
+                            defenses=defenses, spawn_points=spawn_points, core_center=center,
+                            loot=Loot(**loot_values))

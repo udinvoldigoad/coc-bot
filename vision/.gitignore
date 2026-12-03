@@ -1,0 +1,4 @@
+__pycache__/
+!debug_out/
+debug_out/*
+!debug_out/labels_review.png

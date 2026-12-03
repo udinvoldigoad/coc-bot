@@ -1,0 +1,21 @@
+{
+  "templates": [
+    {
+      "name": "pekka",
+      "category": "troop",
+      "label": "pekka",
+      "path": "pekka.png",
+      "source": "tests/fixtures/bases/base_001.png",
+      "source_size": [
+        2400,
+        1080
+      ],
+      "roi": [
+        568,
+        939,
+        114,
+        77
+      ]
+    }
+  ]
+}
