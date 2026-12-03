@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import logging
-import re
 import subprocess
 
 import cv2
@@ -76,14 +75,8 @@ class ADBDevice:
         self.swipe(x1, y1, x1 + dx, y1 + dy, duration_ms=PAN_DURATION_MS)
 
     def screen_size(self) -> tuple[int, int]:
-        output = self._run("shell", "wm", "size").stdout.decode(
-            "utf-8", errors="replace"
-        )
-        sizes = re.findall(r"(?:Physical|Override) size:\s*(\d+)x(\d+)", output)
-        if not sizes:
-            raise RuntimeError(f"Could not parse screen size from `adb shell wm size`: {output!r}")
-        width, height = sizes[-1]
-        return int(width), int(height)
+        height, width = self.screenshot().shape[:2]
+        return width, height
 
     def zoom_out(self) -> None:
         message = "Zoom out belum diimplementasikan; silakan zoom out secara manual di game."

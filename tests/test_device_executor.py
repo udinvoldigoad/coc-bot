@@ -25,14 +25,17 @@ def test_adb_screenshot_decodes_png_without_shell_redirection(monkeypatch):
     assert "shell" not in calls[0][1]
 
 
-def test_adb_screen_size_prefers_override(monkeypatch):
-    monkeypatch.setattr(
-        "device.adb.subprocess.run",
-        lambda *args, **kwargs: type(
-            "Result", (), {"stdout": b"Physical size: 1080x2400\nOverride size: 900x2000\n"}
-        )(),
-    )
-    assert ADBDevice().screen_size() == (900, 2000)
+@pytest.mark.parametrize(
+    ("frame_shape", "expected"),
+    [
+        ((2400, 1080, 3), (1080, 2400)),
+        ((1080, 2400, 3), (2400, 1080)),
+    ],
+)
+def test_adb_screen_size_matches_current_screenshot(monkeypatch, frame_shape, expected):
+    frame = np.zeros(frame_shape, dtype=np.uint8)
+    monkeypatch.setattr(ADBDevice, "screenshot", lambda self: frame)
+    assert ADBDevice().screen_size() == expected
 
 
 def test_zoom_out_requires_manual_zoom(caplog):
