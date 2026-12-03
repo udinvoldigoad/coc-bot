@@ -36,6 +36,92 @@ class Side(str, Enum):
     BOTTOM_RIGHT = "BOTTOM_RIGHT"
 
 
+# ---------- Layar / kalibrasi ----------
+
+REFERENCE_SIZE: tuple[int, int] = (2400, 1080)  # resolusi referensi fixture (20:9)
+
+
+class Corner(str, Enum):
+    """Sudut layar sebagai jangkar posisi elemen UI."""
+
+    TOP_LEFT = "TOP_LEFT"
+    TOP_RIGHT = "TOP_RIGHT"
+    BOTTOM_LEFT = "BOTTOM_LEFT"
+    BOTTOM_RIGHT = "BOTTOM_RIGHT"
+
+
+@dataclass(frozen=True)
+class ScreenProfile:
+    """Kalibrasi satu device: skala & offset untuk memetakan koordinat referensi ke layar.
+
+    Elemen UI (tombol, bar army) dipetakan RELATIF KE SUDUT TERDEKAT: jarak dari
+    sudut di layar referensi dikali `scale`, lalu diukur dari sudut yang sama di
+    layar device (setelah `insets`). Jadi UI tetap benar di rasio layar lain.
+
+    - screen_size     : (w, h) layar device
+    - reference_size  : (w, h) layar referensi tempat koordinat/template dibuat
+    - ui_scale        : skala UI hasil kalibrasi; None = tinggi area aman / tinggi referensi
+    - insets          : offset kalibrasi (kiri, atas, kanan, bawah) mis. notch / safe area
+    - template_scale_factors : pengali di sekitar `scale` untuk template matching multi-skala
+    """
+
+    screen_size: tuple[int, int]
+    reference_size: tuple[int, int] = REFERENCE_SIZE
+    ui_scale: float | None = None
+    insets: tuple[int, int, int, int] = (0, 0, 0, 0)
+    template_scale_factors: tuple[float, ...] = (0.9, 1.0, 1.1)
+    name: str = ""
+
+    def __post_init__(self) -> None:
+        if min(*self.screen_size, *self.reference_size) <= 0:
+            raise ValueError("screen_size dan reference_size harus > 0")
+        if min(self.insets) < 0:
+            raise ValueError(f"insets tidak boleh negatif: {self.insets}")
+        left, top, right, bottom = self.insets
+        if left + right >= self.screen_size[0] or top + bottom >= self.screen_size[1]:
+            raise ValueError(f"insets terlalu besar untuk layar {self.screen_size}")
+        if self.ui_scale is not None and self.ui_scale <= 0:
+            raise ValueError(f"ui_scale harus > 0, dapat {self.ui_scale}")
+        if not self.template_scale_factors or min(self.template_scale_factors) <= 0:
+            raise ValueError("template_scale_factors harus berisi angka > 0")
+
+    @property
+    def scale(self) -> float:
+        if self.ui_scale is not None:
+            return self.ui_scale
+        _, top, _, bottom = self.insets
+        return (self.screen_size[1] - top - bottom) / self.reference_size[1]
+
+    def template_scales(self) -> list[float]:
+        """Daftar skala yang dicoba saat template matching (urut naik)."""
+        return sorted(self.scale * f for f in self.template_scale_factors)
+
+    def nearest_corner(self, ref_point: Point) -> Corner:
+        rw, rh = self.reference_size
+        right = ref_point[0] >= rw / 2
+        bottom = ref_point[1] >= rh / 2
+        if bottom:
+            return Corner.BOTTOM_RIGHT if right else Corner.BOTTOM_LEFT
+        return Corner.TOP_RIGHT if right else Corner.TOP_LEFT
+
+    def to_screen(self, ref_point: Point, corner: Corner | None = None) -> Point:
+        """Petakan titik referensi ke layar device, dijangkar ke `corner` (default: terdekat)."""
+        corner = corner or self.nearest_corner(ref_point)
+        rw, rh = self.reference_size
+        w, h = self.screen_size
+        left, top, right, bottom = self.insets
+        s = self.scale
+        if corner in (Corner.TOP_LEFT, Corner.BOTTOM_LEFT):
+            x = left + ref_point[0] * s
+        else:
+            x = w - right - (rw - ref_point[0]) * s
+        if corner in (Corner.TOP_LEFT, Corner.TOP_RIGHT):
+            y = top + ref_point[1] * s
+        else:
+            y = h - bottom - (rh - ref_point[1]) * s
+        return (round(x), round(y))
+
+
 # ---------- Vision output ----------
 
 @dataclass(frozen=True)
@@ -110,7 +196,12 @@ class ArmySlot:
 
     `ready`: True = slot bisa ditap SEKARANG untuk deploy/cast. False = slot
     abu-abu, misalnya hero sedang upgrade atau `count` sudah habis.
-    `ready` TIDAK menyatakan status hero ability (siap/belum); itu hal terpisah.
+    `ready` TIDAK menyatakan status hero ability (siap/belum); itu `ability_ready`.
+
+    `ability_ready`: status ability hero yang sudah di-deploy.
+    True = ability bisa diaktifkan sekarang, False = belum siap / sudah dipakai,
+    None = bukan hero atau status tidak diketahui (vision belum bisa membaca).
+    Hanya slot `kind="hero"` yang boleh bernilai True/False.
     """
 
     name: str           # "valkyrie", "lightning", "archer_queen", ...
@@ -118,8 +209,11 @@ class ArmySlot:
     count: int
     slot_pos: Point     # posisi tombol slot di bar bawah
     ready: bool = True
+    ability_ready: bool | None = None
 
     def __post_init__(self) -> None:
+        if self.ability_ready is not None and self.kind != "hero":
+            raise ValueError(f"ability_ready hanya untuk hero, slot {self.name} kind={self.kind}")
         if self.count < 0:
             raise ValueError(f"count tidak boleh negatif, dapat {self.count}")
 

@@ -109,3 +109,104 @@ def test_plan_rejects_decreasing_time():
 
 def test_plan_allows_equal_time():
     BattlePlan([Action(500, "wait"), Action(500, "end")])
+
+
+# ---------- ArmySlot.ability_ready ----------
+
+def test_ability_ready_default_none():
+    assert ArmySlot("valkyrie", "troop", 5, (0, 0)).ability_ready is None
+    assert ArmySlot("barbarian_king", "hero", 1, (0, 0)).ability_ready is None
+
+
+@pytest.mark.parametrize("value", [True, False])
+def test_ability_ready_allowed_for_hero(value):
+    slot = ArmySlot("archer_queen", "hero", 0, (0, 0), ready=False, ability_ready=value)
+    assert slot.ability_ready is value
+    assert slot.ready is False  # ready & ability_ready independen
+
+
+@pytest.mark.parametrize("kind", ["troop", "spell", "siege", "clan_castle"])
+def test_ability_ready_rejected_for_non_hero(kind):
+    with pytest.raises(ValueError):
+        ArmySlot("x", kind, 1, (0, 0), ability_ready=True)
+
+
+# ---------- ScreenProfile ----------
+
+from core.contracts import REFERENCE_SIZE, Corner, ScreenProfile  # noqa: E402
+
+
+def test_profile_reference_is_identity():
+    prof = ScreenProfile(REFERENCE_SIZE)
+    assert prof.scale == 1.0
+    for p in [(0, 0), (100, 1000), (2300, 50), (2399, 1079), (1200, 540)]:
+        assert prof.to_screen(p) == p
+
+
+def test_profile_nearest_corner():
+    prof = ScreenProfile(REFERENCE_SIZE)
+    assert prof.nearest_corner((10, 10)) == Corner.TOP_LEFT
+    assert prof.nearest_corner((2390, 10)) == Corner.TOP_RIGHT
+    assert prof.nearest_corner((10, 1070)) == Corner.BOTTOM_LEFT
+    assert prof.nearest_corner((2390, 1070)) == Corner.BOTTOM_RIGHT
+
+
+def test_profile_wider_ratio_keeps_corner_distance():
+    # 16:9 dengan tinggi sama -> skala 1.0, tombol kanan bawah tetap 100px dari sudut
+    prof = ScreenProfile((1920, 1080))
+    assert prof.scale == 1.0
+    assert prof.to_screen((2300, 1000)) == (1820, 1000)
+    assert prof.to_screen((100, 1000)) == (100, 1000)
+
+
+def test_profile_half_resolution():
+    prof = ScreenProfile((1200, 540))
+    assert prof.scale == 0.5
+    assert prof.to_screen((2300, 1000)) == (1150, 500)
+    assert prof.to_screen((100, 80)) == (50, 40)
+
+
+def test_profile_explicit_corner_overrides_nearest():
+    prof = ScreenProfile((1920, 1080))
+    # titik x=1300 terdekat ke kanan, tapi bar army dijangkar ke kiri
+    assert prof.to_screen((1300, 1000), Corner.BOTTOM_LEFT) == (1300, 1000)
+    assert prof.to_screen((1300, 1000)) == (820, 1000)
+
+
+def test_profile_insets_and_ui_scale():
+    prof = ScreenProfile((2400, 1080), ui_scale=0.8, insets=(60, 0, 0, 0))
+    assert prof.scale == 0.8
+    assert prof.to_screen((100, 100), Corner.TOP_LEFT) == (140, 80)
+    assert prof.to_screen((2300, 1000), Corner.BOTTOM_RIGHT) == (2320, 1016)
+
+
+def test_profile_default_scale_uses_safe_height():
+    prof = ScreenProfile((2400, 1080), insets=(0, 54, 0, 0))
+    assert prof.scale == pytest.approx(0.95)
+
+
+def test_profile_template_scales_sorted_and_scaled():
+    prof = ScreenProfile((1200, 540), template_scale_factors=(1.1, 0.9, 1.0))
+    assert prof.template_scales() == pytest.approx([0.45, 0.5, 0.55])
+
+
+def test_profile_is_frozen():
+    prof = ScreenProfile(REFERENCE_SIZE)
+    with pytest.raises(AttributeError):
+        prof.ui_scale = 2.0  # type: ignore[misc]
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        dict(screen_size=(0, 1080)),
+        dict(screen_size=(2400, 1080), ui_scale=0),
+        dict(screen_size=(2400, 1080), insets=(-1, 0, 0, 0)),
+        dict(screen_size=(2400, 1080), insets=(0, 600, 0, 600)),
+        dict(screen_size=(2400, 1080), template_scale_factors=()),
+        dict(screen_size=(2400, 1080), template_scale_factors=(1.0, -0.5)),
+    ],
+)
+def test_profile_validation(kwargs):
+    with pytest.raises(ValueError):
+        ScreenProfile(**kwargs)

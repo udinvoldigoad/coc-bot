@@ -5,29 +5,43 @@ LLM menyusun strategi, lalu eksekusi serangan lewat tap ADB.
 
 ## Pembagian folder (WAJIB dipatuhi)
 
-| Folder | Owner | Isi |
-|---|---|---|
-| `core/` | Claude | `contracts.py` (format data + interface). Agent lain DILARANG edit. |
-| `strategy/` | Claude | Prompt LLM, pemilihan spawn point, battle timeline (`Strategy`) |
-| `vision/` | Codex | Deteksi TH, defense, spawn point, troops/spells, loot (`Vision`) |
-| `device/` | Copilot | Wrapper ADB: screenshot, tap, swipe (`Device`) |
-| `executor/` | Copilot | Menjalankan `BattlePlan` ke device, loop cari base (`Executor`) |
-| `main.py` | Claude | Menyambungkan pipeline (fase integrasi) |
+
+| Folder      | Owner   | Isi                                                                 |
+| ----------- | ------- | ------------------------------------------------------------------- |
+| `core/`     | Claude  | `contracts.py` (format data + interface). Agent lain DILARANG edit. |
+| `strategy/` | Claude  | Prompt LLM, pemilihan spawn point, battle timeline (`Strategy`)     |
+| `vision/`   | Codex   | Deteksi TH, defense, spawn point, troops/spells, loot (`Vision`)    |
+| `device/`   | Copilot | Wrapper ADB: screenshot, tap, swipe (`Device`)                      |
+| `executor/` | Copilot | Menjalankan `BattlePlan` ke device, loop cari base (`Executor`)     |
+| `main.py`   | Claude  | Menyambungkan pipeline (fase integrasi)                             |
+
 
 - Kerjakan HANYA folder milikmu. Butuh perubahan di folder lain atau di `contracts.py`?
-  Tulis usulannya di `NOTES_<folder>.md` di folder kamu, jangan edit langsung.
+Tulis usulannya di `NOTES_<folder>.md` di folder kamu, jangan edit langsung.
 - Semua data antar modul pakai tipe dari `core/contracts.py`. Jangan bikin format sendiri.
 - Folder lain belum jadi? Pakai `core/fakes.py`: `FakeDevice`, `FakeVision`,
-  `FakeStrategy`, `FakeExecutor`, plus `sample_base()` / `sample_army()` /
-  `scale_point()` (koordinat referensi 2400x1080 diskalakan ke ukuran layar).
-  Frame default `FakeDevice` hanya buffer hitam; test vision tetap pakai fixture asli.
+`FakeStrategy`, `FakeExecutor`, plus `sample_base()` / `sample_army()` /
+`scale_point()` (koordinat referensi 2400x1080 diskalakan ke ukuran layar).
+Frame default `FakeDevice` hanya buffer hitam; test vision tetap pakai fixture asli.
 
 ## Teknis
 
 - Python 3.11+, virtualenv di `.venv/`, dependensi di `requirements.txt`.
 - Test pakai `pytest`. Jalankan `pytest -q` sebelum selesai; semua harus lulus.
 - Data uji ada di `tests/fixtures/` (`bases/` = screenshot base musuh, `army/` = bar troop).
-  Resolusi referensi 2400x1080. Jangan hardcode koordinat absolut; skalakan dari ukuran layar.
+Resolusi referensi 2400x1080. Jangan hardcode koordinat absolut; skalakan dari ukuran layar.
+- **Bebas bahasa game.** Bot harus jalan di bahasa game apa pun. DILARANG deteksi UI
+lewat teks/OCR kata. Pakai template IKON (crop tanpa teks), warna + bentuk tombol,
+dan posisi relatif. Angka (loot, biaya) dibaca pakai template digit 0-9.
+- Fixture sekarang bahasa Indonesia (`tests/fixtures/bases/`, `tests/fixtures/army/`).
+Fixture bahasa lain taruh di `tests/fixtures/<lang>/` (mis. `tests/fixtures/en/bases/`).
+- **Siap multi-device.** Target awal 1 device (20:9, 2400x1080), tapi desain harus siap
+multi-device:
+  - Posisi UI relatif ke SUDUT terdekat (`ScreenProfile.to_screen`), bukan diregangkan
+    proporsional terhadap lebar/tinggi.
+  - Template matching multi-skala (`ScreenProfile.template_scales()`).
+  - Skala/offset kalibrasi disimpan di satu objek `ScreenProfile` (`core/contracts.py`);
+    jangan simpan faktor skala di tempat lain.
 - Konstanta (threshold, path template, delay) taruh di `config.py` di folder masing-masing.
 - Executor WAJIB default `dry_run=True` (hanya log/gambar overlay, tidak tap).
 - Jangan commit API key. Baca dari environment variable (`.env` sudah di-.gitignore).
@@ -39,13 +53,29 @@ LLM menyusun strategi, lalu eksekusi serangan lewat tap ADB.
 
 ## Environment (Windows + Orca worktree)
 
-- Kamu bekerja di git worktree terpisah. Folder `.venv/` TIDAK ada di worktree ini
-  karena di-gitignore. JANGAN bikin venv baru dan JANGAN `pip install` ke Python global.
+- Kamu bekerja di git worktree terpisah. Folder `.venv/` TIDAK ada di worktree ini  
+karena di-gitignore. JANGAN bikin venv baru dan JANGAN `pip install` ke Python global.
 - Selalu pakai interpreter venv dari repo utama dengan path absolut:
   - Python : `D:\Poject-2026\Clash-of-Clans-AutoPilot\.venv\Scripts\python.exe`
   - Test   : `D:\Poject-2026\Clash-of-Clans-AutoPilot\.venv\Scripts\python.exe -m pytest -q`
-  - Install: `D:\Poject-2026\Clash-of-Clans-AutoPilot\.venv\Scripts\python.exe -m pip install <pkg>`
-    lalu tambahkan paketnya ke `requirements.txt`.
-- Data uji ada di `tests/fixtures/` (sudah di-commit ke main). Kalau fixture kurang
-  atau tidak ada, BERHENTI dan minta user menambahkan screenshot. JANGAN membuat
-  gambar palsu/sintetis sebagai pengganti screenshot asli.
+  - Install: `D:\Poject-2026\Clash-of-Clans-AutoPilot\.venv\Scripts\python.exe -m pip install <pkg>`  
+  lalu tambahkan paketnya ke `requirements.txt`.
+- Data uji ada di `tests/fixtures/` (sudah di-commit ke main). Kalau fixture kurang  
+atau tidak ada, BERHENTI dan minta user menambahkan screenshot. JANGAN membuat  
+gambar palsu/sintetis sebagai pengganti screenshot asli.
+
+- Bot harus bisa jalan di bahasa game apa pun. DILARANG mendeteksi elemen UI lewat teks/OCR kata.
+
+Gunakan: template IKON saja (crop tanpa teks), warna + bentuk tombol, dan posisi relatif
+
+  terhadap ukuran layar. Angka (loot, biaya) dibaca pakai template digit 0-9.
+
+- Fixture saat ini berbahasa Indonesia. Kalau tersedia, tambahkan fixture bahasa lain di tests/fixtures/&lt;lang&gt;/ untuk menguji bahwa deteksi tidak bergantung bahasa.
+
+- Target awal: 1 device (20:9, 2400x1080). Tapi desain harus siap multi-device: 
+
+posisi UI dihitung relatif ke SUDUT terdekat (bukan persentase layar),
+
+  template matching harus multi-skala, dan simpan skala/offset hasil kalibrasi
+
+  di satu objek ScreenProfile, jangan disebar di banyak file.

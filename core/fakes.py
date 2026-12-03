@@ -25,20 +25,25 @@ from .contracts import (
     BaseAnalysis,
     BattlePlan,
     BBox,
+    Corner,
     Detection,
     Device,
     Image,
     Loot,
+    REFERENCE_SIZE,
     Point,
+    ScreenProfile,
     Side,
     SpawnPoint,
 )
 
-REFERENCE_SIZE: tuple[int, int] = (2400, 1080)
-
 
 def scale_point(p: Point, screen_size: tuple[int, int]) -> Point:
-    """Skalakan titik dari resolusi referensi 2400x1080 ke `screen_size`."""
+    """Regangkan titik dari resolusi referensi ke `screen_size` (proporsional per sumbu).
+
+    Hanya untuk data contoh battlefield di sini. Posisi elemen UI WAJIB pakai
+    `ScreenProfile.to_screen` (relatif ke sudut terdekat).
+    """
     w, h = screen_size
     rw, rh = REFERENCE_SIZE
     return (round(p[0] * w / rw), round(p[1] * h / rh))
@@ -81,7 +86,11 @@ def sample_base(screen_size: tuple[int, int] = REFERENCE_SIZE) -> BaseAnalysis:
 
 
 def sample_army(screen_size: tuple[int, int] = REFERENCE_SIZE) -> list[ArmySlot]:
-    """Bar army contoh: troop, siege, clan castle, hero, spell (satu slot tidak ready)."""
+    """Bar army contoh: troop, siege, clan castle, hero, spell (satu slot tidak ready).
+
+    Posisi slot dijangkar ke sudut kiri bawah lewat `ScreenProfile` (bar mengalir dari kiri).
+    """
+    profile = ScreenProfile(screen_size)
     entries: list[tuple[str, str, int, bool]] = [
         ("valkyrie", "troop", 12, True),
         ("wizard", "troop", 8, True),
@@ -93,7 +102,11 @@ def sample_army(screen_size: tuple[int, int] = REFERENCE_SIZE) -> list[ArmySlot]
         ("lightning", "spell", 3, True),
     ]
     return [
-        ArmySlot(name, kind, count, scale_point((200 + i * 150, 1000), screen_size), ready)  # type: ignore[arg-type]
+        ArmySlot(
+            name, kind, count,  # type: ignore[arg-type]
+            profile.to_screen((200 + i * 150, 1000), Corner.BOTTOM_LEFT),
+            ready,
+        )
         for i, (name, kind, count, ready) in enumerate(entries)
     ]
 

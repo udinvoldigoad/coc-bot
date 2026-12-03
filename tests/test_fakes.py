@@ -156,3 +156,8 @@ def test_pipeline_with_fakes():
     plan = strat.plan_attack(base, army)
     ex.execute(plan, army, dev, dry_run=False)
     assert dev.taps
+
+
+def test_sample_army_slots_anchored_bottom_left_on_wide_screen():
+    # 16:9 tinggi sama: slot kiri tidak bergeser walau layar lebih sempit
+    assert [s.slot_pos for s in sample_army((1920, 1080))] == [s.slot_pos for s in sample_army()]
