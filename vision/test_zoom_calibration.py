@@ -1,0 +1,45 @@
+"""Calibration guards use real frames; algebra tests contain no fake imagery."""
+
+import cv2
+import pytest
+
+from core.contracts import ScreenProfile, Side
+from vision import config
+from vision.boundary import analyze_boundary, zoom_from_upper_edges
+from vision.tools.crop_templates import read_image
+
+
+def test_hidden_bottom_edges_not_required_for_zoom():
+    # Upper-line measurements taken from the actual pre-calibration base_001.
+    upper = {
+        Side.TOP_LEFT: (-0.7533818029291481, 866.1836091789296),
+        Side.TOP_RIGHT: (0.7536231884057971, -996.6014492753624),
+    }
+    assert zoom_from_upper_edges(upper, ScreenProfile((2400, 1080)))
+
+
+@pytest.mark.parametrize("fits", [
+    {},
+    {Side.TOP_LEFT: (-.75, 850)},
+    {Side.TOP_LEFT: (.75, 850), Side.TOP_RIGHT: (.75, -950)},
+    {Side.TOP_LEFT: (-.75, float("nan")), Side.TOP_RIGHT: (.75, -950)},
+    # Excessive projected top crop remains rejected beyond the calibration.
+    {Side.TOP_LEFT: (-.75, 500), Side.TOP_RIGHT: (.75, -1300)},
+    # Top is visible, but the projected lateral edges exceed the viewport.
+    {Side.TOP_LEFT: (-.75, 400), Side.TOP_RIGHT: (.75, -1400)},
+])
+def test_missing_invalid_or_excessively_clipped_geometry_is_rejected(fits):
+    assert not zoom_from_upper_edges(fits, ScreenProfile((2400, 1080)))
+
+
+def test_rejects_lateral_crop_even_with_visible_top():
+    fits = {Side.TOP_LEFT: (-.75, 1000), Side.TOP_RIGHT: (.75, -800)}
+    # Same measured lines with a narrower viewport: the right edge no longer fits.
+    assert not zoom_from_upper_edges(fits, ScreenProfile((1700, 1080)))
+
+
+def test_resized_actual_frame_keeps_zoom_and_occlusion_flags():
+    image = read_image(config.FIXTURE_DIR / "bases/base_001.png")
+    reduced = cv2.resize(image, (1200, 540), interpolation=cv2.INTER_AREA)
+    zoom_ok, hidden, spawns, _ = analyze_boundary(reduced, ScreenProfile((1200, 540)))
+    assert zoom_ok and hidden and spawns

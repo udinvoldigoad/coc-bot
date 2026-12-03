@@ -1,0 +1,106 @@
+# OpenCV Vision
+
+Jalankan dari root worktree yang berisi core/, tests/, vision/.
+
+## Persiapan otomatis dan satu review
+
+```powershell
+& 'D:\Poject-2026\Clash-of-Clans-AutoPilot\.venv\Scripts\python.exe' -m vision.tools.auto_prepare
+```
+
+Konfigurasi: LLM_BASE_URL, LLM_API_KEY, LLM_MODEL dari environment dengan fallback
+ke D:\Poject-2026\Clash-of-Clans-AutoPilot\.env. Client stdlib memakai endpoint
+OpenAI-compatible /chat/completions. Key dan body error provider tidak dicetak.
+
+1. Verifikasi input gambar memakai challenge angka dari fixture asli. Jika gagal,
+   berhenti sebelum labeling; kemampuan vision tidak diasumsikan.
+2. auto_army.py memotong ikon slot bawah-tengah melalui ScreenProfile, menolak
+   slot kosong dari warna header, serta menghindari jumlah dan badge level.
+   Clustering memakai SSIM dan histogram HSV. Satu contoh paling tajam setiap
+   kelompok dilabeli LLM dengan JSON. PNG masuk templates/army/.
+3. auto_digits.py membaca strip angka loot memakai LLM. Threshold dan connected
+   components memisahkan glyph, lalu label dipasangkan menurut urutan. Baris
+   yang jumlah glyph-nya berbeda dari panjang jawaban dilewati. Ulangi sampai
+   digit 0-9 lengkap. Quantity army dicrop terpisah. PNG masuk templates/digits/.
+4. templates/labels.json menyimpan asal fixture, ROI, label, nomor review, hash,
+   dan approved=false. SATU gambar review: debug_out/labels_review.png.
+   Crop PEKKA manual tetap dipertahankan.
+
+Pengguna cukup menjawab **ok**, atau nomor cell salah + nama benarnya. Setelah
+persetujuan eksplisit pengguna, agent menjalankan:
+
+```powershell
+& 'D:\Poject-2026\Clash-of-Clans-AutoPilot\.venv\Scripts\python.exe' -m vision.tools.review_labels --approve
+# Koreksi bersamaan dengan persetujuan: tambahkan --correct 4=dragon
+```
+
+Approval memeriksa hash gambar review dan semua PNG. File berubah tidak dapat
+disetujui diam-diam. Koreksi cell digit berlaku pada varian loot/count dalam
+cell yang sama. Buat ulang instance Vision setelah approval.
+
+Hasil API dicache menurut isi gambar/prompt/model/endpoint di debug_out/llm_cache/.
+Cache dan overlay massal diabaikan git; hanya gambar review ikut di-commit.
+Alat individual: -m vision.tools.auto_army atau -m vision.tools.auto_digits,
+kemudian -m vision.tools.review_labels. Regenerasi mereset persetujuan.
+
+## Produksi
+
+```python
+from core.contracts import ScreenProfile
+from vision import Vision
+vision = Vision(profile=ScreenProfile((2400, 1080)))
+base = vision.analyze_base(bgr_screenshot)
+army = vision.detect_army(bgr_screenshot)
+```
+
+Vision produksi TIDAK memanggil LLM. Template otomatis hanya dimuat bila katalog
+dan entri approved=true serta hash PNG sesuai. approved=false tidak bisa dipakai
+melalui manifest lama. Crop manual langsung di manifest lama, termasuk PEKKA,
+tetap dipercaya kecuali ditandai tidak disetujui secara eksplisit.
+
+Sebelum approval, loot bernilai 0 dengan diagnostik; army otomatis belum
+terdeteksi. Count tidak terbaca menghasilkan count=0, ready=False. Hero ability
+masih None karena belum ada fixture ability. Multi-scale matching memakai
+ScreenProfile.template_scales() dan NMS. Kalibrasi hanya disimpan di ScreenProfile.
+
+TH dan defense DITUNDA sesuai instruksi: town_hall=None, defenses=[]. Tidak ada
+exception/retry karena deteksi bangunan belum tersedia.
+
+```powershell
+& 'D:\Poject-2026\Clash-of-Clans-AutoPilot\.venv\Scripts\python.exe' -m vision.tools.debug_overlay tests/fixtures/bases
+```
+
+PNG dan JSON setiap fixture ada di vision/debug_out/. Laporan menyertakan template
+yang dikecualikan dari produksi. Sebelum approval, overlay hanya memakai crop
+manual yang dipercaya. Tidak ada mode otomatis yang melewati gerbang approval.
+
+Spawn memakai warna/segmen garis deploy, digeser keluar convex hull, lalu
+disaring dari UI. hidden_bottom independen dari zoom_ok agar bar army tidak
+memicu zoom out. Zoom memakai dua sisi atas yang didukung segmen deploy;
+posisi lateral dinilai pada tengah tinggi referensi sehingga sisi bawah yang
+tertutup UI tidak wajib terdeteksi. Puncak hasil ekstrapolasi dibolehkan sampai
+240 piksel referensi di atas layar karena garis deploy bergerigi. Clearance
+lateral minimal 150 piksel referensi; keduanya mengikuti ScreenProfile.scale.
+Kalibrasi memakai 52 fixture zoom maksimal: false negative turun dari 36/52
+menjadi 0/52. Nilai ini adalah hasil pada set kalibrasi, bukan validasi kondisi
+terzoom. Akurasi kondisi terzoom belum terukur karena bases_zoomed kosong.
+Tidak ada template TH/defense atau OCR kata dalam deteksi spawn/zoom.
+
+Audit yang dapat diulang (hasil snapshot ada di zoom_calibration.json):
+
+```powershell
+& 'D:\Poject-2026\Clash-of-Clans-AutoPilot\.venv\Scripts\python.exe' -m vision.tools.audit_zoom
+```
+
+## Test
+
+```powershell
+& 'D:\Poject-2026\Clash-of-Clans-AutoPilot\.venv\Scripts\python.exe' -m pytest -q
+```
+
+Semua test memakai screenshot asli dan LLM palsu. Fixture autouse melarang HTTP
+asli. Test end-to-end menyimulasikan approval hanya dalam direktori sementara,
+lalu memeriksa army/count/loot terhadap nilai fixture yang diketahui. Katalog
+produksi sudah disetujui pengguna; seluruh 24 entri approved=true. Test setiap
+fixture bases/ mewajibkan zoom_ok=True, dan test zoomed skip bila folder kosong.
+Tidak ada screenshot sintetis untuk mengganti data asli.

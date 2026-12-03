@@ -1,0 +1,98 @@
+"""Vision paths and tunable thresholds (reference coordinates: 2400x1080)."""
+
+from pathlib import Path
+
+PACKAGE_DIR = Path(__file__).resolve().parent
+TEMPLATE_DIR = PACKAGE_DIR / "templates"
+FIXTURE_DIR = PACKAGE_DIR.parent / "tests" / "fixtures"
+DEBUG_DIR = PACKAGE_DIR / "debug_out"
+MANIFEST_NAME = "manifest.json"
+CROP_WINDOW_SIZE = (1600, 900)
+CATEGORIES = (
+    "troop", "spell", "hero", "siege", "clan_castle",
+    "loot_digit", "count_digit", "town_hall", "defense", "button",
+)
+MATCH_THRESHOLD = 0.86
+DIGIT_THRESHOLD = 0.88
+NMS_IOU = 0.30
+MAX_MATCHES_PER_TEMPLATE = 100
+ARMY_TOP = 890
+ARMY_BOTTOM = 1075
+ARMY_LEFT = 350
+ARMY_RIGHT_MARGIN = 350
+ARMY_COUNT_HEIGHT = 43
+ARMY_SLOT_WIDTH = 132
+ARMY_SLOT_HEIGHT = 170
+READY_SATURATION = 45
+LOOT_REGIONS = {
+    "gold": (188, 132, 450, 175),
+    "elixir": (188, 192, 450, 237),
+    "dark_elixir": (188, 253, 450, 296),
+}
+DEPLOY_HSV_LOW = (0, 110, 65)
+DEPLOY_HSV_HIGH = (14, 255, 230)
+DEPLOY_LINE_MIN_LENGTH = 75
+DEPLOY_LINE_MAX_GAP = 30
+DEPLOY_SLOPE_RANGE = (0.42, 0.95)
+DEPLOY_EDGE_MARGIN = 25
+SPAWN_DISTANCE = 18
+SPAWN_SPACING = 150
+MIN_BOUNDARY_LINES = 4
+CARD_CANNY = (60, 160)
+CARD_WIDTH_RANGE = (0.65, 1.15)
+CARD_HEIGHT_RANGE = (0.70, 1.15)
+DIGIT_WHITE_VALUE = 190
+DIGIT_WHITE_SATURATION = 85
+DIGIT_MIN_HEIGHT = 12
+DIGIT_MIN_AREA = 8
+DIGIT_COVERAGE = 0.90
+DIGIT_HEIGHT_FRACTION = 0.75
+BOUNDARY_HOUGH_THRESHOLD = 35
+BOUNDARY_MORPH_SIZE = 3
+BOUNDARY_MIN_SUPPORT = 250
+BOUNDARY_FIT_INTERCEPT_TOLERANCE = 65
+BOUNDARY_FIT_SLOPE_TOLERANCE = 0.10
+# Maximum-zoom fixture calibration, in reference UI pixels. The red boundary
+# is jagged, so extrapolating its upper runs does not recover a literal vertex.
+# Lowest fitted top across the 52 originals: -224.22px; allow 240px uncertainty.
+ZOOM_TOP_EXTRAPOLATION_ALLOWANCE = 240
+# At the reference mid-height the smallest measured lateral margin is 180.65px.
+# Keep a 150px clearance; larger camera footprints must still be rejected.
+ZOOM_SIDE_CLEARANCE = 150
+COMPLETE_BOUNDARY_AREA_FRACTION = 0.60
+BOUNDARY_UI_MASKS = ((0, 0, 460, 330), (1850, 0, 2400, 260),
+                     (0, 760, 1000, 890), (1960, 690, 2400, 890))
+OVERLAY_COLOR = (50, 240, 255)
+OVERLAY_SPAWN_COLOR = (0, 255, 0)
+
+# Offline preparation only; production Vision never calls an LLM.
+LLM_ENV_PATH = Path(r"D:\Poject-2026\Clash-of-Clans-AutoPilot\.env")
+LLM_TIMEOUT = 45
+LLM_MAX_TOKENS = 600
+LLM_RETRIES = 2
+LLM_CACHE_DIR = DEBUG_DIR / "llm_cache"
+LABELS_NAME = "labels.json"
+ARMY_TEMPLATE_SUBDIR = "army"
+DIGIT_TEMPLATE_SUBDIR = "digits"
+AUTO_SLOT_LEFTS = (425, 563, 701, 855, 993, 1149, 1287, 1425, 1563, 1701, 1839)
+AUTO_SLOT_WIDTH = 128
+AUTO_SLOT_TOP = 899
+AUTO_SLOT_BOTTOM = 1067
+AUTO_ICON_TOP = 940
+AUTO_ICON_BOTTOM = 1016
+AUTO_ICON_INSET = 7
+AUTO_HEADER_TOP = 903
+AUTO_HEADER_BOTTOM = 932
+AUTO_HEADER_HSV_LOW = (85, 65, 80)
+AUTO_HEADER_HSV_HIGH = (165, 255, 255)
+AUTO_HEADER_MIN_COVERAGE = 0.20
+CLUSTER_SIZE = (64, 48)
+CLUSTER_SSIM_THRESHOLD = 0.82
+CLUSTER_HIST_THRESHOLD = 0.85
+DIGIT_PADDING = 2
+DIGIT_MAX_ASPECT = 1.4
+DIGIT_EXTRACTION_MIN_HEIGHT = 17
+COUNT_DIGIT_HEIGHT_FRACTION = 0.90
+REVIEW_COLUMNS = 5
+REVIEW_CELL_SIZE = (240, 185)
+REVIEW_HEADER_HEIGHT = 95
