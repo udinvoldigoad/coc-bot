@@ -67,9 +67,14 @@ _REF_SPAWNS: dict[Side, list[Point]] = {
 
 def sample_base(
     screen_size: tuple[int, int] = REFERENCE_SIZE,
-    fully_visible: bool = True,
+    zoom_ok: bool = True,
+    hidden_bottom: bool = True,
 ) -> BaseAnalysis:
-    """BaseAnalysis contoh yang valid: TH di tengah, 2 defense, 8 spawn point."""
+    """BaseAnalysis contoh yang valid: TH di tengah, 2 defense, 8 spawn point.
+
+    Default meniru kondisi normal 20:9 zoom out maksimal: zoom_ok=True,
+    hidden_bottom=True (ujung bawah tertutup bar troop).
+    """
     spawns: list[SpawnPoint] = []
     for side, pts in _REF_SPAWNS.items():
         for p in pts:
@@ -77,7 +82,8 @@ def sample_base(
     return BaseAnalysis(
         screen_size=screen_size,
         town_hall=Detection("TownHall", _scale_bbox(1150, 490, 100, 100, screen_size), 0.95),
-        fully_visible=fully_visible,
+        zoom_ok=zoom_ok,
+        hidden_bottom=hidden_bottom,
         defenses=[
             Detection("AirDefense", _scale_bbox(1000, 400, 70, 70, screen_size), 0.88),
             Detection("WizardTower", _scale_bbox(1300, 600, 60, 60, screen_size), 0.81),
@@ -173,13 +179,20 @@ class FakeDevice:
     def zoom_outs(self) -> int:
         return sum(1 for c in self.calls if c.name == "zoom_out")
 
+    def pan(self, dx: int, dy: int) -> None:
+        self.calls.append(Call("pan", (dx, dy)))
+
+    @property
+    def pans(self) -> list[tuple[int, int]]:
+        return [c.args for c in self.calls if c.name == "pan"]  # type: ignore[misc]
+
 
 class FakeVision:
     """Vision palsu: mengembalikan BaseAnalysis/army yang disiapkan dan merekam input.
 
     `base` boleh satu BaseAnalysis atau urutan BaseAnalysis: tiap panggilan
     `analyze_base` mengambil elemen berikutnya, elemen terakhir dipakai terus.
-    Berguna untuk mensimulasikan base terpotong -> zoom_out -> base utuh.
+    Berguna untuk mensimulasikan zoom_ok=False -> zoom_out -> zoom_ok=True.
     """
 
     def __init__(

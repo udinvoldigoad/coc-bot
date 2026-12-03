@@ -47,20 +47,33 @@ def test_loot_rejects_negative():
 
 
 def test_base_analysis_default_loot():
-    assert BaseAnalysis(screen_size=(2400, 1080), town_hall=None, fully_visible=True).loot == Loot()
+    base = BaseAnalysis(screen_size=(2400, 1080), town_hall=None, zoom_ok=True, hidden_bottom=True)
+    assert base.loot == Loot()
 
 
-def test_base_analysis_requires_fully_visible():
+@pytest.mark.parametrize(
+    "kwargs",
+    [dict(), dict(zoom_ok=True), dict(hidden_bottom=True)],
+)
+def test_base_analysis_requires_zoom_flags(kwargs):
     with pytest.raises(TypeError):
-        BaseAnalysis(screen_size=(2400, 1080), town_hall=None)  # type: ignore[call-arg]
-    assert BaseAnalysis((2400, 1080), None, False).fully_visible is False
+        BaseAnalysis(screen_size=(2400, 1080), town_hall=None, **kwargs)  # type: ignore[call-arg]
+
+
+def test_base_analysis_zoom_flags_independent():
+    base = BaseAnalysis((2400, 1080), None, zoom_ok=False, hidden_bottom=False)
+    assert (base.zoom_ok, base.hidden_bottom) == (False, False)
+    base = BaseAnalysis((2400, 1080), None, zoom_ok=True, hidden_bottom=True)
+    assert (base.zoom_ok, base.hidden_bottom) == (True, True)
+    assert not hasattr(base, "fully_visible")
 
 
 def test_spawn_points_on_side():
     base = BaseAnalysis(
         screen_size=(2400, 1080),
         town_hall=None,
-        fully_visible=True,
+        zoom_ok=True,
+        hidden_bottom=False,
         spawn_points=[
             SpawnPoint(0, (1, 1), Side.TOP_LEFT),
             SpawnPoint(1, (2, 2), Side.BOTTOM_RIGHT),
@@ -219,9 +232,10 @@ def test_profile_validation(kwargs):
         ScreenProfile(**kwargs)
 
 
-# ---------- Device.zoom_out ----------
+# ---------- Device.zoom_out / pan ----------
 
-def test_device_protocol_declares_zoom_out():
+@pytest.mark.parametrize("method", ["zoom_out", "pan"])
+def test_device_protocol_declares_camera_methods(method):
     from core.contracts import Device
 
-    assert "zoom_out" in Device.__dict__
+    assert method in Device.__dict__

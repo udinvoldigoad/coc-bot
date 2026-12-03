@@ -7,7 +7,7 @@ Alur pipeline:
     device.zoom_out()
     device.screenshot()
       -> vision.analyze_base(img)          -> BaseAnalysis
-         (kalau base.fully_visible False: device.zoom_out(), screenshot & analisis ulang)
+         (kalau base.zoom_ok False: device.zoom_out(), screenshot & analisis ulang)
       -> vision.detect_army(img)           -> list[ArmySlot]
       -> strategy.plan_attack(base, army)  -> BattlePlan
       -> executor.execute(plan, army, device, dry_run=True)
@@ -177,15 +177,21 @@ class Loot:
 class BaseAnalysis:
     """Hasil analisis satu screenshot base musuh.
 
-    `fully_visible`: True = seluruh batas base musuh terlihat di layar.
-    Vision WAJIB mengisinya (tidak ada default) dan set False kalau batas base
-    terpotong (mis. masih terzoom). Pipeline lalu memanggil `device.zoom_out()`,
-    screenshot ulang, dan analisis ulang.
+    Vision WAJIB mengisi `zoom_ok` dan `hidden_bottom` (tidak ada default):
+
+    - `zoom_ok`: False kalau batas deploy KIRI, KANAN, atau ATAS terpotong, artinya
+      kamera belum zoom out maksimal. Pipeline lalu memanggil `device.zoom_out()`,
+      screenshot ulang, dan analisis ulang. Batas bawah TIDAK ikut dinilai di sini.
+    - `hidden_bottom`: True kalau ujung bawah base tertutup bar troop. Di layar 20:9
+      dengan zoom out maksimal ini NORMAL (bukan error); strategy perlu tahu bahwa
+      deteksi/spawn point di area bawah bisa tidak lengkap. Kalau perlu melihatnya,
+      pakai `device.pan(...)`.
     """
 
     screen_size: tuple[int, int]            # (w, h)
     town_hall: Detection | None
-    fully_visible: bool
+    zoom_ok: bool
+    hidden_bottom: bool
     defenses: list[Detection] = field(default_factory=list)
     other_buildings: list[Detection] = field(default_factory=list)
     spawn_points: list[SpawnPoint] = field(default_factory=list)
@@ -284,6 +290,11 @@ class Device(Protocol):
     def screen_size(self) -> tuple[int, int]: ...
     def zoom_out(self) -> None:
         """Zoom out maksimal (dipanggil sebelum screenshot untuk analisis base)."""
+        ...
+    def pan(self, dx: int, dy: int) -> None:
+        """Geser kamera: konten layar ikut bergeser (dx, dy) piksel, seperti jari digeser
+        sejauh itu. Implementasi: swipe PELAN tanpa fling (kamera berhenti tepat saat
+        jari diangkat), jadi geseran bisa diprediksi."""
         ...
 
 

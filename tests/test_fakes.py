@@ -163,11 +163,21 @@ def test_sample_army_slots_anchored_bottom_left_on_wide_screen():
     assert [s.slot_pos for s in sample_army((1920, 1080))] == [s.slot_pos for s in sample_army()]
 
 
-# ---------- zoom_out / fully_visible ----------
+# ---------- zoom_out / pan / zoom_ok / hidden_bottom ----------
 
-def test_sample_base_fully_visible_flag():
-    assert sample_base().fully_visible is True
-    assert sample_base(fully_visible=False).fully_visible is False
+def test_sample_base_zoom_flags_default_is_normal_20_9():
+    base = sample_base()
+    assert base.zoom_ok is True and base.hidden_bottom is True
+    base = sample_base(zoom_ok=False, hidden_bottom=False)
+    assert base.zoom_ok is False and base.hidden_bottom is False
+
+
+def test_fake_device_records_pan():
+    dev = FakeDevice()
+    dev.pan(0, -200)
+    dev.pan(150, 0)
+    assert dev.pans == [(0, -200), (150, 0)]
+    assert dev.taps == [] and dev.swipes == []
 
 
 def test_fake_device_records_zoom_out():
@@ -180,7 +190,7 @@ def test_fake_device_records_zoom_out():
 
 
 def test_fake_vision_sequence_then_repeats_last():
-    cut, full = sample_base(fully_visible=False), sample_base()
+    cut, full = sample_base(zoom_ok=False), sample_base()
     vision = FakeVision(base=[cut, full])
     assert vision.analyze_base(1) is cut
     assert vision.analyze_base(2) is full
@@ -194,18 +204,19 @@ def test_fake_vision_rejects_empty_sequence():
         FakeVision(base=[])
 
 
-def test_pipeline_zooms_out_until_fully_visible():
+def test_pipeline_zooms_out_until_zoom_ok_ignoring_hidden_bottom():
+    # hidden_bottom=True normal di 20:9: tidak boleh memicu zoom_out tambahan
     dev = FakeDevice()
-    vision = FakeVision(base=[sample_base(fully_visible=False), sample_base()])
+    vision = FakeVision(base=[sample_base(zoom_ok=False), sample_base(hidden_bottom=True)])
 
     dev.zoom_out()
     base = vision.analyze_base(dev.screenshot())
     for _ in range(3):
-        if base.fully_visible:
+        if base.zoom_ok:
             break
         dev.zoom_out()
         base = vision.analyze_base(dev.screenshot())
 
-    assert base.fully_visible
+    assert base.zoom_ok and base.hidden_bottom
     assert dev.zoom_outs == 2
     assert [c.name for c in dev.calls] == ["zoom_out", "screenshot", "zoom_out", "screenshot"]
