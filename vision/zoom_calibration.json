@@ -1,0 +1,372 @@
+{
+  "after": {
+    "total": 52,
+    "false_negatives": 0,
+    "false_negative_files": [],
+    "rows": [
+      {
+        "file": "base_001.png",
+        "zoom_ok": true,
+        "hidden_bottom": true,
+        "spawn_count": 4
+      },
+      {
+        "file": "base_002.png",
+        "zoom_ok": true,
+        "hidden_bottom": true,
+        "spawn_count": 7
+      },
+      {
+        "file": "base_003.png",
+        "zoom_ok": true,
+        "hidden_bottom": true,
+        "spawn_count": 4
+      },
+      {
+        "file": "base_004.png",
+        "zoom_ok": true,
+        "hidden_bottom": true,
+        "spawn_count": 8
+      },
+      {
+        "file": "base_005.png",
+        "zoom_ok": true,
+        "hidden_bottom": true,
+        "spawn_count": 5
+      },
+      {
+        "file": "base_006.png",
+        "zoom_ok": true,
+        "hidden_bottom": true,
+        "spawn_count": 9
+      },
+      {
+        "file": "base_007.png",
+        "zoom_ok": true,
+        "hidden_bottom": true,
+        "spawn_count": 6
+      },
+      {
+        "file": "base_008.png",
+        "zoom_ok": true,
+        "hidden_bottom": true,
+        "spawn_count": 5
+      },
+      {
+        "file": "base_009.png",
+        "zoom_ok": true,
+        "hidden_bottom": true,
+        "spawn_count": 7
+      },
+      {
+        "file": "base_010.png",
+        "zoom_ok": true,
+        "hidden_bottom": true,
+        "spawn_count": 4
+      },
+      {
+        "file": "base_011.png",
+        "zoom_ok": true,
+        "hidden_bottom": true,
+        "spawn_count": 5
+      },
+      {
+        "file": "base_012.png",
+        "zoom_ok": true,
+        "hidden_bottom": true,
+        "spawn_count": 8
+      },
+      {
+        "file": "base_013.png",
+        "zoom_ok": true,
+        "hidden_bottom": true,
+        "spawn_count": 8
+      },
+      {
+        "file": "base_014.png",
+        "zoom_ok": true,
+        "hidden_bottom": true,
+        "spawn_count": 7
+      },
+      {
+        "file": "base_015.png",
+        "zoom_ok": true,
+        "hidden_bottom": true,
+        "spawn_count": 3
+      },
+      {
+        "file": "base_016.png",
+        "zoom_ok": true,
+        "hidden_bottom": true,
+        "spawn_count": 7
+      },
+      {
+        "file": "base_017.png",
+        "zoom_ok": true,
+        "hidden_bottom": true,
+        "spawn_count": 3
+      },
+      {
+        "file": "base_018.png",
+        "zoom_ok": true,
+        "hidden_bottom": true,
+        "spawn_count": 8
+      },
+      {
+        "file": "base_021.png",
+        "zoom_ok": true,
+        "hidden_bottom": true,
+        "spawn_count": 5
+      },
+      {
+        "file": "base_022.png",
+        "zoom_ok": true,
+        "hidden_bottom": true,
+        "spawn_count": 5
+      },
+      {
+        "file": "base_023.png",
+        "zoom_ok": true,
+        "hidden_bottom": true,
+        "spawn_count": 4
+      },
+      {
+        "file": "base_024.png",
+        "zoom_ok": true,
+        "hidden_bottom": true,
+        "spawn_count": 4
+      },
+      {
+        "file": "base_025.png",
+        "zoom_ok": true,
+        "hidden_bottom": true,
+        "spawn_count": 6
+      },
+      {
+        "file": "base_026.png",
+        "zoom_ok": true,
+        "hidden_bottom": true,
+        "spawn_count": 4
+      },
+      {
+        "file": "base_027.png",
+        "zoom_ok": true,
+        "hidden_bottom": true,
+        "spawn_count": 6
+      },
+      {
+        "file": "base_028.png",
+        "zoom_ok": true,
+        "hidden_bottom": true,
+        "spawn_count": 12
+      },
+      {
+        "file": "base_029.png",
+        "zoom_ok": true,
+        "hidden_bottom": true,
+        "spawn_count": 6
+      },
+      {
+        "file": "base_030.png",
+        "zoom_ok": true,
+        "hidden_bottom": true,
+        "spawn_count": 7
+      },
+      {
+        "file": "base_031.png",
+        "zoom_ok": true,
+        "hidden_bottom": true,
+        "spawn_count": 8
+      },
+      {
+        "file": "base_032.png",
+        "zoom_ok": true,
+        "hidden_bottom": true,
+        "spawn_count": 7
+      },
+      {
+        "file": "base_033.png",
+        "zoom_ok": true,
+        "hidden_bottom": true,
+        "spawn_count": 7
+      },
+      {
+        "file": "base_034.png",
+        "zoom_ok": true,
+        "hidden_bottom": true,
+        "spawn_count": 12
+      },
+      {
+        "file": "base_035.png",
+        "zoom_ok": true,
+        "hidden_bottom": true,
+        "spawn_count": 6
+      },
+      {
+        "file": "base_036.png",
+        "zoom_ok": true,
+        "hidden_bottom": true,
+        "spawn_count": 8
+      },
+      {
+        "file": "base_037.png",
+        "zoom_ok": true,
+        "hidden_bottom": true,
+        "spawn_count": 4
+      },
+      {
+        "file": "base_038.png",
+        "zoom_ok": true,
+        "hidden_bottom": true,
+        "spawn_count": 5
+      },
+      {
+        "file": "base_039.png",
+        "zoom_ok": true,
+        "hidden_bottom": true,
+        "spawn_count": 9
+      },
+      {
+        "file": "base_040.png",
+        "zoom_ok": true,
+        "hidden_bottom": true,
+        "spawn_count": 8
+      },
+      {
+        "file": "base_041.png",
+        "zoom_ok": true,
+        "hidden_bottom": true,
+        "spawn_count": 2
+      },
+      {
+        "file": "base_042.png",
+        "zoom_ok": true,
+        "hidden_bottom": true,
+        "spawn_count": 3
+      },
+      {
+        "file": "base_043.png",
+        "zoom_ok": true,
+        "hidden_bottom": true,
+        "spawn_count": 3
+      },
+      {
+        "file": "base_044.png",
+        "zoom_ok": true,
+        "hidden_bottom": true,
+        "spawn_count": 6
+      },
+      {
+        "file": "base_045.png",
+        "zoom_ok": true,
+        "hidden_bottom": true,
+        "spawn_count": 6
+      },
+      {
+        "file": "base_046.png",
+        "zoom_ok": true,
+        "hidden_bottom": true,
+        "spawn_count": 10
+      },
+      {
+        "file": "base_047.png",
+        "zoom_ok": true,
+        "hidden_bottom": true,
+        "spawn_count": 6
+      },
+      {
+        "file": "base_048.png",
+        "zoom_ok": true,
+        "hidden_bottom": true,
+        "spawn_count": 7
+      },
+      {
+        "file": "base_049.png",
+        "zoom_ok": true,
+        "hidden_bottom": true,
+        "spawn_count": 4
+      },
+      {
+        "file": "base_050.png",
+        "zoom_ok": true,
+        "hidden_bottom": true,
+        "spawn_count": 6
+      },
+      {
+        "file": "base_051.png",
+        "zoom_ok": true,
+        "hidden_bottom": true,
+        "spawn_count": 7
+      },
+      {
+        "file": "base_052.png",
+        "zoom_ok": true,
+        "hidden_bottom": true,
+        "spawn_count": 5
+      },
+      {
+        "file": "base_053.png",
+        "zoom_ok": true,
+        "hidden_bottom": true,
+        "spawn_count": 4
+      },
+      {
+        "file": "base_054.png",
+        "zoom_ok": true,
+        "hidden_bottom": true,
+        "spawn_count": 6
+      }
+    ]
+  },
+  "calibration": {
+    "top_extrapolation_allowance": 240,
+    "side_clearance": 150,
+    "reference_size": [
+      2400,
+      1080
+    ],
+    "zoomed_validation": "pending_real_fixtures"
+  },
+  "before": {
+    "total": 52,
+    "false_negatives": 36,
+    "false_negative_files": [
+      "base_001.png",
+      "base_003.png",
+      "base_004.png",
+      "base_005.png",
+      "base_008.png",
+      "base_009.png",
+      "base_010.png",
+      "base_012.png",
+      "base_013.png",
+      "base_016.png",
+      "base_017.png",
+      "base_021.png",
+      "base_022.png",
+      "base_024.png",
+      "base_026.png",
+      "base_028.png",
+      "base_029.png",
+      "base_030.png",
+      "base_031.png",
+      "base_033.png",
+      "base_034.png",
+      "base_035.png",
+      "base_036.png",
+      "base_038.png",
+      "base_039.png",
+      "base_040.png",
+      "base_041.png",
+      "base_043.png",
+      "base_044.png",
+      "base_045.png",
+      "base_046.png",
+      "base_047.png",
+      "base_048.png",
+      "base_050.png",
+      "base_051.png",
+      "base_053.png"
+    ]
+  }
+}

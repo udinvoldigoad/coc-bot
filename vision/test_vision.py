@@ -128,6 +128,7 @@ def test_real_base_boundary_outputs(source, tmp_path):
     base = Vision(tmp_path).analyze_base(image)
     assert base.screen_size == (image.shape[1], image.shape[0])
     assert type(base.zoom_ok) is bool
+    assert base.zoom_ok, f"False negative pada fixture zoom maksimal: {source.name}"
     assert type(base.hidden_bottom) is bool
     assert base.hidden_bottom, "Bar army pada fixture 20:9 menutupi ujung bawah."
     assert base.core_center is not None

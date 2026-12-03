@@ -52,7 +52,13 @@ BOUNDARY_MORPH_SIZE = 3
 BOUNDARY_MIN_SUPPORT = 250
 BOUNDARY_FIT_INTERCEPT_TOLERANCE = 65
 BOUNDARY_FIT_SLOPE_TOLERANCE = 0.10
-ZOOM_CLIP_MARGIN = 0
+# Maximum-zoom fixture calibration, in reference UI pixels. The red boundary
+# is jagged, so extrapolating its upper runs does not recover a literal vertex.
+# Lowest fitted top across the 52 originals: -224.22px; allow 240px uncertainty.
+ZOOM_TOP_EXTRAPOLATION_ALLOWANCE = 240
+# At the reference mid-height the smallest measured lateral margin is 180.65px.
+# Keep a 150px clearance; larger camera footprints must still be rejected.
+ZOOM_SIDE_CLEARANCE = 150
 COMPLETE_BOUNDARY_AREA_FRACTION = 0.60
 BOUNDARY_UI_MASKS = ((0, 0, 460, 330), (1850, 0, 2400, 260),
                      (0, 760, 1000, 890), (1960, 690, 2400, 890))

@@ -1,12 +1,12 @@
 {
   "version": 1,
-  "approved": false,
+  "approved": true,
   "templates": [
     {
       "name": "army_001_pekka",
       "label": "pekka",
       "category": "troop",
-      "approved": false,
+      "approved": true,
       "origin": "auto_army",
       "path": "army/army_001_pekka.png",
       "source": "tests/fixtures/bases/base_003.png",
@@ -28,7 +28,7 @@
       "name": "army_002_clone",
       "label": "clone",
       "category": "spell",
-      "approved": false,
+      "approved": true,
       "origin": "auto_army",
       "path": "army/army_002_clone.png",
       "source": "tests/fixtures/bases/base_001.png",
@@ -50,7 +50,7 @@
       "name": "army_003_lightning",
       "label": "lightning",
       "category": "spell",
-      "approved": false,
+      "approved": true,
       "origin": "auto_army",
       "path": "army/army_003_lightning.png",
       "source": "tests/fixtures/bases/base_009.png",
@@ -72,7 +72,7 @@
       "name": "army_004_archer_queen",
       "label": "archer_queen",
       "category": "hero",
-      "approved": false,
+      "approved": true,
       "origin": "auto_army",
       "path": "army/army_004_archer_queen.png",
       "source": "tests/fixtures/bases/base_032.png",
@@ -94,7 +94,7 @@
       "name": "army_005_dragon",
       "label": "dragon",
       "category": "troop",
-      "approved": false,
+      "approved": true,
       "origin": "auto_army",
       "path": "army/army_005_dragon.png",
       "source": "tests/fixtures/bases/base_003.png",
@@ -116,7 +116,7 @@
       "name": "army_006_wall_breaker",
       "label": "wall_breaker",
       "category": "troop",
-      "approved": false,
+      "approved": true,
       "origin": "auto_army",
       "path": "army/army_006_wall_breaker.png",
       "source": "tests/fixtures/bases/base_003.png",
@@ -138,7 +138,7 @@
       "name": "army_007_barbarian_king",
       "label": "barbarian_king",
       "category": "hero",
-      "approved": false,
+      "approved": true,
       "origin": "auto_army",
       "path": "army/army_007_barbarian_king.png",
       "source": "tests/fixtures/bases/base_024.png",
@@ -160,7 +160,7 @@
       "name": "army_008_haste",
       "label": "haste",
       "category": "spell",
-      "approved": false,
+      "approved": true,
       "origin": "auto_army",
       "path": "army/army_008_haste.png",
       "source": "tests/fixtures/bases/base_007.png",
@@ -202,7 +202,7 @@
     {
       "label": "1",
       "category": "count_digit",
-      "approved": false,
+      "approved": true,
       "origin": "auto_digits",
       "source": "tests/fixtures/bases/base_001.png",
       "source_size": [
@@ -224,7 +224,7 @@
     {
       "label": "2",
       "category": "count_digit",
-      "approved": false,
+      "approved": true,
       "origin": "auto_digits",
       "source": "tests/fixtures/bases/base_001.png",
       "source_size": [
@@ -246,7 +246,7 @@
     {
       "label": "4",
       "category": "count_digit",
-      "approved": false,
+      "approved": true,
       "origin": "auto_digits",
       "source": "tests/fixtures/bases/base_001.png",
       "source_size": [
@@ -268,7 +268,7 @@
     {
       "label": "5",
       "category": "count_digit",
-      "approved": false,
+      "approved": true,
       "origin": "auto_digits",
       "source": "tests/fixtures/bases/base_001.png",
       "source_size": [
@@ -290,7 +290,7 @@
     {
       "label": "9",
       "category": "count_digit",
-      "approved": false,
+      "approved": true,
       "origin": "auto_digits",
       "source": "tests/fixtures/bases/base_001.png",
       "source_size": [
@@ -312,7 +312,7 @@
     {
       "label": "0",
       "category": "loot_digit",
-      "approved": false,
+      "approved": true,
       "origin": "auto_digits",
       "source": "tests/fixtures/bases/base_002.png",
       "source_size": [
@@ -334,7 +334,7 @@
     {
       "label": "1",
       "category": "loot_digit",
-      "approved": false,
+      "approved": true,
       "origin": "auto_digits",
       "source": "tests/fixtures/bases/base_002.png",
       "source_size": [
@@ -356,7 +356,7 @@
     {
       "label": "2",
       "category": "loot_digit",
-      "approved": false,
+      "approved": true,
       "origin": "auto_digits",
       "source": "tests/fixtures/bases/base_001.png",
       "source_size": [
@@ -378,7 +378,7 @@
     {
       "label": "3",
       "category": "loot_digit",
-      "approved": false,
+      "approved": true,
       "origin": "auto_digits",
       "source": "tests/fixtures/bases/base_001.png",
       "source_size": [
@@ -400,7 +400,7 @@
     {
       "label": "4",
       "category": "loot_digit",
-      "approved": false,
+      "approved": true,
       "origin": "auto_digits",
       "source": "tests/fixtures/bases/base_002.png",
       "source_size": [
@@ -422,7 +422,7 @@
     {
       "label": "5",
       "category": "loot_digit",
-      "approved": false,
+      "approved": true,
       "origin": "auto_digits",
       "source": "tests/fixtures/bases/base_002.png",
       "source_size": [
@@ -444,7 +444,7 @@
     {
       "label": "6",
       "category": "loot_digit",
-      "approved": false,
+      "approved": true,
       "origin": "auto_digits",
       "source": "tests/fixtures/bases/base_002.png",
       "source_size": [
@@ -466,7 +466,7 @@
     {
       "label": "7",
       "category": "loot_digit",
-      "approved": false,
+      "approved": true,
       "origin": "auto_digits",
       "source": "tests/fixtures/bases/base_002.png",
       "source_size": [
@@ -488,7 +488,7 @@
     {
       "label": "8",
       "category": "loot_digit",
-      "approved": false,
+      "approved": true,
       "origin": "auto_digits",
       "source": "tests/fixtures/bases/base_001.png",
       "source_size": [
@@ -510,7 +510,7 @@
     {
       "label": "9",
       "category": "loot_digit",
-      "approved": false,
+      "approved": true,
       "origin": "auto_digits",
       "source": "tests/fixtures/bases/base_002.png",
       "source_size": [

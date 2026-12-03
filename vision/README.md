@@ -76,10 +76,21 @@ manual yang dipercaya. Tidak ada mode otomatis yang melewati gerbang approval.
 
 Spawn memakai warna/segmen garis deploy, digeser keluar convex hull, lalu
 disaring dari UI. hidden_bottom independen dari zoom_ok agar bar army tidak
-memicu zoom out. Zoom memakai perpotongan perkiraan batas kiri/kanan/atas;
-masih ada false negative pada sebagian fixture zoom maksimal karena garis
-bergerigi. Akurasi kondisi terzoom belum tervalidasi karena bases_zoomed kosong.
+memicu zoom out. Zoom memakai dua sisi atas yang didukung segmen deploy;
+posisi lateral dinilai pada tengah tinggi referensi sehingga sisi bawah yang
+tertutup UI tidak wajib terdeteksi. Puncak hasil ekstrapolasi dibolehkan sampai
+240 piksel referensi di atas layar karena garis deploy bergerigi. Clearance
+lateral minimal 150 piksel referensi; keduanya mengikuti ScreenProfile.scale.
+Kalibrasi memakai 52 fixture zoom maksimal: false negative turun dari 36/52
+menjadi 0/52. Nilai ini adalah hasil pada set kalibrasi, bukan validasi kondisi
+terzoom. Akurasi kondisi terzoom belum terukur karena bases_zoomed kosong.
 Tidak ada template TH/defense atau OCR kata dalam deteksi spawn/zoom.
+
+Audit yang dapat diulang (hasil snapshot ada di zoom_calibration.json):
+
+```powershell
+& 'D:\Poject-2026\Clash-of-Clans-AutoPilot\.venv\Scripts\python.exe' -m vision.tools.audit_zoom
+```
 
 ## Test
 
@@ -90,5 +101,6 @@ Tidak ada template TH/defense atau OCR kata dalam deteksi spawn/zoom.
 Semua test memakai screenshot asli dan LLM palsu. Fixture autouse melarang HTTP
 asli. Test end-to-end menyimulasikan approval hanya dalam direktori sementara,
 lalu memeriksa army/count/loot terhadap nilai fixture yang diketahui. Katalog
-produksi tetap belum disetujui. Test zoomed skip dengan pesan jelas bila kosong.
+produksi sudah disetujui pengguna; seluruh 24 entri approved=true. Test setiap
+fixture bases/ mewajibkan zoom_ok=True, dan test zoomed skip bila folder kosong.
 Tidak ada screenshot sintetis untuk mengganti data asli.

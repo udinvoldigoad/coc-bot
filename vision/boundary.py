@@ -13,6 +13,34 @@ from core.contracts import Corner, ScreenProfile, Side, SpawnPoint
 from vision import config
 
 
+def zoom_from_upper_edges(fits: dict[Side, tuple[float, float]], profile: ScreenProfile) -> bool:
+    """Classify the calibrated viewport without needing hidden lower edges.
+
+    Deployment outlines follow individual buildings, not four straight sides.
+    Their fitted upper runs can meet above the screenshot even at maximum zoom.
+    Use a bounded, fixture-calibrated extrapolation allowance and lateral
+    clearance at the reference mid-height. This is a positive-set calibration;
+    accuracy on real zoomed frames must be measured separately when available.
+    """
+    if Side.TOP_LEFT not in fits or Side.TOP_RIGHT not in fits:
+        return False
+    lm, lb = fits[Side.TOP_LEFT]
+    rm, rb = fits[Side.TOP_RIGHT]
+    if not np.isfinite([lm, lb, rm, rb]).all() or lm >= 0 or rm <= 0:
+        return False
+    top_x = (rb - lb) / (lm - rm)
+    top_y = lm * top_x + lb
+    rw, rh = profile.reference_size
+    _, probe_y = profile.to_screen((rw // 2, rh // 2), Corner.TOP_LEFT)
+    left_x, right_x = (probe_y - lb) / lm, (probe_y - rb) / rm
+    left, top, right, _ = profile.insets
+    clearance = config.ZOOM_SIDE_CLEARANCE * profile.scale
+    allowance = config.ZOOM_TOP_EXTRAPOLATION_ALLOWANCE * profile.scale
+    return bool(top_y >= top - allowance
+                and left + clearance <= left_x < top_x < right_x
+                and right_x <= profile.screen_size[0] - right - clearance)
+
+
 def analyze_boundary(image: np.ndarray, profile: ScreenProfile):
     height, width = image.shape[:2]
     left, top, right, bottom = profile.insets
@@ -78,26 +106,8 @@ def analyze_boundary(image: np.ndarray, profile: ScreenProfile):
         intercept = float(np.median(intercepts))
         fits[side] = (slope, intercept)
 
-    def intersection(first: Side, second: Side):
-        if first not in fits or second not in fits:
-            return None
-        m1, b1 = fits[first]
-        m2, b2 = fits[second]
-        if abs(m1 - m2) < 0.01:
-            return None
-        x = (b2 - b1) / (m1 - m2)
-        return x, m1 * x + b1
-
-    top_vertex = intersection(Side.TOP_LEFT, Side.TOP_RIGHT)
-    left_vertex = intersection(Side.TOP_LEFT, Side.BOTTOM_LEFT)
-    right_vertex = intersection(Side.TOP_RIGHT, Side.BOTTOM_RIGHT)
-    bottom_vertex = intersection(Side.BOTTOM_LEFT, Side.BOTTOM_RIGHT)
     margin = config.DEPLOY_EDGE_MARGIN * profile.scale
-    clip_margin = config.ZOOM_CLIP_MARGIN * profile.scale
-    zoom_ok = bool(top_vertex and left_vertex and right_vertex
-                   and top_vertex[1] >= top + clip_margin
-                   and left_vertex[0] >= left + clip_margin
-                   and right_vertex[0] <= width - right - clip_margin)
+    zoom_ok = zoom_from_upper_edges(fits, profile)
     # A jagged red boundary is not a perfect diamond. Extrapolating its bottom
     # from two internal roof/edge segments can falsely declare it visible.
     # Only a complete visible contour surrounding the base certifies visibility.
