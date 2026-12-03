@@ -30,12 +30,14 @@ Frame default `FakeDevice` hanya buffer hitam; test vision tetap pakai fixture a
 - Test pakai `pytest`. Jalankan `pytest -q` sebelum selesai; semua harus lulus.
 - Data uji ada di `tests/fixtures/`:
   - `bases/` = screenshot base musuh zoom out maksimal (`zoom_ok=True`; di 20:9 ujung
-    bawah biasanya tertutup bar troop, `hidden_bottom=True`, itu normal)
+    bawah biasanya tertutup bar troop, `hidden_bottom=True`, itu normal). Screenshot ini
+    SUDAH memuat bar troop di bagian bawah, jadi vision boleh memakai `bases/` juga
+    untuk deteksi army (`detect_army`).
   - `bases_zoomed/` = screenshot base musuh masih terzoom, batas kiri/kanan/atas
     terpotong (`zoom_ok=False`)
-  - `army/` = bar troop
+  - `army/` = (opsional) screenshot tambahan khusus bar troop
 
-Resolusi referensi 2400x1080. Jangan hardcode koordinat absolut; skalakan dari ukuran layar.
+  Resolusi referensi 2400x1080. Jangan hardcode koordinat absolut; skalakan dari ukuran layar.
 - **Zoom out sebelum analisis.** Pipeline memanggil `device.zoom_out()` sebelum screenshot
 base. Vision WAJIB mengisi `BaseAnalysis.zoom_ok` dan `BaseAnalysis.hidden_bottom`:
   - `zoom_ok=False` (batas deploy kiri/kanan/atas terpotong) → pipeline `zoom_out()` lagi,
@@ -46,8 +48,9 @@ base. Vision WAJIB mengisi `BaseAnalysis.zoom_ok` dan `BaseAnalysis.hidden_botto
 - **Bebas bahasa game.** Bot harus jalan di bahasa game apa pun. DILARANG deteksi UI
 lewat teks/OCR kata. Pakai template IKON (crop tanpa teks), warna + bentuk tombol,
 dan posisi relatif. Angka (loot, biaya) dibaca pakai template digit 0-9.
-- Fixture sekarang bahasa Indonesia (`tests/fixtures/bases/`, `tests/fixtures/army/`).
-Fixture bahasa lain taruh di `tests/fixtures/<lang>/` (mis. `tests/fixtures/en/bases/`).
+- Fixture sekarang bahasa Indonesia (`tests/fixtures/bases/`, dst.). Fixture bahasa lain
+taruh di `tests/fixtures/<lang>/` (mis. `tests/fixtures/en/bases/`) untuk menguji bahwa
+deteksi tidak bergantung bahasa.
 - **Siap multi-device.** Target awal 1 device (20:9, 2400x1080), tapi desain harus siap
 multi-device:
   - Posisi UI relatif ke SUDUT terdekat (`ScreenProfile.to_screen`), bukan diregangkan
@@ -76,19 +79,3 @@ karena di-gitignore. JANGAN bikin venv baru dan JANGAN `pip install` ke Python g
 - Data uji ada di `tests/fixtures/` (sudah di-commit ke main). Kalau fixture kurang  
 atau tidak ada, BERHENTI dan minta user menambahkan screenshot. JANGAN membuat  
 gambar palsu/sintetis sebagai pengganti screenshot asli.
-
-- Bot harus bisa jalan di bahasa game apa pun. DILARANG mendeteksi elemen UI lewat teks/OCR kata.
-
-Gunakan: template IKON saja (crop tanpa teks), warna + bentuk tombol, dan posisi relatif
-
-  terhadap ukuran layar. Angka (loot, biaya) dibaca pakai template digit 0-9.
-
-- Fixture saat ini berbahasa Indonesia. Kalau tersedia, tambahkan fixture bahasa lain di tests/fixtures/&lt;lang&gt;/ untuk menguji bahwa deteksi tidak bergantung bahasa.
-
-- Target awal: 1 device (20:9, 2400x1080). Tapi desain harus siap multi-device: 
-
-posisi UI dihitung relatif ke SUDUT terdekat (bukan persentase layar),
-
-  template matching harus multi-skala, dan simpan skala/offset hasil kalibrasi
-
-  di satu objek ScreenProfile, jangan disebar di banyak file.
