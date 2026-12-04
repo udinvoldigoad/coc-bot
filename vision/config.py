@@ -107,6 +107,19 @@ REVIEW_COLUMNS = 5
 REVIEW_CELL_SIZE = (240, 185)
 REVIEW_HEADER_HEIGHT = 95
 
+# Offline building discovery: all dimensions are reference pixels.
+BUILDING_TEMPLATE_SUBDIR = "buildings"
+BUILDING_GRID_SIZE = 100
+BUILDING_FINE_GRID_SIZE = 10
+BUILDING_CONTEXT_SIZE = 180
+BUILDING_CROP_SIZE = {"AirDefense": (46, 58), "TownHall": (94, 108)}
+BUILDING_MATCH_THRESHOLD = 0.78
+BUILDING_SEARCH_RADIUS = (850, 600)
+BUILDING_MATCH_DOWNSAMPLE = 0.5
+BUILDING_TRUTH_NAME = "buildings_truth.json"
+BUILDING_DIAMOND_MARGIN = 1.15
+BUILDING_UI_MASKS = BOUNDARY_UI_MASKS + ((950, 0, 1450, 120),)
+
 # Provisional result-screen calibration; confirm against real result fixtures.
 RESULT_TEMPLATE_DIR = TEMPLATE_DIR / "result"
 RESULT_ICON_TEMPLATE = "return_home_icon.png"

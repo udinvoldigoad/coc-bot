@@ -12,6 +12,8 @@ import sys
 import cv2
 import numpy as np
 
+from core.contracts import ScreenProfile
+
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
@@ -99,6 +101,8 @@ def approve(directory: Path, corrections: dict[int, str] | None = None, review_p
     if set(corrections)-ids:
         raise ValueError("Unknown review cell number.")
     for record in labels["templates"]:
+        if record.get('origin')=='auto_buildings':
+            continue
         path = directory / record["path"]
         if hashlib.sha256(path.read_bytes()).hexdigest()!=record.get("sha256"):
             raise ValueError("Template changed after review: " + record["path"])
@@ -116,18 +120,118 @@ def approve(directory: Path, corrections: dict[int, str] | None = None, review_p
     return labels
 
 
+def render_building_review(directory: Path, target: Path) -> dict:
+    """One scoped sheet: templates, surrounding context, and every truth proposal."""
+    labels=load_labels(directory)
+    records=[r for r in labels['templates'] if r.get('origin')=='auto_buildings']
+    truth_path=directory/config.BUILDING_TRUTH_NAME
+    truth=json.loads(truth_path.read_text(encoding='utf-8'))
+    columns,cw,ch=3,480,280
+    height=90+math.ceil(len(records)/columns)*ch+math.ceil(len(truth['fixtures'])/columns)*300
+    sheet=np.full((height,columns*cw,3),24,np.uint8)
+    cv2.putText(sheet,'BUILDING REVIEW - pending explicit user approval',(15,30),0,.8,(255,255,255),2)
+    cv2.putText(sheet,'Templates + source context. Bottom: candidate positions (not exhaustive ground truth).',(15,62),0,.53,(180,210,240),1)
+    for i,record in enumerate(records,1):
+        record['building_review_id']=i
+        path=directory/record['path']
+        record['sha256']=hashlib.sha256(path.read_bytes()).hexdigest()
+        x,y=(i-1)%columns*cw,90+(i-1)//columns*ch
+        cv2.putText(sheet,f'#{i} {record["label"]} L{record.get("level")}',(x+8,y+24),0,.6,(90,230,255),1)
+        cv2.putText(sheet,Path(record['source']).name,(x+8,y+48),0,.5,(210,210,210),1)
+        crop=read_image(path)
+        ratio=min(130/crop.shape[1],175/crop.shape[0])
+        crop=cv2.resize(crop,None,fx=ratio,fy=ratio,interpolation=cv2.INTER_NEAREST)
+        sheet[y+70:y+70+crop.shape[0],x+8:x+8+crop.shape[1]]=crop
+        source=read_image(config.PACKAGE_DIR.parent/record['source'])
+        a,b,w,h=record['roi']
+        pad=round(65*ScreenProfile(tuple(record['source_size'])).scale)
+        left,top=max(0,a-pad),max(0,b-pad)
+        right,bottom=min(source.shape[1],a+w+pad),min(source.shape[0],b+h+pad)
+        context=source[top:bottom,left:right].copy()
+        cv2.rectangle(context,(a-left,b-top),(a+w-left,b+h-top),(0,255,255),2)
+        ratio=min(300/context.shape[1],210/context.shape[0])
+        context=cv2.resize(context,None,fx=ratio,fy=ratio,interpolation=cv2.INTER_AREA)
+        sheet[y+62:y+62+context.shape[0],x+160:x+160+context.shape[1]]=context
+    start=90+math.ceil(len(records)/columns)*ch
+    for i,fixture in enumerate(truth['fixtures']):
+        x,y=i%columns*cw,start+i//columns*300
+        source=read_image(config.FIXTURE_DIR/'bases'/fixture['source'])
+        for j,record in enumerate(fixture['buildings'],1):
+            a,b,w,h=record['roi']
+            cv2.rectangle(source,(a,b),(a+w,b+h),(0,255,255),3)
+            cv2.putText(source,str(j),(a,b-5),0,1,(0,255,255),2)
+        cv2.putText(sheet,fixture['source']+' - proposals only',(x+8,y+23),0,.5,(255,255,255),1)
+        source=cv2.resize(source,(480,216),interpolation=cv2.INTER_AREA)
+        sheet[y+35:y+251,x:x+480]=source
+    save_png(target,sheet)
+    labels['building_review']=dict(image=target.name,sha256=hashlib.sha256(target.read_bytes()).hexdigest(),
+                                   truth_sha256=hashlib.sha256(truth_path.read_bytes()).hexdigest(),approved=False)
+    write_json(directory/config.LABELS_NAME,labels)
+    return labels
+
+
+def approve_buildings(directory: Path, corrections=None, review_path=None):
+    labels=load_labels(directory)
+    review=labels.get('building_review',{})
+    path=review_path or config.DEBUG_DIR/'buildings_review.png'
+    if hashlib.sha256(path.read_bytes()).hexdigest()!=review.get('sha256'):
+        raise ValueError('Building review image missing or changed.')
+    truth_path=directory/config.BUILDING_TRUTH_NAME
+    if hashlib.sha256(truth_path.read_bytes()).hexdigest()!=review.get('truth_sha256'):
+        raise ValueError('Building truth changed after review.')
+    records=[r for r in labels['templates'] if r.get('origin')=='auto_buildings']
+    corrections=corrections or {}
+    if set(corrections)-{r['building_review_id'] for r in records}:
+        raise ValueError('Unknown building review number.')
+    for record in records:
+        if hashlib.sha256((directory/record['path']).read_bytes()).hexdigest()!=record.get('sha256'):
+            raise ValueError('Building template changed after review.')
+        label=corrections.get(record['building_review_id'],record['label'])
+        if label not in {'AirDefense','TownHall','reject'}:
+            raise ValueError('Building correction must be AirDefense, TownHall or reject.')
+    for record in records:
+        label=corrections.get(record['building_review_id'],record['label'])
+        record['approved']=label!='reject'
+        if label!='reject':
+            record['label']=label
+            record['category']='defense' if label=='AirDefense' else 'town_hall'
+    # Global legacy approval is untouched: building approval is a separate scope.
+    review['approved']=True
+    truth=json.loads(truth_path.read_text(encoding='utf-8'))
+    truth['approved']=True
+    truth['review_sha256']=review['sha256']
+    for fixture in truth['fixtures']:
+        for candidate in fixture['buildings']:
+            match=next((r for r in records if any(m['source']==candidate['source'] and m['roi']==candidate['roi']
+                        for m in r.get('members',[r]))),None)
+            candidate['approved']=bool(match and match['approved'])
+            if match and match['approved']:
+                candidate['label']=match['label']
+                candidate['level']=match.get('level')
+    write_json(truth_path,truth)
+    write_json(directory/config.LABELS_NAME,labels)
+    return labels
+
+
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--templates",type=Path,default=config.TEMPLATE_DIR)
     parser.add_argument("--out",type=Path,default=config.DEBUG_DIR/"labels_review.png")
     parser.add_argument("--approve",action="store_true",help="Use ONLY after user explicitly approves the displayed sheet.")
+    parser.add_argument("--buildings",action="store_true",help="Review/approve the independent building scope.")
     parser.add_argument("--correct",action="append",default=[],metavar="NUMBER=NAME")
     args=parser.parse_args(argv)
     if args.approve:
         corrections={int(item.split("=",1)[0]):item.split("=",1)[1] for item in args.correct}
-        approve(args.templates,corrections,args.out)
+        if args.buildings:
+            approve_buildings(args.templates,corrections,None if args.out==config.DEBUG_DIR/'labels_review.png' else args.out)
+        else:
+            approve(args.templates,corrections,args.out)
     else:
-        render_review(args.templates,args.out)
+        if args.buildings:
+            render_building_review(args.templates,config.DEBUG_DIR/'buildings_review.png' if args.out==config.DEBUG_DIR/'labels_review.png' else args.out)
+        else:
+            render_review(args.templates,args.out)
     return 0
 
 

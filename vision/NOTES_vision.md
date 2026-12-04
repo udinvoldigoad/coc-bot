@@ -3,7 +3,13 @@
 - Perubahan hanya di vision/. Kontrak core/contracts.py tidak diubah.
 - from vision import Vision menyediakan output kontrak asli. Runtime tidak
   memakai API LLM; 9Router hanya untuk persiapan template offline.
-- TH/defense sengaja ditunda: town_hall=None, defenses=[], TODO di detector.
+- T12 memasang deteksi AD/TH yang tetap fail closed sebelum approval bangunan.
+  Scope `building_review` tidak mereset approval army/digit. Persiapan awal
+  menghasilkan 12 crop AD dari base_001..004, approved=false; level LLM masih
+  null. Review di debug_out/buildings_review.png perlu keputusan pengguna.
+  Kandidat bukan ground truth lengkap: buildings_truth.json complete=false.
+  Pengukuran recall penuh belum sah dan tahap TH belum dijalankan.
+  Baseline analyze_base (5 iterasi base_001, median) 0.64655 detik pada mesin ini.
 - Pengguna telah menyetujui semua label pada debug_out/labels_review.png.
   templates/labels.json dan seluruh 24 entri approved=true; hash PNG tidak
   berubah. PEKKA manual dipertahankan. Buat ulang instance Vision untuk memuat

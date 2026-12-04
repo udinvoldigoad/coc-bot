@@ -1,0 +1,156 @@
+"""Real screenshot building regressions; approvals below exist only in tmp_path."""
+
+import hashlib
+import json
+import statistics
+import time
+
+import cv2
+import pytest
+
+from core.contracts import ScreenProfile
+from vision import Vision,config
+from vision.buildings import BuildingMatcher
+from vision.tools.auto_army import save_png
+from vision.tools.auto_buildings import numbered_grid,prepare_candidates
+from vision.tools.crop_templates import read_image
+from vision.tools.llm_vision import write_json
+from vision.tools.review_labels import approve_buildings,render_building_review,load_labels
+
+
+@pytest.fixture
+def buildings(tmp_path):
+    image=read_image(config.FIXTURE_DIR/'bases/base_001.png')
+    records=[]
+    for label,roi,level in [('AirDefense',(952,396,46,58),7),('TownHall',(1147,455,109,103),9)]:
+        x,y,w,h=roi
+        path=tmp_path/f'{label}.png'
+        save_png(path,image[y:y+h,x:x+w])
+        records.append(dict(name=label,label=label,level=level,path=path.name,
+                            source='tests/fixtures/bases/base_001.png',source_size=[2400,1080],roi=list(roi),
+                            category='defense' if label=='AirDefense' else 'town_hall',
+                            origin='auto_buildings',approved=False,sha256=hashlib.sha256(path.read_bytes()).hexdigest()))
+    write_json(tmp_path/config.LABELS_NAME,dict(approved=True,templates=records))
+    write_json(tmp_path/config.BUILDING_TRUTH_NAME,dict(approved=False,fixtures=[dict(source='base_001.png',complete=False,buildings=records)]))
+    return tmp_path,image
+
+
+def approve_test_buildings(directory):
+    sheet=directory/'review.png'
+    render_building_review(directory,sheet)
+    approve_buildings(directory,review_path=sheet)
+
+
+def test_pending_buildings_fail_closed_without_disabling_army(buildings):
+    directory,image=buildings
+    assert load_labels(directory)['approved'] is True
+    base=Vision(directory).analyze_base(image)
+    assert base.town_hall is None and base.defenses==[]
+    approve_test_buildings(directory)
+    base=Vision(directory).analyze_base(image)
+    assert base.town_hall is not None
+    assert abs(base.town_hall.bbox.center[0]-1201)<4
+    assert any(abs(d.bbox.center[0]-975)<4 and abs(d.bbox.center[1]-425)<4 for d in base.defenses)
+    assert all(d.bbox.y+d.bbox.h<=config.ARMY_TOP for d in base.defenses+[base.town_hall])
+
+
+def test_buildings_multiscale_from_real_image_and_missing_boundary(buildings):
+    directory,image=buildings
+    approve_test_buildings(directory)
+    matcher=BuildingMatcher(directory)
+    assert matcher.find(image,ScreenProfile((2400,1080)),None)==(None,[])
+    small=cv2.resize(image,(1200,540),interpolation=cv2.INTER_AREA)
+    town,defenses=matcher.find(small,ScreenProfile((1200,540)),(600,240))
+    assert town is not None and defenses
+    assert abs(town.bbox.center[0]-600)<4
+
+
+def test_building_approval_checks_review_truth_and_png_hashes(buildings):
+    directory,_=buildings
+    sheet=directory/'review.png'
+    render_building_review(directory,sheet)
+    truth=directory/config.BUILDING_TRUTH_NAME
+    truth.write_bytes(truth.read_bytes()+b' ')
+    with pytest.raises(ValueError,match='truth changed'):
+        approve_buildings(directory,review_path=sheet)
+    render_building_review(directory,sheet)
+    path=directory/'AirDefense.png'
+    path.write_bytes((directory/'TownHall.png').read_bytes())
+    with pytest.raises(ValueError,match='template changed'):
+        approve_buildings(directory,review_path=sheet)
+    # Runtime also rejects a changed image after an approved catalog is loaded.
+    labels=load_labels(directory)
+    labels['building_review']['approved']=True
+    labels['templates'][0]['approved']=True
+    write_json(directory/config.LABELS_NAME,labels)
+    assert BuildingMatcher(directory).templates==[]
+
+
+def test_reject_correction_never_activates_template(buildings):
+    directory,_=buildings
+    sheet=directory/'review.png'
+    render_building_review(directory,sheet)
+    approve_buildings(directory,{1:'reject'},sheet)
+    assert [label for label,_,_ in BuildingMatcher(directory).templates]==['TownHall']
+    truth=json.loads((directory/config.BUILDING_TRUTH_NAME).read_text())
+    assert truth['fixtures'][0]['buildings'][0]['approved'] is False
+
+
+def test_hud_matches_are_excluded(buildings):
+    directory,image=buildings
+    x,y,w,h=445,950,80,65
+    save_png(directory/'AirDefense.png',image[y:y+h,x:x+w])
+    labels=load_labels(directory)
+    labels['templates']=labels['templates'][:1]
+    labels['templates'][0]['sha256']=hashlib.sha256((directory/'AirDefense.png').read_bytes()).hexdigest()
+    labels['templates'][0]['approved']=True
+    labels['building_review']=dict(approved=True)
+    write_json(directory/config.LABELS_NAME,labels)
+    assert BuildingMatcher(directory).find(image,ScreenProfile((2400,1080)),(1200,500))==(None,[])
+
+
+def test_building_matching_additional_time_under_budget(buildings):
+    directory,image=buildings
+    approve_test_buildings(directory)
+    matcher=BuildingMatcher(directory)
+    profile=ScreenProfile((2400,1080))
+    matcher.find(image,profile,(1200,480))
+    elapsed=[]
+    for _ in range(3):
+        start=time.perf_counter()
+        matcher.find(image,profile,(1200,480))
+        elapsed.append(time.perf_counter()-start)
+    assert statistics.median(elapsed)<.4
+
+
+def test_grid_mapping_uses_real_pixel_dimensions():
+    image=read_image(config.FIXTURE_DIR/'bases/base_001.png')[300:470,700:950]
+    marked,cells=numbered_grid(image,100)
+    assert marked.shape==image.shape
+    assert cells[6]==(200,100,50,70)
+
+
+def test_town_hall_preparation_preserves_prior_ad_approval(buildings,monkeypatch):
+    directory,_=buildings
+    approve_test_buildings(directory)
+    labels=load_labels(directory)
+    candidate=next(r for r in labels['templates'] if r['label']=='TownHall')
+    class FakeConfirmation:
+        def read_json(self,image,prompt):
+            return dict(crops=[dict(id=1,label='TownHall',level=9)])
+    monkeypatch.setattr(config,'DEBUG_DIR',directory/'debug')
+    prepare_candidates([dict(source='base_001.png',buildings=[candidate])],FakeConfirmation(),directory,['TownHall'])
+    labels=load_labels(directory)
+    assert next(r for r in labels['templates'] if r['label']=='AirDefense')['approved'] is True
+    assert next(r for r in labels['templates'] if r['label']=='TownHall')['approved'] is False
+    assert [label for label,_,_ in BuildingMatcher(directory).templates]==['AirDefense']
+
+
+@pytest.mark.parametrize('name',['base_001.png','base_002.png','base_003.png'])
+def test_production_approved_buildings_stay_out_of_hud(name):
+    vision=Vision()
+    if not vision.buildings.templates:
+        pytest.skip('Building templates await explicit user approval.')
+    base=vision.analyze_base(read_image(config.FIXTURE_DIR/'bases'/name))
+    found=base.defenses+([base.town_hall] if base.town_hall else [])
+    assert all(d.bbox.y+d.bbox.h<=config.ARMY_TOP for d in found)

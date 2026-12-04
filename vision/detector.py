@@ -14,6 +14,7 @@ import numpy as np
 from core.contracts import ArmySlot, BaseAnalysis, BBox, Corner, Detection, Loot, ScreenProfile
 from vision import config
 from vision.boundary import analyze_boundary
+from vision.buildings import BuildingMatcher
 from vision.matching import TemplateMatcher, nms
 from vision.tools.auto_army import bottom_center
 
@@ -21,6 +22,7 @@ from vision.tools.auto_army import bottom_center
 class Vision:
     def __init__(self, template_dir: Path = config.TEMPLATE_DIR, profile: ScreenProfile | None = None):
         self.matcher = TemplateMatcher(template_dir)
+        self.buildings = BuildingMatcher(template_dir)
         self.profile = profile
         self.diagnostics: list[str] = []
         self.detections: list[Detection] = []
@@ -137,10 +139,11 @@ class Vision:
             if value is None:
                 self.diagnostics.append(f"Loot {name} tidak terbaca; nilai kontrak 0 berarti belum diketahui.")
             loot_values[name] = value or 0
-        # TODO: TH and defense deliberately deferred by user instruction.
-        # Do not attempt those templates or block the scouting pipeline.
-        town_hall, defenses = None, []
         zoom_ok, hidden_bottom, spawn_points, center = analyze_boundary(img, profile)
+        town_hall, defenses = self.buildings.find(img, profile, center)
+        self.detections.extend(defenses)
+        if town_hall is not None:
+            self.detections.append(town_hall)
         if center is None:
             self.diagnostics.append("Batas deploy tidak cukup jelas; zoom_ok=False dan spawn point kosong.")
         if self.matcher.rejected:

@@ -63,8 +63,39 @@ terdeteksi. Count tidak terbaca menghasilkan count=0, ready=False. Hero ability
 masih None karena belum ada fixture ability. Multi-scale matching memakai
 ScreenProfile.template_scales() dan NMS. Kalibrasi hanya disimpan di ScreenProfile.
 
-TH dan defense DITUNDA sesuai instruksi: town_hall=None, defenses=[]. Tidak ada
-exception/retry karena deteksi bangunan belum tersedia.
+AD/TH memakai `BuildingMatcher` terpisah. Hanya entri `origin=auto_buildings`,
+`approved=true` dan hash PNG cocok yang aktif. Scope `building_review` mencatat
+review tersendiri. Tanpa approval bangunan, hasil tetap town_hall=None, defenses=[].
+Template manual legacy tidak otomatis mengaktifkan deteksi bangunan.
+
+## Persiapan bangunan (Air Defense dahulu)
+
+```powershell
+& 'D:\Poject-2026\Clash-of-Clans-AutoPilot\.venv\Scripts\python.exe' -m vision.tools.auto_buildings --limit 4
+```
+
+Probe input gambar memakai challenge asli yang sama dengan auto_prepare. Grid
+bernomor mencari kandidat, grid lokal memperbaiki pusat, lalu LLM memeriksa crop
+sekali lagi sebelum clustering SSIM/HSV. Respons dicache di debug_out/llm_cache.
+Level yang belum dapat dibaca tetap null; tidak dipaksakan menjadi level tertentu.
+Review: `vision/debug_out/buildings_review.png`, berisi crop, konteks sumber,
+dan posisi kandidat per fixture. Review AD awal memakai base_001 sampai base_004.
+
+Setelah persetujuan eksplisit pengguna:
+
+```powershell
+& 'D:\Poject-2026\Clash-of-Clans-AutoPilot\.venv\Scripts\python.exe' -m vision.tools.review_labels --buildings --approve
+# Koreksi kelas: --correct 4=TownHall, atau buang salah deteksi: --correct 4=reject
+```
+
+Approval ini terpisah dari army/digit dan memeriksa hash review, truth, serta PNG.
+Truth menyimpan `complete=false` karena kandidat LLM dapat melewatkan bangunan;
+approval crop tidak membuktikan semua AD telah ditemukan. Precision/recall penuh
+memerlukan anotasi lengkap yang disetujui pengguna, khususnya fixture uji yang
+tidak dipakai sebagai sumber template. Tahap TH sesudah review AD memakai
+`--classes TownHall` (TH9-TH11); entri AD dipertahankan saat tahap itu dijalankan.
+Runtime memakai grayscale downsample, ScreenProfile.template_scales(), NMS,
+diamond dari core_center boundary, dan pengecualian seluruh area HUD.
 
 ```powershell
 & 'D:\Poject-2026\Clash-of-Clans-AutoPilot\.venv\Scripts\python.exe' -m vision.tools.debug_overlay tests/fixtures/bases
