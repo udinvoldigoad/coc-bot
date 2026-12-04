@@ -11,7 +11,12 @@ from executor.navigation import NavResult, navigate_to_scouting, tap_return_home
 from vision.screen_state import ScreenObservation
 
 
-BUTTONS = {"result": (905, 900), "home": (120, 920), "attack_menu": (700, 700)}
+BUTTONS = {
+    "result": (905, 900),
+    "home": (120, 920),
+    "attack_menu": (700, 700),
+    "army_confirm": (1957, 976),
+}
 
 
 @pytest.fixture(scope="module")
@@ -74,17 +79,17 @@ def navigate(device, detector, **kwargs):
 
 def test_full_route(frame):
     scouting = frame.copy()
-    device = Device([frame] * 5 + [scouting])
-    detector = Detector(["result", "home", "attack_menu", "unknown", "unknown", "scouting"])
+    device = Device([frame] * 6 + [scouting])
+    detector = Detector(["result", "home", "attack_menu", "army_confirm", "unknown", "unknown", "scouting"])
     timer = Clock()
     result, returned = navigate_to_scouting(
         device, detector, is_scouting_fn=lambda image: image is scouting,
         dry_run=False, clock=timer, sleep=timer.sleep,
     )
-    assert result == NavResult("scouting", 3, 3, "scouting", "layar scouting terdeteksi")
+    assert result == NavResult("scouting", 4, 4, "scouting", "layar scouting terdeteksi")
     assert returned is scouting
     assert device.taps == list(BUTTONS.values())
-    assert timer.delays == [1.5, 1.5, 1.5, 1.0, 1.0]
+    assert timer.delays == [1.5, 1.5, 1.5, 1.5, 1.0, 1.0]
 
 
 @pytest.mark.parametrize("state", BUTTONS)
@@ -161,6 +166,7 @@ def test_unavailable_detector_never_reads_device(helper):
      (["result", "unknown"], False, "timeout", 1, 4),
      (["result"], True, "dry_run_nav", 0, 1),
      (["attack_menu"], False, "timeout", 0, 1),
+     (["army_confirm"], False, "timeout", 0, 1),
      (["unknown"], False, "timeout", 0, 1)],
 )
 def test_return_home(frame, states, dry_run, status, taps, screenshots, caplog):

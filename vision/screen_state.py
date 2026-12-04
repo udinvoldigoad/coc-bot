@@ -1,4 +1,4 @@
-"""Language-independent UI screen state classifier (`result`, `home`, `attack_menu`, `unknown`).
+"""Language-independent UI screen state classifier (`result`, `home`, `attack_menu`, `army_confirm`, `unknown`).
 
 All detections rely strictly on text-free icon templates and `ScreenProfile`:
 - `result`: bottom-center anchored gray icon via `ResultScreenDetector`; `action_pos`
@@ -8,6 +8,9 @@ All detections rely strictly on text-free icon templates and `ScreenProfile`:
 - `attack_menu`: `Corner.TOP_LEFT` anchored scroll-and-sword icon on the LEFT
   normal-battle card of the Multiplayer modal; `action_pos` is the orange
   Find-a-Match button center on that LEFT card (never Ranked Mode on the right).
+- `army_confirm`: `Corner.BOTTOM_RIGHT` anchored crossed-swords icon inside the
+  green Attack confirmation button on the Army ("Tentaraku") modal; `action_pos`
+  is the geometric center of that green button.
 """
 
 from __future__ import annotations
@@ -26,8 +29,8 @@ from vision.result_screen import ResultScreenDetector
 
 logger = logging.getLogger(__name__)
 
-ScreenState = Literal["result", "home", "attack_menu", "unknown"]
-VALID_SCREEN_STATES: tuple[str, ...] = ("result", "home", "attack_menu", "unknown")
+ScreenState = Literal["result", "home", "attack_menu", "army_confirm", "unknown"]
+VALID_SCREEN_STATES: tuple[str, ...] = ("result", "home", "attack_menu", "army_confirm", "unknown")
 
 
 @dataclass(frozen=True)
@@ -83,6 +86,9 @@ class ScreenStateDetector:
         self._attack_menu_template = _load_color_template(
             ui_dir / ui_config.ATTACK_MENU_ICON_TEMPLATE, "attack_menu"
         )
+        self._army_confirm_template = _load_color_template(
+            ui_dir / ui_config.ARMY_CONFIRM_ICON_TEMPLATE, "army_confirm"
+        )
         self.result_detector = result_detector or ResultScreenDetector(
             template_dir=result_template_dir,
             profile=profile,
@@ -93,6 +99,7 @@ class ScreenStateDetector:
         return (
             self._home_template is not None
             and self._attack_menu_template is not None
+            and self._army_confirm_template is not None
             and self.result_detector.available
         )
 
@@ -107,6 +114,12 @@ class ScreenStateDetector:
         )
 
     @staticmethod
+    def army_confirm_search_region(profile: ScreenProfile) -> tuple[int, int, int, int]:
+        return _corner_region(
+            profile, ui_config.ARMY_CONFIRM_SEARCH_REGION_REF, ui_config.ARMY_CONFIRM_CORNER
+        )
+
+    @staticmethod
     def result_search_region(profile: ScreenProfile) -> tuple[int, int, int, int]:
         return ResultScreenDetector.search_region(profile)
 
@@ -116,6 +129,8 @@ class ScreenStateDetector:
             return cls.home_search_region(profile)
         if state == "attack_menu":
             return cls.attack_menu_search_region(profile)
+        if state == "army_confirm":
+            return cls.army_confirm_search_region(profile)
         if state == "result":
             return cls.result_search_region(profile)
         raise ValueError(f"No search region defined for state: {state!r}")
@@ -206,19 +221,28 @@ class ScreenStateDetector:
             ui_config.ATTACK_MENU_ACTION_OFFSET_REF,
             ui_config.ATTACK_MENU_MATCH_THRESHOLD,
         )
+        c_score, c_pos = self._match_template_in_region(
+            img,
+            profile,
+            self._army_confirm_template,
+            self.army_confirm_search_region(profile),
+            ui_config.ARMY_CONFIRM_ACTION_OFFSET_REF,
+            ui_config.ARMY_CONFIRM_MATCH_THRESHOLD,
+        )
         return {
             "result": (r_score, config.RESULT_MATCH_THRESHOLD, r_pos),
             "home": (h_score, ui_config.HOME_MATCH_THRESHOLD, h_pos),
             "attack_menu": (a_score, ui_config.ATTACK_MENU_MATCH_THRESHOLD, a_pos),
+            "army_confirm": (c_score, ui_config.ARMY_CONFIRM_MATCH_THRESHOLD, c_pos),
         }
 
     def scores(self, img: Image) -> dict[str, float]:
-        """Raw highest TM_CCOEFF_NORMED score per UI state (`result`, `home`, `attack_menu`)."""
+        """Raw highest TM_CCOEFF_NORMED score per UI state (`result`, `home`, `attack_menu`, `army_confirm`)."""
         evaluated = self._evaluate_all(img)
         return {state: data[0] for state, data in evaluated.items()}
 
     def classify(self, img: Image) -> ScreenObservation:
-        """Classify a BGR screenshot into `result`, `home`, `attack_menu`, or `unknown`."""
+        """Classify a BGR screenshot into `result`, `home`, `attack_menu`, `army_confirm`, or `unknown`."""
         evaluated = self._evaluate_all(img)
         matched: list[tuple[float, float, ScreenState, Point]] = []
         best_raw = -1.0

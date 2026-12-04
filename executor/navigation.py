@@ -89,7 +89,7 @@ def navigate_to_scouting(
         if frame.shape[0] > frame.shape[1]:
             return NavResult("portrait", steps, taps, "unknown", "layar portrait"), None
         obs = detector.classify(frame)
-        if obs.state in ("result", "home", "attack_menu") and obs.action_pos is not None:
+        if obs.state in ("result", "home", "attack_menu", "army_confirm") and obs.action_pos is not None:
             unknown_polls = 0
             if dry_run:
                 logger.info("akan tap %s di (%s, %s)", obs.state, *obs.action_pos)

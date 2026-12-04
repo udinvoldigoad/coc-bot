@@ -16,6 +16,7 @@ UI_TEMPLATE_DIR = PACKAGE_DIR / "templates" / "ui"
 
 HOME_ATTACK_ICON_TEMPLATE = "home_attack_icon.png"
 ATTACK_MENU_ICON_TEMPLATE = "attack_menu_icon.png"
+ARMY_CONFIRM_ICON_TEMPLATE = "army_confirm_icon.png"
 
 # Offset in 2400x1080 reference pixels from the detected right-hand gray icon
 # center ~(1482, 932) to the green Return-Home ("Ke Beranda") button center
@@ -38,3 +39,12 @@ ATTACK_MENU_CORNER = Corner.TOP_LEFT
 ATTACK_MENU_SEARCH_REGION_REF: tuple[int, int, int, int] = (90, 110, 440, 360)
 ATTACK_MENU_ACTION_OFFSET_REF: tuple[int, int] = (131, 572)
 ATTACK_MENU_MATCH_THRESHOLD: float = 0.80
+
+# Army confirmation modal ("Tentaraku") bottom-right green Attack button,
+# anchored to Corner.BOTTOM_RIGHT. Template is the text-free crossed-swords
+# icon on the green background inside the left side of that button; action
+# offset maps the icon center to the geometric center of the green button.
+ARMY_CONFIRM_CORNER = Corner.BOTTOM_RIGHT
+ARMY_CONFIRM_SEARCH_REGION_REF: tuple[int, int, int, int] = (1680, 880, 2240, 1070)
+ARMY_CONFIRM_ACTION_OFFSET_REF: tuple[int, int] = (137, 0)
+ARMY_CONFIRM_MATCH_THRESHOLD: float = 0.80
