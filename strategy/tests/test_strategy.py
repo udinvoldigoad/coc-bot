@@ -50,6 +50,14 @@ GOOD = plan_json([
 
 
 @pytest.fixture(autouse=True)
+def no_hud_mask(request, monkeypatch):
+    """Koordinat sintetis di file ini sengaja tidak memperhitungkan HUD; mask diuji di
+    test_hud.py. Test fixture asli (test_real_*) tetap memakai mask."""
+    if not request.node.name.startswith("test_real"):
+        monkeypatch.setattr(config, "HUD_MASK_REF", ())
+
+
+@pytest.fixture(autouse=True)
 def hermetic_env(monkeypatch):
     """Jangan baca .env asli; env LLM dikosongkan."""
     monkeypatch.setattr(config, "ENV_FILES", ())
@@ -100,7 +108,8 @@ def test_valid_llm_plan_maps_ids_to_coordinates(base, army):
     origin = ((by_id[4][0] + by_id[5][0]) // 2, (by_id[4][1] + by_id[5][1]) // 2)
     assert rage.pos == path_point(origin, base.core_center, 1)
     lightning = next(a for a in plan.actions if a.unit == "lightning")
-    assert lightning.pos == base.defenses[1].bbox.center
+    # base punya AirDefense (D0): lightning dioverride ke AD walau LLM memilih D1
+    assert lightning.pos == base.defenses[0].bbox.center and lightning.note == "lightning ke AD"
     assert plan.actions[-1].type == "end"
     assert plan.actions[-1].t_ms == 6000
 
@@ -125,7 +134,7 @@ def test_actions_sorted_by_t_ms(base, army):
     plan = parse_plan(text, base, army, base.spawn_points)
     # wizard count 2 disebar ke 2 spawn TL (jeda SPREAD_STEP_MS)
     assert [a.t_ms for a in plan.actions] == [0, config.SPREAD_STEP_MS, 3000, 3000]
-    assert plan.actions[2].pos == base.town_hall.bbox.center
+    assert plan.actions[2].pos == base.defenses[0].bbox.center  # lightning -> AirDefense, bukan TH
     BattlePlan(plan.actions)  # tidak menurun
 
 
@@ -479,19 +488,19 @@ def test_prompt_only_sends_used_fields(base, army):
     assert "archer_queen" not in user  # tidak ready
     assert "confidence" not in user and "loot" not in user and "slot_pos" not in user
     assert ": " not in user  # JSON tanpa spasi
-    assert f"maks {config.NOTE_MAX_WORDS} kata" in msgs[0]["content"]
+    assert "Tanpa note" in msgs[0]["content"] and '"note"' not in msgs[0]["content"]
     assert "reasoning 1 kalimat" in msgs[0]["content"]
     assert f"Maks {config.LLM_MAX_ACTIONS} action" in msgs[0]["content"]
 
 
-def test_note_and_reasoning_shortened(base, army):
+def test_llm_note_ignored_and_reasoning_shortened(base, army):
     text = plan_json(
         [{"t_ms": 0, "type": "deploy", "unit": "wizard", "spawn_id": 0,
           "note": "satu dua tiga empat lima enam tujuh delapan"}],
         reasoning="Kalimat satu. Kalimat dua! Kalimat tiga? Empat.",
     )
     plan = parse_plan(text, base, army, base.spawn_points)
-    assert plan.actions[0].note == "satu dua tiga empat"
+    assert plan.actions[0].note == "wizard sisi TL 1/1"  # note LLM diabaikan, diisi kode
     assert plan.reasoning == "Kalimat satu."
 
 

@@ -20,6 +20,14 @@ _BL_IDS = [6, 2, 4, 0, 5, 1, 3]
 
 
 @pytest.fixture(autouse=True)
+def no_hud_mask(request, monkeypatch):
+    """Koordinat sintetis di file ini sengaja tidak memperhitungkan HUD; mask diuji di
+    test_hud.py. Test fixture asli (test_real_*) tetap memakai mask."""
+    if not request.node.name.startswith("test_real"):
+        monkeypatch.setattr(config, "HUD_MASK_REF", ())
+
+
+@pytest.fixture(autouse=True)
 def hermetic_env(monkeypatch):
     monkeypatch.setattr(config, "ENV_FILES", ())
     for k in (config.ENV_BASE_URL, config.ENV_API_KEY, config.ENV_MODEL, config.ENV_TIMEOUT,
@@ -237,11 +245,10 @@ def test_actions_capped_at_12_before_expansion(base, army):
     assert acts[-1].type == "end" and [a.type for a in acts].count("end") == 1
 
 
-def test_note_cut_to_4_words(base, army):
+def test_note_deterministic_llm_note_ignored(base, army):
     acts = parse([{"t_ms": 0, "type": "deploy", "unit": "wizard", "side": "BL", "count": 3,
                    "note": "a b c d e f g"}], base, army)
-    assert all(a.note == "a b c d" for a in deploys_of(acts, "wizard"))
-    assert config.NOTE_MAX_WORDS == 4
+    assert [a.note for a in deploys_of(acts, "wizard")] == [f"wizard sisi BL {i}/3" for i in (1, 2, 3)]
 
 
 def test_llm_strategy_end_to_end_side_format(base, army):

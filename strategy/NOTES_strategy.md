@@ -40,3 +40,27 @@ Kalau spawn di sisi itu kurang, `geometry.spread_targets` menambah titik sinteti
   (tanda cocok, rentang SPREAD_SLOPE_RANGE), else SPREAD_EDGE_SLOPE 0.75.
 - Semua titik digeser/dirapatkan di dalam `deploy_box`: margin layar dan di atas bar army
   (troop_bar_top; kalau army kosong pakai SPREAD_BOTTOM_MARGIN_REF).
+
+## T11: safe-zone mask HUD + note deterministik + lightning ke AD
+
+Mask HUD (`strategy/hud.py`, konstanta `config.HUD_MASK_REF`), rect ref 2400x1080 + jangkar:
+
+| nama | rect ref (x0,y0,x1,y1) | jangkar |
+| --- | --- | --- |
+| timer | (900, 0, 1500, 120) | TOP_CENTER (x relatif tengah layar) |
+| loot_panel | (0, 0, 580, 315) | Corner.TOP_LEFT |
+| resource_panel | (1850, 0, 2400, 255) | Corner.TOP_RIGHT |
+| end_battle_boost | (100, 765, 1010, 875) | Corner.BOTTOM_LEFT |
+| next_button | (1960, 690, 2400, 870) | Corner.BOTTOM_RIGHT |
+| army_bar | (0, 875, 2400, 1080) | BOTTOM_FULL (selebar layar) |
+
+- Grup sebar satu sisi: titik di mask digeser sepanjang garis sisi ke titik valid terdekat
+  (dalam layar + luar mask), jarak minimum `HUD_MIN_GAP_REF`, urutan sepanjang garis tetap.
+  Garis tanpa titik valid -> titik valid terdekat 2D + log warning. Spell: titik valid
+  terdekat 2D. Berlaku untuk parser LLM dan rule-based.
+- Note diisi kode (`strategy/notes.py`), note LLM diabaikan, prompt tidak meminta note.
+- Lightning: kalau `base.defenses` punya label `AirDefense`, SEMUA lightning di plan
+  dioverride ke AD (terdekat titik deploy troop utama dulu, `LIGHTNING_PER_AD`=3 zap per AD,
+  sisa ke AD berikutnya). Lightning TIDAK ditambahkan kalau LLM tidak memakainya
+  (tests/test_main.py mengandalkan plan LLM palsu tanpa spell). Tanpa AD: perilaku lama.
+- Tidak ada perubahan kontrak.

@@ -18,6 +18,14 @@ from strategy.tests.test_strategy import GOOD, MockLLM, plan_json
 
 
 @pytest.fixture(autouse=True)
+def no_hud_mask(request, monkeypatch):
+    """Koordinat sintetis di file ini sengaja tidak memperhitungkan HUD; mask diuji di
+    test_hud.py. Test fixture asli (test_real_*) tetap memakai mask."""
+    if not request.node.name.startswith("test_real"):
+        monkeypatch.setattr(config, "HUD_MASK_REF", ())
+
+
+@pytest.fixture(autouse=True)
 def hermetic_env(monkeypatch):
     monkeypatch.setattr(config, "ENV_FILES", ())
     for k in (config.ENV_BASE_URL, config.ENV_API_KEY, config.ENV_MODEL, config.ENV_TIMEOUT,
