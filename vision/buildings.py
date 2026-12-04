@@ -12,8 +12,29 @@ import numpy as np
 
 from core.contracts import BBox, Corner, Detection, ScreenProfile
 from vision import config
+from vision.building_approval import building_signature
 from vision.matching import nms
 from vision.tools.crop_templates import read_image
+
+
+def hud_rectangles(profile):
+    rectangles=[]
+    for (a,b,c,d),anchor in config.BUILDING_HUD_MASKS:
+        if anchor=='TOP_CENTER':
+            left,top,right,_=profile.insets
+            middle=(left+profile.screen_size[0]-right)/2
+            ref_middle=profile.reference_size[0]/2
+            box=(round(middle+(a-ref_middle)*profile.scale),round(top+b*profile.scale),
+                 round(middle+(c-ref_middle)*profile.scale),round(top+d*profile.scale))
+        elif anchor=='BOTTOM_FULL':
+            left,_,right,_=profile.insets
+            _,y=profile.to_screen((0,b),Corner.BOTTOM_LEFT)
+            _,bottom=profile.to_screen((0,d),Corner.BOTTOM_LEFT)
+            box=(left,y,profile.screen_size[0]-right,bottom)
+        else:
+            box=(*profile.to_screen((a,b),anchor),*profile.to_screen((c,d),anchor))
+        rectangles.append(box)
+    return rectangles
 
 
 class BuildingMatcher:
@@ -23,6 +44,8 @@ class BuildingMatcher:
         catalog = json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
         for record in catalog.get('templates', []):
             if record.get('origin') != 'auto_buildings' or record.get('approved') is not True:
+                continue
+            if record.get('approved_signature') != building_signature(record):
                 continue
             if record.get('label') not in config.BUILDING_CROP_SIZE:
                 continue
@@ -64,12 +87,7 @@ class BuildingMatcher:
             return None,[]
         gray=cv2.cvtColor(image[y:b,x:r],cv2.COLOR_BGR2GRAY)
         gray=cv2.resize(gray,None,fx=sample,fy=sample,interpolation=cv2.INTER_AREA)
-        masks=[]
-        for a,b0,c,d in config.BUILDING_UI_MASKS:
-            corner=profile.nearest_corner(((a+c)//2,(b0+d)//2))
-            ax,ay=profile.to_screen((a,b0),corner)
-            bx,by=profile.to_screen((c,d),corner)
-            masks.append((ax,ay,bx,by))
+        masks=hud_rectangles(profile)
         found=[]
         for label,patch,threshold in self._scaled(tuple(profile.template_scales())):
             h,w=patch.shape

@@ -120,6 +120,15 @@ BUILDING_TRUTH_NAME = "buildings_truth.json"
 BUILDING_EVAL_CENTER_TOLERANCE = 30
 BUILDING_DIAMOND_MARGIN = 1.15
 BUILDING_UI_MASKS = BOUNDARY_UI_MASKS + ((950, 0, 1450, 120),)
+# Mirrored from strategy/config.py HUD_MASK_REF; avoid importing another owner.
+BUILDING_HUD_MASKS = (
+    ((900, 0, 1500, 120), 'TOP_CENTER'),
+    ((0, 0, 580, 315), Corner.TOP_LEFT),
+    ((1850, 0, 2400, 255), Corner.TOP_RIGHT),
+    ((100, 765, 1010, 875), Corner.BOTTOM_LEFT),
+    ((1960, 690, 2400, 870), Corner.BOTTOM_RIGHT),
+    ((0, 875, 2400, 1080), 'BOTTOM_FULL'),
+)
 
 # Provisional result-screen calibration; confirm against real result fixtures.
 RESULT_TEMPLATE_DIR = TEMPLATE_DIR / "result"

@@ -18,6 +18,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from vision import config
+from vision.building_approval import building_signature
 from vision.tools.auto_army import save_png, validate_unit
 from vision.tools.crop_templates import read_image
 from vision.tools.llm_vision import write_json
@@ -136,17 +137,23 @@ def preserve_building_review(directory: Path) -> None:
         write_json(directory/config.LABELS_NAME, labels)
 
 
-def render_building_review(directory: Path, target: Path, classes=None) -> dict:
+def render_building_review(directory: Path, target: Path, classes=None, record_ids=None) -> dict:
     """One scoped sheet: templates, surrounding context, and every truth proposal."""
     labels=load_labels(directory)
     records=[r for r in labels['templates'] if r.get('origin')=='auto_buildings']
     if classes:
         records=[r for r in records if r['label'] in classes]
+    if record_ids is not None:
+        records=[r for r in records if r.get('building_review_id') in record_ids]
     truth_path=directory/config.BUILDING_TRUTH_NAME
     truth=json.loads(truth_path.read_text(encoding='utf-8'))
-    if classes:
-        truth=dict(truth,fixtures=[dict(f,buildings=[r for r in f['buildings'] if r['label'] in classes])
+    if classes or record_ids is not None:
+        truth=dict(truth,fixtures=[dict(f,buildings=[r for r in f['buildings'] if not classes or r['label'] in classes])
                                   for f in truth['fixtures']])
+        if record_ids is not None:
+            truth['fixtures']=[dict(f,buildings=[c for c in f['buildings']
+                if any(c['source']==r['source'] and c['roi']==r['roi'] for r in records)])
+                for f in truth['fixtures']]
         truth['fixtures']=[f for f in truth['fixtures'] if f['buildings']]
         truth_path=directory/f'{target.stem}_truth.json'
         write_json(truth_path,truth)
@@ -162,6 +169,10 @@ def render_building_review(directory: Path, target: Path, classes=None) -> dict:
             next_id+=1
         path=directory/record['path']
         record['sha256']=hashlib.sha256(path.read_bytes()).hexdigest()
+        signature=building_signature(record)
+        if record.get('approved_signature') != signature:
+            record['approved']=False
+        record['reviewed_signature']=signature
         x,y=(i-1)%columns*cw,90+(i-1)//columns*ch
         cv2.putText(sheet,f'#{record["building_review_id"]} {record["label"]} L{record.get("level")}',(x+8,y+24),0,.6,(90,230,255),1)
         cv2.putText(sheet,Path(record['source']).name,(x+8,y+48),0,.5,(210,210,210),1)
@@ -194,7 +205,7 @@ def render_building_review(directory: Path, target: Path, classes=None) -> dict:
     review=dict(image=target.name,sha256=hashlib.sha256(target.read_bytes()).hexdigest(),
                 truth_sha256=hashlib.sha256(truth_path.read_bytes()).hexdigest(),approved=False,
                 truth_file=truth_path.name,record_ids=[r['building_review_id'] for r in records])
-    if classes:
+    if classes or record_ids is not None:
         labels.setdefault('building_reviews',{})[target.name]=review
     else:
         labels['building_review']=review
@@ -220,6 +231,8 @@ def approve_buildings(directory: Path, corrections=None, review_path=None):
     for record in records:
         if hashlib.sha256((directory/record['path']).read_bytes()).hexdigest()!=record.get('sha256'):
             raise ValueError('Building template changed after review.')
+        if record.get('reviewed_signature') != building_signature(record):
+            raise ValueError('Building identity changed after review.')
         label=corrections.get(record['building_review_id'],record['label'])
         if label not in {'AirDefense','TownHall','reject'}:
             raise ValueError('Building correction must be AirDefense, TownHall or reject.')
@@ -229,6 +242,7 @@ def approve_buildings(directory: Path, corrections=None, review_path=None):
         if label!='reject':
             record['label']=label
             record['category']='defense' if label=='AirDefense' else 'town_hall'
+            record['approved_signature']=building_signature(record)
     # Global legacy approval is untouched: building approval is a separate scope.
     review['approved']=True
     # Snapshot bytes remain immutable, so other pending approvals stay valid.
