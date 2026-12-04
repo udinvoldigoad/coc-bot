@@ -787,3 +787,376 @@ def test_early_stop_summary_has_empty_action_log(status, tmp_path):
     summary = json.loads(summary_path.read_text())
     assert summary["status"] == status
     assert summary["actions"] == []
+
+
+# ---------- T34: --auto-nav integration tests (100% offline) ----------
+
+NAV_BUTTONS = {
+    "home": (120, 920),
+    "attack_menu": (700, 700),
+    "result": (905, 900),
+}
+
+
+def _fixture_frame():
+    import cv2
+
+    image = cv2.imread(str(sorted(DEFAULT_FIXTURE_DIR.glob("*.png"))[0]), cv2.IMREAD_COLOR)
+    assert image is not None
+    return image
+
+
+class ScriptedScreenDetector:
+    """Offline ScreenStateDetector keyed by frame identity."""
+
+    def __init__(self, state_by_frame_id, *, available=True):
+        self.available = available
+        self._state_by_frame_id = state_by_frame_id
+        self.calls = []
+
+    def classify(self, frame):
+        from vision.screen_state import ScreenObservation
+
+        raw_state = self._state_by_frame_id.get(id(frame), "unknown")
+        self.calls.append(raw_state)
+        state = "unknown" if raw_state == "scouting" else raw_state
+        return ScreenObservation(state, 1.0 if state != "unknown" else 0.0, NAV_BUTTONS.get(state))
+
+
+class ScriptedResultDetector:
+    """Offline ResultScreenDetector keyed by frame identity."""
+
+    def __init__(self, result_frame_ids, *, available=True):
+        self.available = available
+        self._result_frame_ids = set(result_frame_ids)
+        self.calls = 0
+
+    def is_result_screen(self, frame):
+        self.calls += 1
+        return id(frame) in self._result_frame_ids
+
+
+@pytest.mark.parametrize("argv, message", [
+    (["--auto-nav", "--live-wait-fixed"], "--live-wait-fixed"),
+    (["--live", "--auto-nav", "--live-wait-fixed"], "--live-wait-fixed"),
+    (["--auto-nav", "--report-timing", "debug_out"], "--auto-nav"),
+])
+def test_auto_nav_rejects_invalid_cli_combinations(argv, message, capsys):
+    with pytest.raises(SystemExit) as exc:
+        app.main(argv)
+    assert exc.value.code != 0
+    assert message in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("argv", [
+    ["--once", "--auto-nav"],
+    ["--live", "--auto-nav"],
+])
+def test_auto_nav_rejected_before_confirmation_and_wiring_when_detector_unavailable(
+        argv, monkeypatch, capsys):
+    import device
+
+    build = Mock(side_effect=AssertionError("No pipeline allowed"))
+    adb = Mock(side_effect=AssertionError("No device allowed"))
+    confirm = Mock(side_effect=AssertionError("No prompt allowed"))
+    monkeypatch.setattr(app, "build_pipeline", build)
+    monkeypatch.setattr(device, "ADBDevice", adb)
+    rc = app.main(
+        argv,
+        input_fn=confirm,
+        result_detector_factory=lambda: Mock(available=True),
+        screen_detector_factory=lambda: Mock(available=False),
+    )
+    assert rc == 1
+    assert app.NAV_DETECTOR_REQUIRED in capsys.readouterr().out
+    build.assert_not_called()
+    adb.assert_not_called()
+    confirm.assert_not_called()
+
+
+def test_live_auto_nav_confirmation_prompt_mentions_ui_navigation_and_requires_exact_ya(
+        monkeypatch, capsys):
+    prompts = []
+    build = Mock(side_effect=AssertionError("Must cancel before wiring"))
+    monkeypatch.setattr(app, "build_pipeline", build)
+
+    def capture_prompt(prompt):
+        prompts.append(prompt)
+        return "YA"
+
+    rc = app.main(
+        ["--live", "--auto-nav"],
+        input_fn=capture_prompt,
+        result_detector_factory=lambda: Mock(available=True),
+        screen_detector_factory=lambda: Mock(available=True),
+    )
+    assert rc == 1
+    assert len(prompts) == 1
+    assert "navigasi UI otomatis" in prompts[0]
+    assert 'Ketik persis "ya"' in prompts[0]
+    assert "dibatalkan" in capsys.readouterr().out
+    build.assert_not_called()
+
+
+def test_direct_run_once_auto_nav_unavailable_detector_never_touches_device(tmp_path, capsys):
+    device = Mock(side_effect=AssertionError("No device access"))
+    result = app.run_once(
+        device,
+        FakeVision(),
+        FakeStrategy(),
+        FakeExecutor(),
+        dry_run=True,
+        debug_out=tmp_path,
+        auto_nav=True,
+        screen_detector=Mock(available=False),
+    )
+    assert result.status == "nav_detector_unavailable"
+    assert result.exit_code == 1
+    assert app.NAV_DETECTOR_REQUIRED in capsys.readouterr().out
+    assert not device.mock_calls
+    summary = json.loads(result.summary_path.read_text())
+    assert summary["status"] == "nav_detector_unavailable"
+    assert summary["auto_nav"] is True
+    assert summary["nav_taps"] == 0
+    assert summary["nav_last_state"] is None
+
+
+@pytest.mark.parametrize("state", ["home", "attack_menu", "result"])
+def test_once_auto_nav_dry_run_never_taps(state, tmp_path, monkeypatch):
+    frame = _fixture_frame()
+    device = FakeDevice(frames=[frame])
+    screen_detector = ScriptedScreenDetector({id(frame): state})
+    executor = FakeExecutor()
+    pipeline = app.Pipeline(
+        device, FakeVision(), FakeStrategy(), executor, screen_detector=screen_detector,
+    )
+    monkeypatch.setattr(app, "build_pipeline", Mock(return_value=pipeline))
+    rc = app.main(
+        ["--once", "--auto-nav", "--debug-out", str(tmp_path)],
+        screen_detector_factory=lambda: screen_detector,
+    )
+    assert rc == 0
+    assert device.taps == []
+    assert device.swipes == []
+    assert not executor.executed
+    summary_path = next(tmp_path.glob("cycle_*.json"))
+    summary = json.loads(summary_path.read_text())
+    assert summary["status"] == "dry_run_nav"
+    assert summary["auto_nav"] is True
+    assert summary["nav_taps"] == 0
+    assert summary["nav_last_state"] == state
+    assert summary["raw_screenshot"] is not None
+    assert_raw_artifacts(app.RunResult("dry_run_nav", 0, summary_path), tmp_path, "dry_run_nav")
+
+
+def test_loop_live_auto_nav_two_full_cycles(tmp_path, monkeypatch):
+    base_frame = _fixture_frame()
+    home_frame = base_frame.copy()
+    attack_menu_frame = base_frame.copy()
+    scouting_frame = base_frame.copy()
+    result_wait_frame = base_frame.copy()
+    result_nav_frame = base_frame.copy()
+    home_after_frame = base_frame.copy()
+
+    # One full cycle: home -> attack_menu -> scouting -> attack -> result -> Return Home -> home.
+    # FakeDevice wraps over the 6 frames cleanly for 2 full cycles (12 screenshots total).
+    frames = [
+        home_frame,
+        attack_menu_frame,
+        scouting_frame,
+        result_wait_frame,
+        result_nav_frame,
+        home_after_frame,
+    ]
+    device = FakeDevice(frames=frames)
+    state_by_id = {
+        id(home_frame): "home",
+        id(attack_menu_frame): "attack_menu",
+        id(scouting_frame): "scouting",
+        id(result_wait_frame): "result",
+        id(result_nav_frame): "result",
+        id(home_after_frame): "home",
+    }
+    screen_detector = ScriptedScreenDetector(state_by_id)
+    result_detector = ScriptedResultDetector({id(result_wait_frame), id(result_nav_frame)})
+
+    base = sample_base()
+    vision = FakeVision(base)
+    original_detect_army = vision.detect_army
+    vision.detect_army = lambda img: original_detect_army(img) if id(img) == id(scouting_frame) else []
+
+    planner = strategy(fake_llm)
+    executor = FakeExecutor()
+    pipeline = app.Pipeline(
+        device, vision, planner, executor,
+        result_detector=result_detector,
+        screen_detector=screen_detector,
+    )
+
+    monkeypatch.setattr(app, "build_pipeline", Mock(return_value=pipeline))
+    monkeypatch.setattr(app.config, "LOOP_DELAY_S", 0)
+    monkeypatch.setattr(app.time, "sleep", lambda _: None)
+
+    rc = app.main(
+        ["--loop", "--live", "--auto-nav", "--debug-out", str(tmp_path)],
+        input_fn=lambda _: "ya",
+        max_cycles=2,
+        result_detector_factory=lambda: result_detector,
+        screen_detector_factory=lambda: screen_detector,
+    )
+    assert rc == 0
+    assert len(executor.executed) == 2
+
+    summaries = sorted(
+        (json.loads(path.read_text()) for path in tmp_path.glob("cycle_*.json")),
+        key=lambda item: item["timestamp"],
+    )
+    assert len(summaries) == 2
+    for summary in summaries:
+        assert summary["status"] == "completed"
+        assert summary["auto_nav"] is True
+        assert summary["nav_taps"] == 3
+        assert summary["nav_last_state"] == "home"
+        assert summary["state_history"] == ["SCOUTING", "ATTACKING", "RESULT", "HOME"]
+        assert summary["state_events"][-1]["reason"] == "layar home terdeteksi"
+        assert summary["action_count"] >= 1
+
+    # Verify exact tap sequence per cycle:
+    # Home Attack -> Find Match -> Battle (slot tap + deploy tap) -> Return Home.
+    plan = executor.executed[0][0]
+    slots = {slot.name: slot for slot in vision.army}
+    battle_taps = []
+    for action in plan.actions:
+        if action.type in ("deploy", "spell"):
+            battle_taps.append(slots[action.unit].slot_pos)
+            battle_taps.extend([action.pos] * action.count)
+    expected_cycle_taps = [
+        NAV_BUTTONS["home"],
+        NAV_BUTTONS["attack_menu"],
+        *battle_taps,
+        NAV_BUTTONS["result"],
+    ]
+    assert device.taps == expected_cycle_taps * 2
+    # 6 screenshots per cycle (nav_frame reused directly without an extra screenshot).
+    screenshot_calls = sum(1 for call in device.calls if call.name == "screenshot")
+    assert screenshot_calls == 12
+
+
+def test_loop_live_auto_nav_permanent_unknown_stops_cycle_one_without_taps(tmp_path, monkeypatch):
+    unknown_frame = _fixture_frame()
+    device = FakeDevice(frames=[unknown_frame])
+    screen_detector = ScriptedScreenDetector({id(unknown_frame): "unknown"})
+    result_detector = ScriptedResultDetector(set())
+    vision = FakeVision(sample_base(), army=[])
+    executor = FakeExecutor()
+    pipeline = app.Pipeline(
+        device, vision, FakeStrategy(), executor,
+        result_detector=result_detector,
+        screen_detector=screen_detector,
+    )
+    monkeypatch.setattr(app, "build_pipeline", Mock(return_value=pipeline))
+    monkeypatch.setattr(app.config, "LOOP_DELAY_S", 0)
+    monkeypatch.setattr(app.time, "sleep", lambda _: None)
+
+    rc = app.main(
+        ["--loop", "--live", "--auto-nav", "--debug-out", str(tmp_path)],
+        input_fn=lambda _: "ya",
+        max_cycles=3,
+        result_detector_factory=lambda: result_detector,
+        screen_detector_factory=lambda: screen_detector,
+    )
+    assert rc == 1
+    assert device.taps == []
+    assert not executor.executed
+    summaries = [json.loads(path.read_text()) for path in tmp_path.glob("cycle_*.json")]
+    assert len(summaries) == 1
+    assert summaries[0]["status"] == "nav_timeout"
+    assert summaries[0]["auto_nav"] is True
+    assert summaries[0]["nav_taps"] == 0
+    assert summaries[0]["nav_last_state"] == "unknown"
+
+
+def test_live_without_auto_nav_never_calls_navigation_helpers(tmp_path, monkeypatch):
+    nav_spy = Mock(side_effect=AssertionError("navigate_to_scouting must not be called"))
+    home_spy = Mock(side_effect=AssertionError("tap_return_home must not be called"))
+    monkeypatch.setattr(app, "navigate_to_scouting", nav_spy)
+    monkeypatch.setattr(app, "tap_return_home", home_spy)
+
+    device = ReplayDevice()
+    executor = FakeExecutor()
+    detector = live_detector()
+    pipeline = app.Pipeline(device, FakeVision(), strategy(), executor, result_detector=detector)
+    monkeypatch.setattr(app, "build_pipeline", Mock(return_value=pipeline))
+
+    rc = app.main(
+        ["--once", "--live", "--debug-out", str(tmp_path)],
+        input_fn=lambda _: "ya",
+        result_detector_factory=lambda: detector,
+    )
+    assert rc == 0
+    nav_spy.assert_not_called()
+    home_spy.assert_not_called()
+    summary = json.loads(next(tmp_path.glob("cycle_*.json")).read_text())
+    assert summary["status"] == "completed"
+    assert summary["auto_nav"] is False
+    assert summary["nav_taps"] == 0
+    assert summary["nav_last_state"] is None
+    assert summary["state_events"][-1]["reason"] == "result observed; no navigation action sent"
+
+
+def test_auto_nav_portrait_during_nav_and_return_home_stops_with_nonzero(tmp_path, capsys):
+    base_frame = _fixture_frame()
+    portrait = base_frame.transpose(1, 0, 2).copy()
+
+    # Case 1: portrait during navigate_to_scouting
+    dev1 = FakeDevice(frames=[portrait])
+    res1 = app.run_once(
+        dev1, FakeVision(), FakeStrategy(), FakeExecutor(),
+        dry_run=False, debug_out=tmp_path / "c1",
+        result_detector=live_detector(),
+        auto_nav=True,
+        screen_detector=ScriptedScreenDetector({}),
+        clock=FakeClock(), sleep=lambda _: None,
+    )
+    assert res1.status == "portrait"
+    assert res1.exit_code == 1
+    assert "Buka Clash of Clans dulu" in capsys.readouterr().out
+    assert dev1.taps == []
+
+    # Case 2: portrait during tap_return_home after attack
+    scouting = base_frame.copy()
+    result_wait = base_frame.copy()
+    dev2 = FakeDevice(frames=[scouting, result_wait, portrait])
+    clock = FakeClock()
+    res2 = app.run_once(
+        dev2, FakeVision(), strategy(), FakeExecutor(),
+        dry_run=False, debug_out=tmp_path / "c2",
+        result_detector=ScriptedResultDetector({id(result_wait)}),
+        auto_nav=True,
+        screen_detector=ScriptedScreenDetector({id(scouting): "scouting"}),
+        clock=clock, sleep=clock.sleep,
+    )
+    assert res2.status == "portrait"
+    assert res2.exit_code == 1
+    assert "Buka Clash of Clans dulu" in capsys.readouterr().out
+    summary = json.loads(res2.summary_path.read_text())
+    assert summary["status"] == "portrait"
+    assert summary["state_history"] == ["SCOUTING", "ATTACKING", "RESULT", "HOME"]
+    assert summary["state_events"][-1]["reason"] == "layar portrait"
+
+
+def test_timing_report_excludes_auto_nav_early_stop_statuses(tmp_path, capsys):
+    zeros = dict.fromkeys(app.config.TIMING_STAGES, 0.0)
+    for status in ("dry_run_nav", "nav_timeout", "nav_detector_unavailable"):
+        payload = {"status": status, "timing_version": app.config.TIMING_VERSION, "timing": {**zeros, "total": 1.0}}
+        if status == "dry_run_nav":
+            payload["timing"]["raw_write"] = 0.5
+        (tmp_path / f"cycle_{status}.json").write_text(json.dumps(payload))
+    assert app.timing_report(tmp_path) == 3
+    text = capsys.readouterr().out
+    assert "dry_run_nav=1" in text and "nav_timeout=1" in text and "nav_detector_unavailable=1" in text
+    rows = {parts[0]: parts[1:] for line in text.splitlines() if (parts := line.split())}
+    for stage in app.config.TIMING_PIPELINE_STAGES:
+        assert stage not in rows
+    assert rows["raw_write"] == ["1", "0.500000", "0.500000"]
+    assert rows["total"] == ["3", "1.000000", "1.000000"]

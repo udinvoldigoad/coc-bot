@@ -17,16 +17,23 @@ from uuid import uuid4
 import app_config as config
 from core.contracts import BattlePlan, Device, Executor, ScreenProfile, Strategy, Vision
 from executor.loot_filter import loot_ok, skip_base
+from executor.navigation import navigate_to_scouting, tap_return_home
 from executor.state_machine import BattleStateMachine, BotState, wait_for_result
 
 logger = logging.getLogger(__name__)
 LIVE_DETECTOR_REQUIRED = "detektor layar hasil belum aktif, tambahkan fixture results/"
+NAV_DETECTOR_REQUIRED = "detektor UI auto-nav belum aktif, pastikan template UI dan fixture results/ tersedia"
 NOT_SCOUTING_MESSAGE = "Bukan layar scouting musuh (bar pasukan siap tidak terdeteksi)."
 
 
 def make_result_detector():
     from vision.result_screen import ResultScreenDetector
     return ResultScreenDetector()
+
+
+def make_screen_detector():
+    from vision.screen_state import ScreenStateDetector
+    return ScreenStateDetector()
 
 
 def accepts_frame(execute) -> bool:
@@ -87,6 +94,7 @@ class Pipeline:
     strategy: Strategy
     executor: Executor
     result_detector: object | None = None
+    screen_detector: object | None = None
 
 
 def timing_report(directory):
@@ -120,7 +128,7 @@ def timing_report(directory):
                       if summary.get("timing_version", 1) >= config.TIMING_VERSION
                       else config.TIMING_LEGACY_PIPELINE_STAGES)
             unrun.update(stages[stages.index(stop) + 1:] if stop else stages)
-            if status == "detector_unavailable":
+            if status in ("detector_unavailable", "nav_detector_unavailable", "nav_timeout"):
                 unrun.add("raw_write")
         for stage, value in timing.items():
             if stage not in unrun and type(value) in (int, float) and math.isfinite(value) and value >= 0:
@@ -140,7 +148,8 @@ def timing_report(directory):
 
 def run_once(device, vision, strategy, executor, *, dry_run=True,
              debug_out=config.DEBUG_OUT, result_detector=None, live_wait_fixed=False,
-             clock=time.monotonic, sleep=time.sleep, results_dir=None) -> RunResult:
+             clock=None, sleep=None, results_dir=None,
+             auto_nav=False, screen_detector=None) -> RunResult:
     """Inspect one base and always write a report, including early stops.
 
     The army bar is checked before loot: without a ready slot the screen is
@@ -153,6 +162,10 @@ def run_once(device, vision, strategy, executor, *, dry_run=True,
     """
     if live_wait_fixed and dry_run:
         raise ValueError("live-wait-fixed wajib dipakai bersama --live")
+    if auto_nav and live_wait_fixed:
+        raise ValueError("auto-nav tidak boleh bersama --live-wait-fixed")
+    clock = time.monotonic if clock is None else clock
+    sleep = time.sleep if sleep is None else sleep
     started = time.perf_counter()
     timestamp = datetime.now(timezone.utc).isoformat()
     output = Path(debug_out)
@@ -174,6 +187,8 @@ def run_once(device, vision, strategy, executor, *, dry_run=True,
     raw_path = None
     raw_error = None
     zoom_out_attempts = 0
+    nav_taps = 0
+    nav_last_state = None
 
     def timed(stage, operation):
         start = time.perf_counter()
@@ -184,6 +199,12 @@ def run_once(device, vision, strategy, executor, *, dry_run=True,
             logger.info("stage=%s duration_s=%.4f", stage, timings[stage])
 
     try:
+        if auto_nav:
+            screen_detector = screen_detector if screen_detector is not None else make_screen_detector()
+            if not getattr(screen_detector, "available", True):
+                print(NAV_DETECTOR_REQUIRED)
+                result.status = "nav_detector_unavailable"
+                return result
         if not dry_run and not live_wait_fixed:
             result_detector = result_detector if result_detector is not None else make_result_detector()
             if not result_detector.available:
@@ -193,7 +214,36 @@ def run_once(device, vision, strategy, executor, *, dry_run=True,
         if live_wait_fixed:
             logger.info("Mode live-wait-fixed: tidak akan tap setelah action terakhir; "
                         "tunggu 185s; screenshot ke tests/fixtures/results/")
-        image = timed("screenshot", device.screenshot)
+        image = None
+        if auto_nav:
+            nav, nav_frame = navigate_to_scouting(
+                device,
+                screen_detector,
+                is_scouting_fn=lambda frame: any(s.ready for s in vision.detect_army(frame) or ()),
+                dry_run=dry_run,
+                clock=clock,
+                sleep=sleep,
+            )
+            nav_taps += nav.taps
+            nav_last_state = nav.last_state
+            if nav.status == "portrait":
+                print("Buka Clash of Clans dulu")
+                result.status = "portrait"
+                return result
+            if nav.status == "dry_run_nav":
+                if nav_frame is not None:
+                    height, width = nav_frame.shape[:2]
+                    screen_size = (width, height)
+                    raw_frame = nav_frame.copy()
+                result.status, result.exit_code = "dry_run_nav", 0
+                return result
+            if nav.status != "scouting":
+                result.status, result.exit_code = f"nav_{nav.status}", 1
+                return result
+            if nav_frame is not None:
+                image = nav_frame
+        if image is None:
+            image = timed("screenshot", device.screenshot)
         height, width = image.shape[:2]
         screen_size = (width, height)
         # No separate screen_size call: its timing remains null.
@@ -270,9 +320,22 @@ def run_once(device, vision, strategy, executor, *, dry_run=True,
                 device, results_dir if results_dir is not None else config.RESULTS_FIXTURE_DIR)))
             machine.transition(BotState.HOME, "live-wait-fixed: selesai menunggu 185s, tanpa tap")
         else:
-            if wait_for_result(device, result_detector, config.RESULT_TIMEOUT_S, config.RESULT_POLL_S):
+            if wait_for_result(device, result_detector, config.RESULT_TIMEOUT_S,
+                               config.RESULT_POLL_S, clock=clock, sleep=sleep):
                 machine.transition(BotState.RESULT, "result screen detected")
-                machine.transition(BotState.HOME, "result observed; no navigation action sent")
+                if auto_nav:
+                    home_nav = tap_return_home(
+                        device, screen_detector, dry_run=False, clock=clock, sleep=sleep,
+                    )
+                    nav_taps += home_nav.taps
+                    nav_last_state = home_nav.last_state
+                    machine.transition(BotState.HOME, home_nav.reason)
+                    if home_nav.status == "portrait":
+                        print("Buka Clash of Clans dulu")
+                        result.status, result.exit_code = "portrait", 1
+                        return result
+                else:
+                    machine.transition(BotState.HOME, "result observed; no navigation action sent")
             else:
                 machine.transition(BotState.HOME, "timeout waiting for result screen")
         result.status, result.exit_code = "completed", 0
@@ -328,6 +391,9 @@ def run_once(device, vision, strategy, executor, *, dry_run=True,
             "action_count": len(result.plan.actions) if result.plan else 0,
             "actions": action_log(result.plan),
             "zoom_out_attempts": zoom_out_attempts,
+            "auto_nav": auto_nav,
+            "nav_taps": nav_taps,
+            "nav_last_state": nav_last_state,
             "fallback_reason": getattr(strategy, "last_fallback_reason", None) if result.plan else None,
             "repairs": list(getattr(strategy, "last_repairs", ())) if result.plan else [],
             "error": error,
@@ -364,7 +430,8 @@ def build_pipeline(args) -> Pipeline:
     return Pipeline(ADBDevice(serial=args.serial), Vision(),
                     LLMStrategy(llm=client, total_timeout_s=timeout, llm_factory=cached_factory),
                     Executor(debug_out=args.debug_out),
-                    getattr(args, "result_detector", None))
+                    getattr(args, "result_detector", None),
+                    getattr(args, "screen_detector", None))
 
 
 def make_parser():
@@ -375,26 +442,42 @@ def make_parser():
     parser.add_argument("--live", action="store_true", help='aksi device; wajib ketik persis "ya"')
     parser.add_argument("--live-wait-fixed", action="store_true",
                         help="bersama --live: satu siklus, tunggu 185s lalu simpan screenshot hasil")
+    parser.add_argument("--auto-nav", action="store_true",
+                        help="navigasi otomatis Ke Beranda/Tempur/Cari Lawan sebelum & sesudah serang")
     parser.add_argument("--serial", help="ADB device serial")
     parser.add_argument("--debug-out", default=config.DEBUG_OUT, help="direktori overlay dan JSON")
     parser.add_argument("--report-timing", metavar="DIR", help="tabel rata-rata/median JSON siklus; tanpa device/LLM")
     return parser
 
 
-def main(argv=None, *, input_fn=input, max_cycles=None, result_detector_factory=None) -> int:
+def main(argv=None, *, input_fn=input, max_cycles=None,
+         result_detector_factory=None, screen_detector_factory=None) -> int:
     parser = make_parser()
     args = parser.parse_args(argv)
     if args.report_timing:
-        if args.live or args.live_wait_fixed or args.loop:
-            parser.error("--report-timing tidak boleh bersama --live, --live-wait-fixed, atau --loop")
+        if args.live or args.live_wait_fixed or args.loop or args.auto_nav:
+            parser.error("--report-timing tidak boleh bersama --live, --live-wait-fixed, --loop, atau --auto-nav")
         timing_report(args.report_timing)
         return 0
+    if args.auto_nav and args.live_wait_fixed:
+        parser.error("--auto-nav tidak boleh bersama --live-wait-fixed")
     if args.live_wait_fixed and not args.live:
         parser.error("--live-wait-fixed wajib dipakai bersama --live")
     if args.live_wait_fixed and args.loop:
         parser.error("--live-wait-fixed hanya satu siklus; tidak boleh bersama --loop")
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     args.result_detector = None
+    args.screen_detector = None
+    if args.auto_nav:
+        try:
+            args.screen_detector = (screen_detector_factory or make_screen_detector)()
+        except Exception:
+            logger.exception("Gagal memuat detektor layar UI auto-nav")
+            print(NAV_DETECTOR_REQUIRED)
+            return 1
+        if not getattr(args.screen_detector, "available", True):
+            print(NAV_DETECTOR_REQUIRED)
+            return 1
     if args.live and not args.live_wait_fixed:
         try:
             args.result_detector = (result_detector_factory or make_result_detector)()
@@ -406,8 +489,14 @@ def main(argv=None, *, input_fn=input, max_cycles=None, result_detector_factory=
             print(LIVE_DETECTOR_REQUIRED)
             return 1
     if args.live:
+        prompt = (
+            'Mode live + auto-nav mengirim aksi serang dan navigasi UI otomatis '
+            '(Ke Beranda/Tempur/Cari Lawan) ke HP. Ketik persis "ya": '
+            if args.auto_nav
+            else 'Mode live mengirim aksi ke HP. Ketik persis "ya": '
+        )
         try:
-            confirmed = input_fn('Mode live mengirim aksi ke HP. Ketik persis "ya": ') == "ya"
+            confirmed = input_fn(prompt) == "ya"
         except (EOFError, KeyboardInterrupt):
             confirmed = False
         if not confirmed:
@@ -420,7 +509,9 @@ def main(argv=None, *, input_fn=input, max_cycles=None, result_detector_factory=
             result = run_once(pipeline.device, pipeline.vision, pipeline.strategy, pipeline.executor,
                               dry_run=not args.live, debug_out=args.debug_out,
                               result_detector=pipeline.result_detector,
-                              live_wait_fixed=args.live_wait_fixed)
+                              live_wait_fixed=args.live_wait_fixed,
+                              auto_nav=args.auto_nav,
+                              screen_detector=pipeline.screen_detector)
             cycles += 1
             if result.exit_code or not args.loop:
                 return result.exit_code
