@@ -49,7 +49,10 @@ SINGLE_POINT_KINDS: frozenset[str] = frozenset({"hero", "siege", "clan_castle"})
 
 # PATH<n> = titik n/PATH_SEGMENTS di jalur dari spawn sisi serang ke core.
 PATH_SEGMENTS = 3
-PATH_TARGET_SPELLS: frozenset[str] = frozenset({"rage", "heal", "freeze"})
+# Freeze TIDAK ke PATH: freeze diarahkan ke defense (keputusan reviewer).
+PATH_TARGET_SPELLS: frozenset[str] = frozenset({"rage", "haste", "heal", "clone"})
+# Spell yang diarahkan ke defense (D<i>) bila base punya defense.
+DEFENSE_TARGET_SPELLS: frozenset[str] = frozenset({"freeze"})
 
 # ---------- hidden_bottom ----------
 
@@ -65,7 +68,7 @@ RULE_HERO_DELAY_MS = 2000        # hero setelah troop utama
 RULE_SPELL_DELAY_MS = 3000       # spell setelah troop mulai jalan
 RULE_ABILITY_DELAY_MS = 6000     # hero ability setelah hero di-deploy
 # Spell yang diarahkan ke titik jalur (PATH) di rule-based; sisanya ke defense terdekat jalur.
-RULE_PATH_SPELL_INDEX: dict[str, int] = {"rage": 2, "heal": 2}
+RULE_PATH_SPELL_INDEX: dict[str, int] = {"rage": 2, "haste": 1, "heal": 2, "clone": 2}
 
 # ---------- Safe-zone mask HUD (T11) ----------
 
