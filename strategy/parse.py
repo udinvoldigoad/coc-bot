@@ -18,7 +18,12 @@ LLM tidak pernah memberi koordinat. Ia memakai id:
 Koordinat dipetakan di sini.
 
 Maksimal config.LLM_MAX_ACTIONS action dari LLM (tanpa "end"); sisanya dipotong.
-Batas ini dihitung SEBELUM ekspansi penyebaran. Note dipotong ke config.NOTE_MAX_WORDS kata.
+Batas ini dihitung SEBELUM ekspansi penyebaran.
+
+Note dari LLM DIABAIKAN: note diisi kode secara deterministik (strategy/notes.py).
+Semua titik deploy/spell lolos safe-zone HUD (strategy/hud.py): titik di tombol/teks HUD
+digeser sepanjang garis sisi (spell: titik terdekat di luar mask). Lightning diarahkan ke
+Air Defense kalau terdeteksi (notes.lightning_to_air_defense).
 
 Repair, bukan retry: action yang invalid (unit tidak ada, target tidak ada, sisi tanpa
 spawn, field salah, hero_ability sebelum hero di-deploy, count melebihi army) DIBUANG
@@ -42,11 +47,13 @@ from core.contracts import Action, ArmySlot, BaseAnalysis, Point, SpawnPoint
 from . import config
 from .geometry import (SIDE_ABBR, centroid, core_target, main_side, parse_side, path_point,
                        side_spawns_sorted, spread_deploy, spread_targets)
+from .hud import SafeZone
+from .notes import (HERO_ABILITY_NOTE, WAIT_NOTE, lightning_to_air_defense, single_note, spell_note,
+                    target_label)
 
 log = logging.getLogger(__name__)
 
 ACTION_TYPES = ("deploy", "spell", "hero_ability", "wait", "end")
-NOTE_MAX_LEN = 40
 
 _THINK_RE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
 _DEF_RE = re.compile(r"^D(\d+)$")
@@ -167,7 +174,11 @@ def parse_plan(
         kept.append((t, i, r))
     items = kept
 
-    deploy_spawns = [sp for pts in deploy_pts.values() for sp, _ in pts]
+    # Safe-zone HUD: titik yang jatuh di tombol/teks HUD digeser sepanjang garis sisi.
+    zone = SafeZone(base, army)
+    for i, r in ((i, r) for _, i, r in items if r["type"] == "deploy"):
+        deploy_pts[i] = zone.safe_pairs(deploy_pts[i], r["unit"])
+    deploy_spawns = [sp for _, i, r in items if r["type"] == "deploy" for sp, _ in deploy_pts[i]]
     if not deploy_spawns:
         raise PlanError(_fmt_dropped(dropped) + ["plan wajib punya minimal satu deploy yang valid"])
 
@@ -182,22 +193,30 @@ def parse_plan(
     keyed: list[tuple[int, int, int, Action]] = []
     for t, i, r in items:
         typ = r["type"]
-        note = _short_note(r.get("note", ""))
+        # note LLM diabaikan: note diisi kode (deterministik)
         if typ == "wait":
-            keyed.append((t, i, 0, Action(t, "wait", note=note)))
+            keyed.append((t, i, 0, Action(t, "wait", note=WAIT_NOTE)))
         elif typ == "hero_ability":
-            keyed.append((t, i, 0, Action(t, "hero_ability", r["unit"], note=note)))
+            keyed.append((t, i, 0, Action(t, "hero_ability", r["unit"], note=HERO_ABILITY_NOTE)))
         elif typ == "deploy":
-            for j, (sp, n) in enumerate(deploy_pts[i]):
+            pts = deploy_pts[i]
+            total, cum = sum(n for _, n in pts), 0
+            single = slots[r["unit"]].kind in config.SINGLE_POINT_KINDS
+            for j, (sp, n) in enumerate(pts):
                 tj = t + j * config.SPREAD_STEP_MS
+                cum += n
+                note = single_note(r["unit"], sp.side) if single else f"{single_note(r['unit'], sp.side)} {cum}/{total}"
                 keyed.append((tj, i, j, Action(tj, "deploy", r["unit"], sp.pos, n, note)))
         else:
             pos = _resolve_target(r["target"], base, path_origin, core)
             if pos is None:
                 dropped.append((i, f"target {r['target']!r} tidak bisa dihitung (core/spawn tidak diketahui)"))
                 continue
+            pos = zone.safe_point(pos, r["unit"])
+            note = spell_note(r["unit"], target_label(r["target"], base))
             keyed.append((t, i, 0, Action(t, "spell", r["unit"], pos, _as_int(r.get("count", 1)) or 1, note)))
     actions = [a for *_, a in sorted(keyed, key=lambda x: x[:3])]
+    actions = lightning_to_air_defense(actions, base, army, zone)
 
     reasons = _fmt_dropped(dropped)
     for d in reasons:
@@ -268,11 +287,6 @@ def _check_action(
             return err
     used[unit] = total
     return None
-
-
-def _short_note(note: Any) -> str:
-    words = (note if isinstance(note, str) else str(note)).split()
-    return " ".join(words[: config.NOTE_MAX_WORDS])[:NOTE_MAX_LEN]
 
 
 def _short_reasoning(text: str) -> str:

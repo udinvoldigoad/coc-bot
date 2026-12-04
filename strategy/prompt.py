@@ -27,7 +27,7 @@ Aturan:
 - deploy troop/siege/hero/clan_castle: "side" {sides}. Troop otomatis disebar di sisi itu; cukup 1 deploy per unit.
 {spell_rule}
 - hero_ability setelah hero di-deploy. t_ms naik, tanpa end.
-- Maks {max_actions} action. note maks {note_words} kata (boleh kosong). reasoning 1 kalimat pendek.
+- Maks {max_actions} action. Tanpa note. reasoning 1 kalimat pendek.
 Format:
 {example}
 Tips: 1 sisi (utamakan weak), troop utama dulu, hero sesudahnya{tips}."""
@@ -86,8 +86,12 @@ def build_system_prompt(base: BaseAnalysis, army: list[ArmySlot], spawns: list[S
     if has_spell and all_targets:
         tips = ", spell rusak ke def dekat jalur" if base.defenses else ""
         tips += f", {'/'.join(path_spells)} di PATH" if path_spells else ""
+        ads = [f"D{i}" for i, d in enumerate(base.defenses) if d.label == config.AIR_DEFENSE_LABEL]
+        zap = sorted({s.name for s in ready if s.kind == "spell"} & config.LIGHTNING_UNITS)
+        if ads and zap:
+            tips += f", {'/'.join(zap)} ke AD ({'/'.join(ads)})"
     return _HEAD.format(sides="|".join(sides), spell_rule=spell_rule, max_actions=config.LLM_MAX_ACTIONS,
-                        note_words=config.NOTE_MAX_WORDS, example=example, tips=tips)
+                        example=example, tips=tips)
 
 
 def _side_rep(spawns: list[SpawnPoint]) -> list[SpawnPoint]:

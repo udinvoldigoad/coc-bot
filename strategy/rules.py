@@ -7,6 +7,8 @@
   geometry.spread_targets, termasuk titik sintetis kalau spawn di sisi itu kurang); hero/siege/clan_castle 1 titik di tengah sisi.
 - Spell: rage/heal ke titik jalur (PATH), sisanya ke defense terdekat jalur
   spawn -> core (kalau tidak ada defense: ke core).
+- Semua titik lolos safe-zone HUD (strategy/hud.py); note deterministik (strategy/notes.py);
+  lightning ke Air Defense kalau terdeteksi.
 - Diakhiri Action "end": executor berhenti mengirim aksi, BUKAN tombol Akhiri Serangan.
 """
 
@@ -19,6 +21,9 @@ from core.contracts import Action, ArmySlot, BaseAnalysis, BattlePlan, Point, Si
 from . import config
 from .geometry import (centroid, core_target, defenses_by_path_distance, path_point, side_spawns_sorted,
                        spread_targets, usable_spawn_points)
+from .hud import SafeZone
+from .notes import (HERO_ABILITY_NOTE, deploy_notes, label_abbr, lightning_to_air_defense, single_note,
+                    spell_note)
 
 _DEPLOY_ORDER = ("siege", "troop", "clan_castle")
 
@@ -38,6 +43,7 @@ def rule_based_plan(base: BaseAnalysis, army: list[ArmySlot], reason: str = "") 
         return BattlePlan([Action(0, "end")], reasoning=f"{prefix}: tidak ada spawn point yang bisa dipakai")
 
     side_spawns = side_spawns_sorted(spawns, side)
+    zone = SafeZone(base, army)
     mid = side_spawns[len(side_spawns) // 2].pos
     origin: Point = centroid(sp.pos for sp in side_spawns) or mid
     core = core_target(base) or origin
@@ -48,22 +54,25 @@ def rule_based_plan(base: BaseAnalysis, army: list[ArmySlot], reason: str = "") 
     for kind in _DEPLOY_ORDER:
         for slot in (s for s in usable if s.kind == kind):
             if kind not in config.SINGLE_POINT_KINDS:
-                pts = spread_targets(side_spawns, slot.count, base, army)
-                for j, (sp, n) in enumerate(pts):
-                    actions.append(Action(t + j * config.SPREAD_STEP_MS, "deploy", slot.name, sp.pos, n,
-                                          f"troop {side.value}"))
+                pts = zone.safe_pairs(spread_targets(side_spawns, slot.count, base, army), slot.name)
+                notes = deploy_notes(slot.name, side, [n for _, n in pts])
+                for j, ((sp, n), note) in enumerate(zip(pts, notes)):
+                    actions.append(Action(t + j * config.SPREAD_STEP_MS, "deploy", slot.name, sp.pos, n, note))
                 t += (len(pts) - 1) * config.SPREAD_STEP_MS
             else:
-                actions.append(Action(t, "deploy", slot.name, mid, slot.count, f"{kind} {side.value}"))
+                pos = zone.safe_group([mid], side, slot.name)[0]
+                actions.append(Action(t, "deploy", slot.name, pos, slot.count, single_note(slot.name, side)))
             t += config.RULE_STEP_MS
 
     heroes = [s for s in usable if s.kind == "hero"]
     t_hero = t + config.RULE_HERO_DELAY_MS if actions else 0
     for i, slot in enumerate(heroes):
-        actions.append(Action(t_hero + i * config.RULE_STEP_MS, "deploy", slot.name, mid, 1, "hero setelah troop"))
+        pos = zone.safe_group([mid], side, slot.name)[0]
+        actions.append(Action(t_hero + i * config.RULE_STEP_MS, "deploy", slot.name, pos, 1,
+                              single_note(slot.name, side)))
     for i, slot in enumerate(heroes):
         actions.append(Action(t_hero + i * config.RULE_STEP_MS + config.RULE_ABILITY_DELAY_MS,
-                              "hero_ability", slot.name, note="ability hero"))
+                              "hero_ability", slot.name, note=HERO_ABILITY_NOTE))
 
     if actions:
         t_spell = config.RULE_SPELL_DELAY_MS
@@ -72,17 +81,19 @@ def rule_based_plan(base: BaseAnalysis, army: list[ArmySlot], reason: str = "") 
         for slot in (s for s in usable if s.kind == "spell"):
             path_n = config.RULE_PATH_SPELL_INDEX.get(slot.name)
             if path_n is not None:
-                pos, note = path_point(origin, core, path_n), f"{slot.name} di PATH{path_n}"
+                pos, note = path_point(origin, core, path_n), spell_note(slot.name, f"PATH{path_n}")
             elif defenses:
                 d = defenses[min(d_idx, len(defenses) - 1)]
                 d_idx += 1
-                pos, note = d.bbox.center, f"{slot.name} ke {d.label}"
+                pos, note = d.bbox.center, spell_note(slot.name, label_abbr(d.label))
             else:
-                pos, note = core, f"{slot.name} ke core"
+                pos, note = core, spell_note(slot.name, "core")
+            pos = zone.safe_point(pos, slot.name)
             actions.append(Action(t_spell, "spell", slot.name, pos, slot.count, note))
             t_spell += config.RULE_STEP_MS
 
     actions.sort(key=lambda a: a.t_ms)
+    actions = lightning_to_air_defense(actions, base, army, zone)
     end_t = actions[-1].t_ms if actions else 0
     actions.append(Action(end_t, "end"))
     return BattlePlan(actions, reasoning=f"{prefix}: serang dari {side.value}")

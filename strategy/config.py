@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from core.contracts import Corner
+
 # ---------- LLM (9Router, OpenAI-compatible) ----------
 
 ENV_BASE_URL = "LLM_BASE_URL"
@@ -25,7 +27,7 @@ LLM_RETRIES_ON_INVALID = 1     # retry kalau JSON/plan tidak valid
 LLM_TEMPERATURE = 0.2
 LLM_MAX_TOKENS = 600           # 12 action ringkas ~300 token + cadangan untuk model yang "berpikir" (diukur: 381 out)
 LLM_MAX_ACTIONS = 12           # action dari LLM (sebelum ekspansi penyebaran); sisanya dipotong
-NOTE_MAX_WORDS = 4
+NOTE_MAX_WORDS = 4            # (tidak dipakai lagi: note diisi kode, lihat strategy/notes.py)
 REASONING_MAX_SENTENCES = 1
 
 # ---------- Deploy tersebar ----------
@@ -64,3 +66,42 @@ RULE_SPELL_DELAY_MS = 3000       # spell setelah troop mulai jalan
 RULE_ABILITY_DELAY_MS = 6000     # hero ability setelah hero di-deploy
 # Spell yang diarahkan ke titik jalur (PATH) di rule-based; sisanya ke defense terdekat jalur.
 RULE_PATH_SPELL_INDEX: dict[str, int] = {"rage": 2, "heal": 2}
+
+# ---------- Safe-zone mask HUD (T11) ----------
+
+# Area HUD layar scouting/battle: titik deploy/spell/hero di sini mengenai tombol/teks,
+# bukan battlefield. Rect (x0, y0, x1, y1) di koordinat referensi 2400x1080, diukur dari
+# tests/fixtures/bases/ (52 screenshot, bahasa Indonesia) + margin ~10-60 px untuk teks
+# bahasa lain / nama pemain panjang. Bebas bahasa: posisi, bukan teks.
+# Jangkar:
+#   Corner.*       -> kedua sudut rect dipetakan relatif ke sudut itu (ScreenProfile.to_screen)
+#   "TOP_CENTER"   -> x relatif ke tengah layar (rata-rata jangkar TOP_LEFT & TOP_RIGHT), y dari atas
+#   "BOTTOM_FULL"  -> selebar layar (x0 dijangkar kiri, x1 kanan), y dari bawah
+# Ukuran terukur (ref): timer 1025-1378 x 20-105; loot+nama 110-~540 x 15-300;
+# resource 1880-2290 x 25-240; Akhiri Serangan 118-340 x 778-854, boost s/d x 986;
+# Berikutnya 1980-2295 x 705-850; bar army mulai y 884.
+HUD_MASK_REF: tuple[tuple[str, tuple[int, int, int, int], object], ...] = (
+    ("timer", (900, 0, 1500, 120), "TOP_CENTER"),
+    ("loot_panel", (0, 0, 580, 315), Corner.TOP_LEFT),
+    ("resource_panel", (1850, 0, 2400, 255), Corner.TOP_RIGHT),
+    ("end_battle_boost", (100, 765, 1010, 875), Corner.BOTTOM_LEFT),
+    ("next_button", (1960, 690, 2400, 870), Corner.BOTTOM_RIGHT),
+    ("army_bar", (0, 875, 2400, 1080), "BOTTOM_FULL"),
+)
+HUD_SHIFT_STEP_REF = 4         # langkah pencarian titik valid (px referensi)
+HUD_MIN_GAP_REF = 45           # jarak minimum antartitik sebar setelah digeser (px referensi)
+
+# ---------- Note deterministik ----------
+
+# Note Action diisi kode (bukan LLM). Label defense disingkat di note.
+NOTE_LABEL_ABBR: dict[str, str] = {"AirDefense": "AD", "TownHall": "TH", "WizardTower": "WT",
+                                   "InfernoTower": "Inferno", "EagleArtillery": "Eagle"}
+
+# ---------- Lightning ke Air Defense ----------
+
+LIGHTNING_UNITS: frozenset[str] = frozenset({"lightning"})
+AIR_DEFENSE_LABEL = "AirDefense"
+# Zap per AD. Asumsi TH9-TH11: lightning lvl 6-8 (~330-380 dmg/zap) vs AD lvl 6-8
+# (~1050-1210 HP), jadi 3 zap mematikan/hampir mematikan AD TH9-TH10; TH11 mungkin
+# perlu 4 (atau earthquake). Kalibrasi kalau level diketahui.
+LIGHTNING_PER_AD = 3
