@@ -56,6 +56,8 @@ Hasil dry-run HP terakhir (user): `time_to_first_action` 12.3 dtk (target < 15),
 | 2026-12-04 | Estimasi time_to_first_action dengan deteksi AD: 12.3 + 0.27 = ~12.6 dtk (< 15). Tidak perlu run HP untuk perbaikan ini. | Reviewer; belum diukur ulang di HP. |
 | 2026-12-04 | Review ulang T12 (54ae2f5): P2 diterima; P1 lanjutan (approve lembar review lama bisa mengaktifkan PNG baru) dikirim balik ke worker. Migrasi approval #1-12 sah tanpa approval ulang; #13-18 tetap pending. | Reviewer; laporan `debug_out/review_t12/reviewer_report_2.txt`. |
 | 2026-12-04 | Review ke-3 T12 lulus -> merge ke integration (c646c95). #13-18 dan anotasi holdout tetap pending user. Pytest integration 557 passed, 1 skipped. | Reviewer debug_out/review_t12/reviewer_report_3.txt. |
+| 2026-12-04 | Review T12 bagian TH (15d5cc5): approval TH aman (#19-23 pending, manifest valid, crop bebas teks/HUD); bug audit AD (source_names belum difilter AirDefense, approve TH membuang base_006 dari holdout) dikirim balik ke worker. Belum merge. | Reviewer `debug_out/review_t12/reviewer_report_th.txt`. |
+| 2026-12-04 | Timing deteksi bangunan: 3 benchmark baru delta median 0.336/0.318/0.454 dtk; estimasi konservatif time_to_first_action 12.75 dtk (< 15). | Reviewer; baseline HP lama 12.3 dtk, belum diukur ulang di HP. |
 | 2026-12-04 | Audit holdout base_005-007 dicatat sebagai provisional (TP 6 / FP 0 / FN 6, recall 50%); precision 100% bukan jaminan produksi. | Anotasi holdout belum disetujui user. |
 
 ## Perintah
