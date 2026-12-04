@@ -1,7 +1,7 @@
 # Status Fase 2 (2026-12-04)
 
 Branch integrasi: `udinvoldigoad/integration`. Belum di-merge ke `main` (merge ke main dilakukan user).
-Tidak ada tap HP oleh agent. Pytest penuh terakhir di integration (41cdb9e): 643 passed, 1 skipped, 0 failed.
+Tidak ada tap HP oleh agent. Pytest penuh terakhir di integration (7c81d72, dijalankan reviewer): 646 passed, 1 skipped, 0 failed.
 
 ## Selesai (sudah di-merge ke integration)
 
@@ -66,6 +66,9 @@ Hasil dry-run HP terakhir (user): `time_to_first_action` 12.3 dtk (target < 15),
 | 2026-12-04 | T16 (f4991b6) lulus reviewer agy -> merge: field `repairs` (list[str]) di JSON siklus, tidak bocor antar siklus/early stop; tests/test_main.py 39 passed. Minor: last_repairs=None eksplisit bisa TypeError (aman untuk LLMStrategy). | Reviewer agy. |
 | 2026-12-04 | T15 (52b03e9) lulus reviewer agy -> merge (41cdb9e): detect_army 52/52 fixture 8 slot; TemplateMatcher 24 template; BuildingMatcher 23 (18 AD + 5 TH, approval utuh); thread pool persisten, budget matching median 0.218 dtk max 0.317 (batas 0.4 tetap). Pytest integration 643 passed, 1 skipped, 0 failed. | Reviewer agy. |
 | 2026-12-04 | Gelombang 1 selesai. **Gelombang 2 (replay e2e dengan Vision aktif, benchmark bersih) BELUM dimulai** atas permintaan user (istirahat setelah integration selesai). Rincian: `debug_out/review_plan/rencana_reviewer_3ecf82f.md` Task 4 dan 5. | Permintaan user. |
+| 2026-12-05 | User minta lanjut (lewat sesi reviewer): gelombang 2 dimulai paralel. T17 replay e2e (tests/replay.py, tests/test_replay_e2e.py, codex), T18 benchmark offline (tests/benchmark_main.py, tests/test_benchmark_main.py, codex). | Permintaan user. |
+| 2026-12-05 | T17 (7c81d72) lulus reviewer agy -> merge ke integration (fast-forward): TH9/10/11 terbaca, base_005 TH None + 4 AD, 3 zap ke bbox AD, clone/haste ke PATH, HUD aman, taps kosong, zoom_required. Threshold loot 0 test-lokal diterima (sama dengan test_main). Pytest 646 passed, 1 skipped. | Reviewer agy. |
+| 2026-12-05 | Temuan reviewer: pembacaan loot salah. Gold tak terbaca 46/52 fixture, elixir 28/52, DE 6/52 (salju latar dianggap digit; batas overlap 2 px terlalu sempit). Dimulai T19 (vision/, codex) untuk perbaikan, offline tanpa user. | Reviewer agy (bagian 4). |
 | 2026-12-04 | Timing deteksi bangunan: 3 benchmark baru delta median 0.336/0.318/0.454 dtk; estimasi konservatif time_to_first_action 12.75 dtk (< 15). | Reviewer; baseline HP lama 12.3 dtk, belum diukur ulang di HP. |
 | 2026-12-04 | Audit holdout base_005-007 dicatat sebagai provisional (TP 6 / FP 0 / FN 6, recall 50%); precision 100% bukan jaminan produksi. | Anotasi holdout belum disetujui user. |
 
