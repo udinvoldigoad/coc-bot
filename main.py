@@ -67,22 +67,42 @@ class Pipeline:
 
 
 def timing_report(directory):
-    """Print mean/median seconds; absent/null stages in older runs are excluded."""
+    """Report reached stages, using stop statuses for old zero-filled JSON.
+
+    Positive screen_size timings preserve measurements from before T8; zero/null
+    values represent runs that derive the size from the screenshot instead.
+    Raw writing and total still run after early stops (except raw writing when
+    the detector is unavailable, before any device access).
+    """
     samples = {}
+    statuses = dict.fromkeys(("completed", "skipped", "zoom_required"), 0)
     cycles = 0
     for path in sorted(Path(directory).glob("cycle_*.json")):
         try:
-            timing = json.loads(path.read_text(encoding="utf-8"))["timing"]
+            summary = json.loads(path.read_text(encoding="utf-8"))
+            timing = summary["timing"]
             if not isinstance(timing, dict):
                 raise ValueError("timing must be an object")
         except (OSError, ValueError, KeyError) as exc:
             logger.warning("Skip timing report %s: %s", path, exc)
             continue
         cycles += 1
+        status = summary.get("status", "unknown")
+        statuses[status] = statuses.get(status, 0) + 1
+        unrun = set()
+        if status in config.TIMING_STOP_AFTER:
+            stop = config.TIMING_STOP_AFTER[status]
+            stages = config.TIMING_PIPELINE_STAGES
+            unrun.update(stages[stages.index(stop) + 1:] if stop else stages)
+            if status == "detector_unavailable":
+                unrun.add("raw_write")
         for stage, value in timing.items():
-            if type(value) in (int, float) and math.isfinite(value) and value >= 0:
+            if stage not in unrun and type(value) in (int, float) and math.isfinite(value) and value >= 0:
+                if stage == "screen_size" and value == 0:
+                    continue
                 samples.setdefault(stage, []).append(value)
     print(f"Timing report: {cycles} cycles in {Path(directory)} (seconds)")
+    print("Cycle statuses: " + " ".join(f"{status}={count}" for status, count in statuses.items()))
     print(f"{'stage':24} {'n':>5} {'mean_s':>12} {'median_s':>12}")
     stages = list(config.TIMING_STAGES) + sorted(set(samples) - set(config.TIMING_STAGES))
     for stage in stages:
@@ -112,8 +132,7 @@ def run_once(device, vision, strategy, executor, *, dry_run=True,
     summary_path = output / f"cycle_{cycle_id}.json"
     raw_stem = f"raw_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{cycle_id[:8]}"
     machine = BattleStateMachine(dry_run=dry_run)
-    timings = dict.fromkeys(config.TIMING_STAGES, 0.0)
-    timings["time_to_first_action"] = None  # No executor call on early stops.
+    timings = dict.fromkeys(config.TIMING_STAGES, None)
     result = RunResult("error", 1, summary_path)
     base = None
     error = None
@@ -147,8 +166,7 @@ def run_once(device, vision, strategy, executor, *, dry_run=True,
         image = timed("screenshot", device.screenshot)
         height, width = image.shape[:2]
         screen_size = (width, height)
-        # screen_size remains zero for compatibility with historical reports.
-        logger.info("stage=screen_size duration_s=0 source=screenshot")
+        # No separate screen_size call: its timing remains null.
         raw_frame = image.copy()
         if height > width:
             print("Buka Clash of Clans dulu")
@@ -254,7 +272,7 @@ def run_once(device, vision, strategy, executor, *, dry_run=True,
         summary_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")
         logger.info("cycle status=%s actions=%d %s summary=%s",
                     result.status, summary["action_count"],
-                    " ".join(f"{stage}={value:.6f}s" if value is not None else f"{stage}=not_reached"
+                    " ".join(f"{stage}={value:.6f}s" if value is not None else f"{stage}=not_run"
                              for stage, value in timings.items()), summary_path)
 
 

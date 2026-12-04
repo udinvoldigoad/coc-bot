@@ -57,14 +57,14 @@ def test_real_replay_writes_plan_overlay_and_summary(llm, tmp_path, caplog, monk
     assert summary["state_history"] == ["SCOUTING", "ATTACKING", "HOME"]
     assert summary["action_count"] == len(result.plan.actions)
     assert set(summary["timing"]) == set(app.config.TIMING_STAGES)
-    assert all(value >= 0 for value in summary["timing"].values())
+    assert all(value >= 0 for stage, value in summary["timing"].items() if stage != "screen_size")
     assert bool(summary["fallback_reason"]) == (llm is garbage_llm)
     assert device.taps == device.swipes == []
     assert device.zoom_out_calls == 0
     assert "lewati menunggu layar hasil" in caplog.text
     device.screen_size.assert_not_called()
     assert summary["screen_size_source"] == "screenshot"
-    assert summary["timing"]["screen_size"] == 0
+    assert summary["timing"]["screen_size"] is None
     assert summary["timing"]["time_to_first_action"] > 0
     assert_raw_artifacts(result, tmp_path, "completed")
 
@@ -342,3 +342,97 @@ def test_timing_report_handles_old_new_and_unreached_stages(tmp_path, monkeypatc
     assert rows["screenshot"] == ["2", "3.000000", "3.000000"]
     assert rows["total"] == ["2", "9.000000", "9.000000"]
     assert rows["time_to_first_action"] == ["1", "6.000000", "6.000000"]
+
+
+@pytest.mark.parametrize("status, last_stage", [
+    ("skipped", "loot"), ("zoom_required", "analyze_base"),
+    ("portrait", "screenshot"), ("detector_unavailable", None),
+])
+def test_stopped_cycle_only_times_reached_stages(status, last_stage, tmp_path, caplog):
+    class PortraitReplay(ReplayDevice):
+        def screenshot(self):
+            return super().screenshot().transpose(1, 0, 2).copy()
+
+    base = sample_base(zoom_ok=status != "zoom_required")
+    if status == "skipped":
+        base.loot = Loot()
+    device = PortraitReplay() if status == "portrait" else ReplayDevice()
+    executor = FakeExecutor()
+    with caplog.at_level(logging.INFO):
+        result = app.run_once(device, FakeVision(base), FakeStrategy(), executor,
+                              debug_out=tmp_path, dry_run=status != "detector_unavailable",
+                              result_detector=Mock(available=False))
+    assert result.status == status
+    timing = json.loads(result.summary_path.read_text())["timing"]
+    stages = app.config.TIMING_PIPELINE_STAGES
+    reached = stages[:stages.index(last_stage) + 1] if last_stage else ()
+    for stage in app.config.TIMING_STAGES:
+        ran = stage in reached or stage == "total" or (
+            stage == "raw_write" and status != "detector_unavailable")
+        if ran:
+            assert timing[stage] >= 0
+        else:
+            assert timing[stage] is None
+            assert f"{stage}=not_run" in caplog.text
+    assert not executor.executed
+    assert device.taps == device.swipes == []
+
+
+def test_timing_report_excludes_legacy_unrun_zeroes_by_status(tmp_path, capsys):
+    def write(name, status, timing):
+        (tmp_path / f"cycle_{name}.json").write_text(json.dumps({
+            "status": status, "timing": timing}))
+
+    # A truly measured zero is valid; a historical placeholder zero is not.
+    write("completed_old", "completed", dict.fromkeys(app.config.TIMING_STAGES, 2.0))
+    write("completed_new", "completed", {"screen_size": None, "screenshot": 0,
+          "analyze_base": 4, "loot": 6, "detect_army": 8, "plan_attack": 10,
+          "time_to_first_action": 12, "execute": 14, "raw_write": 16, "total": 18})
+    for status, measured in (
+        ("skipped", {"screenshot": 4, "analyze_base": 6, "loot": 10}),
+        ("zoom_required", {"screenshot": 6, "analyze_base": 8}),
+        ("portrait", {"screenshot": 8}),
+        ("detector_unavailable", {}),
+    ):
+        old = dict.fromkeys(app.config.TIMING_STAGES, 0.0)
+        old.update(measured, raw_write=20, total=22)
+        if status == "detector_unavailable":
+            old["raw_write"] = 0.0
+        write(status, status, old)
+    write("skipped_new", "skipped", {"screenshot": 10, "analyze_base": 10,
+          "loot": 12, "detect_army": None, "plan_attack": None,
+          "time_to_first_action": None, "execute": None})
+    write("zoom_new", "zoom_required", {"screenshot": 12, "analyze_base": 12,
+          "loot": None, "detect_army": None, "execute": None})
+
+    assert app.timing_report(tmp_path) == 8
+    text = capsys.readouterr().out
+    assert "completed=2 skipped=2 zoom_required=2" in text
+    assert "portrait=1" in text and "detector_unavailable=1" in text
+    rows = {parts[0]: parts[1:] for line in text.splitlines() if (parts := line.split())}
+    assert rows["screen_size"] == ["1", "2.000000", "2.000000"]
+    assert rows["screenshot"] == ["7", "6.000000", "6.000000"]
+    assert rows["analyze_base"] == ["6", "7.000000", "7.000000"]
+    assert rows["loot"] == ["4", "7.500000", "8.000000"]
+    for stage, mean in (("detect_army", 5), ("plan_attack", 6),
+                        ("time_to_first_action", 7), ("execute", 8)):
+        assert rows[stage] == ["2", f"{mean:.6f}", f"{mean:.6f}"]
+    assert rows["raw_write"] == ["5", "15.600000", "20.000000"]
+    assert rows["total"] == ["6", "18.000000", "22.000000"]
+
+
+@pytest.mark.parametrize("status", ["completed", "portrait"])
+def test_timing_report_keeps_positive_screen_size_before_t8(status, tmp_path, capsys):
+    # Before T8, screen_size captured a full screenshot before orientation checks.
+    (tmp_path / "cycle_before_t8.json").write_text(json.dumps({
+        "status": status, "timing": {"screen_size": 2.3}}))
+    (tmp_path / "cycle_t8.json").write_text(json.dumps({
+        "status": status, "screen_size_source": "screenshot",
+        "timing": {"screen_size": 0.0}}))
+    (tmp_path / "cycle_current.json").write_text(json.dumps({
+        "status": status, "screen_size_source": "screenshot",
+        "timing": {"screen_size": None}}))
+    assert app.timing_report(tmp_path) == 3
+    rows = {parts[0]: parts[1:] for line in capsys.readouterr().out.splitlines()
+            if (parts := line.split())}
+    assert rows["screen_size"] == ["1", "2.300000", "2.300000"]
