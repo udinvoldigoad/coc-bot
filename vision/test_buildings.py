@@ -195,14 +195,20 @@ def test_town_hall_preparation_preserves_prior_ad_approval(buildings,monkeypatch
     approve_test_buildings(directory)
     labels=load_labels(directory)
     candidate=next(r for r in labels['templates'] if r['label']=='TownHall')
+    original_ad=next(r for r in labels['templates'] if r['label']=='AirDefense').copy()
+    original_review=labels['building_review'].copy()
     class FakeConfirmation:
         def read_json(self,image,prompt):
             return dict(crops=[dict(id=1,label='TownHall',level=9)])
     monkeypatch.setattr(config,'DEBUG_DIR',directory/'debug')
-    prepare_candidates([dict(source='base_001.png',buildings=[candidate])],FakeConfirmation(),directory,['TownHall'])
+    prepare_candidates([dict(source='base_001.png',buildings=[candidate])],FakeConfirmation(),directory,['TownHall'],
+                       review_path=directory/'debug/th.png')
     labels=load_labels(directory)
     assert next(r for r in labels['templates'] if r['label']=='AirDefense')['approved'] is True
     assert next(r for r in labels['templates'] if r['label']=='TownHall')['approved'] is False
+    assert next(r for r in labels['templates'] if r['label']=='AirDefense')==original_ad
+    assert labels['building_review']==original_review
+    assert next(r for r in labels['templates'] if r['label']=='TownHall')['level_origin']=='llm_proposal'
     assert [label for label,_,_ in BuildingMatcher(directory).templates]==['AirDefense']
 
 
@@ -347,3 +353,15 @@ def test_review_manifest_corruption_fails_closed(buildings):
     with pytest.raises(ValueError,match='manifest changed'):
         approve_buildings(directory,review_path=sheet)
     assert BuildingMatcher(directory).templates==[]
+
+
+def test_production_town_hall_proposals_remain_inactive():
+    labels=load_labels(config.TEMPLATE_DIR)
+    proposals=[r for r in labels['templates'] if r.get('label')=='TownHall']
+    assert proposals and all(r.get('approved') is False for r in proposals)
+    assert all(r.get('level_origin')=='llm_proposal' for r in proposals)
+    assert labels['building_reviews']['buildings_review_th.png']['approved'] is False
+    vision=Vision()
+    assert len(vision.buildings.templates)==12
+    for name in ('base_001.png','base_006.png','base_010.png'):
+        assert vision.analyze_base(read_image(config.FIXTURE_DIR/'bases'/name)).town_hall is None

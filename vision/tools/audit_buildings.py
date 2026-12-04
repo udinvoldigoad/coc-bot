@@ -105,7 +105,9 @@ def audit():
                          false_negatives=false_negative_candidates(vision.buildings,image,
                              ScreenProfile(image.shape[1::-1]),base.defenses,centers),
                          **metrics,detections=[asdict(d) for d in base.defenses]))
-    held=[r for r in rows if not r['template_source']]
+    # A TH-only proposal fixture has no exhaustive AD annotation; do not count
+    # its unmatched AD detections as false positives in the holdout aggregate.
+    held=[r for r in rows if not r['template_source'] and r['complete']]
     totals={key:sum(r[key] for r in held) for key in ('tp','fp','fn')}
     tp,fp,fn=(totals[k] for k in ('tp','fp','fn'))
     totals.update(precision=tp/(tp+fp) if tp+fp else None,recall=tp/(tp+fn) if tp+fn else None,

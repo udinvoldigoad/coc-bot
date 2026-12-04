@@ -173,7 +173,8 @@ def render_building_review(directory: Path, target: Path, classes=None, record_i
         if record.get('approved_signature') != signature:
             record['approved']=False
         x,y=(i-1)%columns*cw,90+(i-1)//columns*ch
-        cv2.putText(sheet,f'#{record["building_review_id"]} {record["label"]} L{record.get("level")}',(x+8,y+24),0,.6,(90,230,255),1)
+        proposed=' (proposal)' if record.get('level_origin')=='llm_proposal' else ''
+        cv2.putText(sheet,f'#{record["building_review_id"]} {record["label"]} L{record.get("level")}{proposed}',(x+8,y+24),0,.6,(90,230,255),1)
         cv2.putText(sheet,Path(record['source']).name,(x+8,y+48),0,.5,(210,210,210),1)
         crop=read_image(path)
         ratio=min(130/crop.shape[1],175/crop.shape[0])
@@ -200,7 +201,7 @@ def render_building_review(directory: Path, target: Path, classes=None, record_i
         cv2.putText(sheet,fixture['source']+' - proposals only',(x+8,y+23),0,.5,(255,255,255),1)
         source=cv2.resize(source,(480,216),interpolation=cv2.INTER_AREA)
         sheet[y+35:y+251,x:x+480]=source
-    save_png(target,sheet)
+    save_png(target,sheet,compression=config.BUILDING_REVIEW_PNG_COMPRESSION)
     review=dict(image=target.name,sha256=hashlib.sha256(target.read_bytes()).hexdigest(),
                 truth_sha256=hashlib.sha256(truth_path.read_bytes()).hexdigest(),approved=False,
                 truth_file=truth_path.name,record_ids=[r['building_review_id'] for r in records])
