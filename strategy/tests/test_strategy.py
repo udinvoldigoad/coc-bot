@@ -345,11 +345,13 @@ def test_factory_receives_timeout(base, army, monkeypatch):
     ({"t_ms": -1, "type": "wait"}, "t_ms"),
     ({"t_ms": 0, "type": "nuke"}, "tidak dikenal"),
 ])
-def test_invalid_action_rejected(action, msg, base, army):
+def test_invalid_action_dropped(action, msg, base, army):
+    """Action invalid dibuang (repair) dengan alasan; deploy valid tetap dipakai."""
     ok = {"t_ms": 0, "type": "deploy", "unit": "wizard", "spawn_id": 0, "count": 1}
-    with pytest.raises(PlanError) as ei:
-        parse_plan(plan_json([ok, action]), base, army, base.spawn_points)
-    assert any(msg in e for e in ei.value.errors), ei.value.errors
+    plan = parse_plan(plan_json([ok, action]), base, army, base.spawn_points)
+    assert len(plan.dropped) == 1 and msg in plan.dropped[0], plan.dropped
+    assert plan.dropped[0].startswith("actions[1]")
+    assert [a.type for a in plan.actions] == ["deploy", "end"]
 
 
 def test_plan_without_deploy_rejected(base, army):
@@ -360,8 +362,9 @@ def test_plan_without_deploy_rejected(base, army):
 def test_count_accumulates_across_actions(base, army):
     acts = [{"t_ms": 0, "type": "spell", "unit": "lightning", "target": "D0", "count": 2}] * 2
     acts = [{"t_ms": 0, "type": "deploy", "unit": "wizard", "spawn_id": 0}] + acts
-    with pytest.raises(PlanError, match="melebihi"):
-        parse_plan(plan_json(acts), base, army, base.spawn_points)
+    plan = parse_plan(plan_json(acts), base, army, base.spawn_points)
+    assert len(plan.dropped) == 1 and "melebihi" in plan.dropped[0]
+    assert [a.count for a in plan.actions if a.unit == "lightning"] == [2]  # yang pertama tetap
 
 
 def test_extract_json_empty():
@@ -391,7 +394,7 @@ def test_hidden_bottom_spawn_not_in_prompt_and_rejected(army):
     assert 8 not in [row[0] for row in payload["spawns"]]
     assert "hidden_bottom" in payload
     text = plan_json([{"t_ms": 0, "type": "deploy", "unit": "wizard", "spawn_id": 8}])
-    with pytest.raises(PlanError, match="tertutup bar troop"):
+    with pytest.raises(PlanError, match="tertutup bar troop"):  # satu-satunya deploy -> tidak ada deploy valid
         parse_plan(text, b, army, spawns)
 
 

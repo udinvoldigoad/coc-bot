@@ -12,7 +12,7 @@ from core.fakes import sample_army, sample_base
 from strategy import LLMStrategy, config, rule_based_plan
 from strategy.geometry import deploy_box, edge_slope, side_spawns_sorted, split_count, spread_window
 from strategy.parse import PlanError, parse_plan
-from strategy.prompt import SYSTEM_PROMPT, build_messages
+from strategy.prompt import build_messages
 
 # Sisi BL: 7 titik sepanjang tepi kiri-bawah, id sengaja diacak (urutan != urutan sisi).
 _BL = [(400, 600), (500, 667), (600, 733), (700, 800), (800, 867), (900, 933), (1000, 1000)]
@@ -291,8 +291,9 @@ def _big_base():
 
 
 def test_prompt_size_bounded(army):
-    assert len(SYSTEM_PROMPT) < 1000
-    user = build_messages(sample_base(), army, sample_base().spawn_points)[1]["content"]
+    msgs = build_messages(sample_base(), army, sample_base().spawn_points)
+    assert len(msgs[0]["content"]) < 1000
+    user = msgs[1]["content"]
     assert len(user) < 450
     big = _big_base()
     payload = json.loads(build_messages(big, army, big.spawn_points)[1]["content"])

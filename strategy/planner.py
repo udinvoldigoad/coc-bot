@@ -1,6 +1,8 @@
 """LLMStrategy: implementasi `core.contracts.Strategy`.
 
-Alur: prompt -> LLM -> parse/validasi -> (retry 1x kalau invalid) -> BattlePlan.
+Alur: prompt -> LLM -> parse/validasi + repair -> (retry 1x hanya kalau JSON rusak atau
+tidak ada deploy valid) -> BattlePlan. Action invalid dibuang (repair), bukan memicu retry;
+jumlah/alasannya di `LLMStrategy.last_repairs`.
 Fallback rule-based kalau env kosong, request gagal, timeout, atau JSON tetap invalid.
 Seluruh percobaan dibatasi satu deadline (env LLM_TIMEOUT_S, default config.LLM_TOTAL_TIMEOUT_S).
 Action "end" di akhir plan = executor berhenti mengirim aksi, BUKAN tombol Akhiri Serangan.
@@ -54,9 +56,12 @@ class LLMStrategy:
         self.total_timeout_s = total_timeout_s if total_timeout_s is not None else resolve_timeout()
         self.retries = retries
         self.last_fallback_reason: str | None = None
+        # Alasan tiap action LLM yang dibuang saat repair (plan terakhir). Kosong = tidak ada.
+        self.last_repairs: list[str] = []
 
     def plan_attack(self, base: BaseAnalysis, army: list[ArmySlot]) -> BattlePlan:
         self.last_fallback_reason = None
+        self.last_repairs = []
         t0 = time.monotonic()
         try:
             plan = self._plan_llm(base, army)
@@ -64,8 +69,9 @@ class LLMStrategy:
             self.last_fallback_reason = str(fb)
             log.warning("fallback rule-based: %s", fb)
             plan = rule_based_plan(base, army, reason=str(fb))
-        log.info("plan_attack selesai %.2fs (%d action, fallback=%s)",
-                 time.monotonic() - t0, len(plan.actions), self.last_fallback_reason is not None)
+        log.info("plan_attack selesai %.2fs (%d action, fallback=%s, repair=%d dibuang)",
+                 time.monotonic() - t0, len(plan.actions), self.last_fallback_reason is not None,
+                 len(self.last_repairs))
         return plan
 
     # ---------- internal ----------
@@ -100,7 +106,9 @@ class LLMStrategy:
                 _log_attempt(attempt, elapsed, resp, f"invalid: {e}")
                 messages = messages + [{"role": "assistant", "content": resp.text}, retry_message(e.errors)]
                 continue
-            _log_attempt(attempt, elapsed, resp, "valid")
+            self.last_repairs = list(parsed.dropped)
+            _log_attempt(attempt, elapsed, resp,
+                         f"valid, {len(parsed.dropped)} action dibuang" if parsed.dropped else "valid")
             return BattlePlan(parsed.actions, reasoning=parsed.reasoning or "LLM")
         raise _Fallback(f"JSON tetap invalid setelah {self.retries} retry: {last_err}")
 

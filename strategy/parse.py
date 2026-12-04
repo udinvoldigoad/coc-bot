@@ -20,6 +20,11 @@ Koordinat dipetakan di sini.
 Maksimal config.LLM_MAX_ACTIONS action dari LLM (tanpa "end"); sisanya dipotong.
 Batas ini dihitung SEBELUM ekspansi penyebaran. Note dipotong ke config.NOTE_MAX_WORDS kata.
 
+Repair, bukan retry: action yang invalid (unit tidak ada, target tidak ada, sisi tanpa
+spawn, field salah, hero_ability sebelum hero di-deploy, count melebihi army) DIBUANG
+satu per satu dengan log warning; alasannya di `ParsedPlan.dropped`. PlanError (-> retry
+ke LLM) hanya kalau JSON rusak/strukturnya salah atau tidak ada satu pun deploy valid.
+
 Action "end" dari LLM dibuang; parser menambah satu "end" di akhir plan. "end" artinya
 executor berhenti mengirim aksi, BUKAN menekan tombol Akhiri Serangan.
 """
@@ -50,7 +55,10 @@ _SENTENCE_END_RE = re.compile(r"(?<=[.!?])\s+")
 
 
 class PlanError(ValueError):
-    """Jawaban LLM tidak bisa dipakai. `errors` dikirim balik ke LLM saat retry."""
+    """Jawaban LLM tidak bisa dipakai (JSON rusak / tidak ada deploy valid setelah repair).
+
+    `errors` dikirim balik ke LLM saat retry.
+    """
 
     def __init__(self, errors: list[str]) -> None:
         super().__init__("; ".join(errors))
@@ -61,6 +69,7 @@ class PlanError(ValueError):
 class ParsedPlan:
     actions: list[Action]
     reasoning: str
+    dropped: tuple[str, ...] = ()  # alasan tiap action LLM yang dibuang saat repair
 
 
 def extract_json(text: str) -> Any:
@@ -127,7 +136,9 @@ def parse_plan(
     usable = {sp.id: sp for sp in spawns}
     all_ids = {sp.id for sp in base.spawn_points}
 
-    errors: list[str] = []
+    # Repair, bukan tolak: action invalid dibuang satu per satu (alasan di `dropped`),
+    # sisanya dipakai. PlanError hanya kalau tidak ada satu pun deploy valid.
+    dropped: list[tuple[int, str]] = []  # (indeks action, alasan)
     used: dict[str, int] = {}
     # (t_ms, indeks asli, raw dict) untuk action yang lolos validasi per-item
     items: list[tuple[int, int, dict[str, Any]]] = []
@@ -135,83 +146,30 @@ def parse_plan(
     deploy_pts: dict[int, list[tuple[SpawnPoint, int]]] = {}
 
     for i, raw in enumerate(raw_actions):
-        where = f"actions[{i}]"
-        if not isinstance(raw, dict):
-            errors.append(f"{where}: harus objek")
+        err = _check_action(raw, slots, used, spawns, usable, all_ids, base, army, deploy_pts, i)
+        if err:
+            dropped.append((i, err))
             continue
-        typ = raw.get("type")
-        if typ not in ACTION_TYPES:
-            errors.append(f"{where}: type {typ!r} tidak dikenal, pilih {list(ACTION_TYPES)}")
-            continue
-        t = _as_int(raw.get("t_ms"))
-        if t is None or t < 0:
-            errors.append(f"{where}: t_ms wajib integer >= 0")
-            continue
-        if typ in ("wait", "end"):
-            if typ == "wait":
-                items.append((t, i, raw))
-            continue
-
-        unit = raw.get("unit")
-        slot = slots.get(unit) if isinstance(unit, str) else None
-        if slot is None:
-            errors.append(f"{where}: unit {unit!r} tidak ada di army")
-            continue
-        if not slot.ready:
-            errors.append(f"{where}: unit {unit!r} tidak ready, jangan dipakai")
-            continue
-
-        if typ == "hero_ability":
-            if slot.kind != "hero":
-                errors.append(f"{where}: hero_ability hanya untuk hero, {unit!r} kind={slot.kind}")
-                continue
-            items.append((t, i, raw))
-            continue
-
-        if typ == "spell" and slot.kind != "spell":
-            errors.append(f"{where}: {unit!r} bukan spell, pakai type deploy")
-            continue
-        if typ == "deploy" and slot.kind == "spell":
-            errors.append(f"{where}: {unit!r} adalah spell, pakai type spell")
-            continue
-
-        count = _as_int(raw.get("count", 1))
-        if count is None or count < 1:
-            errors.append(f"{where}: count wajib integer >= 1")
-            continue
-        used[unit] = used.get(unit, 0) + count
-        if used[unit] > slot.count:
-            errors.append(f"{where}: total count {unit!r} = {used[unit]} melebihi jumlah {slot.count}")
-            continue
-
-        if typ == "deploy":
-            pts, err = _resolve_deploy(raw, slot, count, spawns, usable, all_ids, base, army)
-            if err:
-                errors.append(f"{where}: {err}")
-                continue
-            deploy_pts[i] = pts  # type: ignore[assignment]
-        else:
-            target = raw.get("target")
-            err = _check_target(target, unit, base)
-            if err:
-                errors.append(f"{where}: {err}")
-                continue
-        items.append((t, i, raw))
-
-    deploy_spawns = [sp for pts in deploy_pts.values() for sp, _ in pts]
-    if not errors and not deploy_spawns:
-        errors.append("plan wajib punya minimal satu deploy")
+        items.append((_as_int(raw["t_ms"]), i, raw))  # type: ignore[arg-type]
 
     # hero_ability hanya setelah hero itu di-deploy
     deployed_at: dict[str, int] = {}
     for t, _, r in sorted(items, key=lambda x: (x[0], x[1])):
         if r["type"] == "deploy":
             deployed_at.setdefault(r["unit"], t)
+    kept = []
     for t, i, r in items:
         if r["type"] == "hero_ability":
             dt = deployed_at.get(r["unit"])
             if dt is None or dt > t:
-                errors.append(f"actions[{i}]: hero_ability {r['unit']!r} sebelum hero itu di-deploy")
+                dropped.append((i, f"hero_ability {r['unit']!r} sebelum hero itu di-deploy"))
+                continue
+        kept.append((t, i, r))
+    items = kept
+
+    deploy_spawns = [sp for pts in deploy_pts.values() for sp, _ in pts]
+    if not deploy_spawns:
+        raise PlanError(_fmt_dropped(dropped) + ["plan wajib punya minimal satu deploy yang valid"])
 
     # PATH<n>: jalur dari centroid spawn sisi serang utama ke core
     path_origin: Point | None = None
@@ -219,9 +177,6 @@ def parse_plan(
     if side is not None:
         path_origin = centroid(sp.pos for sp in deploy_spawns if sp.side == side)
     core = core_target(base)
-
-    if errors:
-        raise PlanError(errors)
 
     # (t_ms, indeks asli, indeks titik, Action); sort stabil -> t_ms tidak menurun
     keyed: list[tuple[int, int, int, Action]] = []
@@ -239,16 +194,80 @@ def parse_plan(
         else:
             pos = _resolve_target(r["target"], base, path_origin, core)
             if pos is None:
-                errors.append(f"actions[{i}]: target {r['target']!r} tidak bisa dihitung (core/spawn tidak diketahui)")
+                dropped.append((i, f"target {r['target']!r} tidak bisa dihitung (core/spawn tidak diketahui)"))
                 continue
             keyed.append((t, i, 0, Action(t, "spell", r["unit"], pos, _as_int(r.get("count", 1)) or 1, note)))
-    if errors:
-        raise PlanError(errors)
     actions = [a for *_, a in sorted(keyed, key=lambda x: x[:3])]
 
+    reasons = _fmt_dropped(dropped)
+    for d in reasons:
+        log.warning("repair: action dibuang, %s", d)
     end_t = actions[-1].t_ms if actions else 0
     actions.append(Action(end_t, "end"))
-    return ParsedPlan(actions, reasoning)
+    return ParsedPlan(actions, reasoning, tuple(reasons))
+
+
+def _fmt_dropped(dropped: list[tuple[int, str]]) -> list[str]:
+    return [f"actions[{i}]: {msg}" for i, msg in sorted(dropped, key=lambda x: x[0])]
+
+
+def _check_action(
+    raw: Any,
+    slots: dict[str, ArmySlot],
+    used: dict[str, int],
+    spawns: list[SpawnPoint],
+    usable: dict[int, SpawnPoint],
+    all_ids: set[int],
+    base: BaseAnalysis,
+    army: list[ArmySlot],
+    deploy_pts: dict[int, list[tuple[SpawnPoint, int]]],
+    i: int,
+) -> str | None:
+    """Validasi satu action. None = valid (deploy_pts/used diisi); selain itu alasan dibuang."""
+    if not isinstance(raw, dict):
+        return "harus objek"
+    typ = raw.get("type")
+    if typ not in ACTION_TYPES:
+        return f"type {typ!r} tidak dikenal, pilih {list(ACTION_TYPES)}"
+    t = _as_int(raw.get("t_ms"))
+    if t is None or t < 0:
+        return "t_ms wajib integer >= 0"
+    if typ == "wait":
+        return None
+
+    unit = raw.get("unit")
+    slot = slots.get(unit) if isinstance(unit, str) else None
+    if slot is None:
+        return f"unit {unit!r} tidak ada di army"
+    if not slot.ready:
+        return f"unit {unit!r} tidak ready, jangan dipakai"
+
+    if typ == "hero_ability":
+        return None if slot.kind == "hero" else f"hero_ability hanya untuk hero, {unit!r} kind={slot.kind}"
+
+    if typ == "spell" and slot.kind != "spell":
+        return f"{unit!r} bukan spell, pakai type deploy"
+    if typ == "deploy" and slot.kind == "spell":
+        return f"{unit!r} adalah spell, pakai type spell"
+
+    count = _as_int(raw.get("count", 1))
+    if count is None or count < 1:
+        return "count wajib integer >= 1"
+    total = used.get(unit, 0) + count
+    if total > slot.count:
+        return f"total count {unit!r} = {total} melebihi jumlah {slot.count}"
+
+    if typ == "deploy":
+        pts, err = _resolve_deploy(raw, slot, count, spawns, usable, all_ids, base, army)
+        if err:
+            return err
+        deploy_pts[i] = pts  # type: ignore[assignment]
+    else:
+        err = _check_target(raw.get("target"), unit, base)
+        if err:
+            return err
+    used[unit] = total
+    return None
 
 
 def _short_note(note: Any) -> str:
