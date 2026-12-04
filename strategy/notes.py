@@ -4,6 +4,7 @@ Format note:
 - deploy troop tersebar : "<unit> sisi <TL|TR|BL|BR> <kumulatif>/<total>"  mis. "dragon sisi TL 2/9"
 - deploy hero/siege/cc  : "<unit> sisi <S>"
 - spell                 : "<unit> ke <target>"   target = AD/TH/core/PATH1/label defense
+- lightning cadangan AD : "lightning ke AD (+1 cadangan)" (bila LIGHTNING_SINGLE_SPARE_TO_AD & sisa 1)
 - lightning tidak ke AD : "lightning bukan ke AD: butuh N, ada M" / "lightning sisa ke X: AD butuh N, sisa R"
 - hero_ability          : "hero ability"
 - wait                  : "tunggu"
@@ -138,7 +139,10 @@ def lightning_to_air_defense(actions: list[Action], base: BaseAnalysis, army: li
     - Total lightning < zap per AD: TIDAK ke AD; target lama dipertahankan (yang mengarah ke
       AD dipindah ke target lain), note "lightning bukan ke AD: butuh N, ada M".
     - Cukup: AD terdekat titik deploy troop utama dapat N zap, AD berikutnya hanya bila sisa
-      >= N; sisa yang tidak cukup -> target lain, note "lightning sisa ke X: AD butuh N, sisa R".
+      >= N. Bila `config.LIGHTNING_SINGLE_SPARE_TO_AD` aktif dan sisa tepat 1 (`rest == 1`,
+      `k >= 1`), 1 zap cadangan digabung ke AD pertama (`count = N + 1`, note
+      `"lightning ke AD (+1 cadangan)"`); bila sisa >= 2 (atau flag False), sisa ke target
+      lain dengan note `"lightning sisa ke X: AD butuh N, sisa R"`.
     Waktu mulai = lightning pertama di plan, antar-action berjarak config.RULE_STEP_MS.
     """
     ads = air_defenses(base)
@@ -169,16 +173,21 @@ def lightning_to_air_defense(actions: list[Action], base: BaseAnalysis, army: li
             continue
         t = min(a.t_ms for a in old)
         k = min(len(ads), total // need)
-        for ad in ads[:k]:
-            pos = zone.safe_point(ad.bbox.center, f"{unit} ke AD")
-            new.append(Action(t, "spell", unit, pos, need, spell_note(unit, "AD")))
-            t += config.RULE_STEP_MS
         rest = total - k * need
+        merge_spare = config.LIGHTNING_SINGLE_SPARE_TO_AD and rest == 1 and k >= 1
+        for idx, ad in enumerate(ads[:k]):
+            pos = zone.safe_point(ad.bbox.center, f"{unit} ke AD")
+            extra = 1 if (merge_spare and idx == 0) else 0
+            note = f"{spell_note(unit, 'AD')} (+1 cadangan)" if extra else spell_note(unit, "AD")
+            new.append(Action(t, "spell", unit, pos, need + extra, note))
+            t += config.RULE_STEP_MS
+        if merge_spare:
+            rest = 0
         if rest > 0:
             pos, label = _other_target(old, ads, base, origin, zone, unit)
             why = f"AD butuh {need}, sisa {rest}" if k < len(ads) else f"semua AD dapat {need}"
             new.append(Action(t, "spell", unit, pos, rest, f"{unit} sisa ke {label}: {why}"))
-        log.info("%s ke AD: %d AD x %d zap, sisa %d (TH%d%s)", unit, k, need, rest, th,
-                 "" if known else " asumsi")
+        log.info("%s ke AD: %d AD x %d zap%s, sisa %d (TH%d%s)", unit, k, need,
+                 " (+1 cadangan)" if merge_spare else "", rest, th, "" if known else " asumsi")
     rest_actions = [a for a in actions if a not in old_all]
     return sorted(rest_actions + new, key=lambda a: a.t_ms)

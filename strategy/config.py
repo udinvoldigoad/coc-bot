@@ -118,3 +118,8 @@ LIGHTNING_SPELL_LEVEL = 8
 # Level TH musuh tidak diketahui (vision belum memberi level) -> asumsi TH tertinggi rentang
 # target TH9-TH11, supaya zap tidak kurang.
 LIGHTNING_ASSUMED_TH = 11
+# Bila sisa lightning setelah dibagi ke AD tepat 1 (rest == 1 dan k >= 1, mis. bawa 4
+# Lightning saat 1 AD butuh 3), gabungkan 1 zap cadangan ke AD pertama (count = need + 1)
+# sebagai jaminan kehancuran AD dan agar tidak tampak tersebar ke TH/core. Bila rest >= 2
+# (mis. bawa 5 butuh 3), tetap 3 ke AD + 2 sisa ke target lain.
+LIGHTNING_SINGLE_SPARE_TO_AD = True

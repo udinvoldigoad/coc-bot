@@ -14,7 +14,8 @@ LLM tidak pernah memberi koordinat. Ia memakai id:
   (spawn_id itu sendiri, atau titik tengah sisi).
 - spell  : `target` = "TH" | "CORE" | "D<i>" (indeks base.defenses) | "PATH<n>"
            (titik n/PATH_SEGMENTS di jalur spawn sisi serang -> core, khusus spell
-           di config.PATH_TARGET_SPELLS + spell katalog spell_target="path")
+           di config.PATH_TARGET_SPELLS + spell katalog spell_target="path" + spell
+           tak dikenal di luar katalog)
 Koordinat dipetakan di sini.
 
 Maksimal config.LLM_MAX_ACTIONS action dari LLM (tanpa "end"); sisanya dipotong.
@@ -45,7 +46,7 @@ from typing import Any
 from core.contracts import Action, ArmySlot, BaseAnalysis, Point, SpawnPoint
 
 from . import config
-from .catalog import is_path_spell
+from .catalog import SPELLS, is_path_spell, lookup_unit
 from .geometry import (SIDE_ABBR, centroid, core_target, main_side, parse_side, path_point,
                        side_spawns_sorted, spread_deploy, spread_targets)
 from .hud import SafeZone
@@ -283,7 +284,7 @@ def _check_action(
             return err
         deploy_pts[i] = pts  # type: ignore[assignment]
     else:
-        err = _check_target(raw.get("target"), unit, base)
+        err = _check_target(raw.get("target"), unit, base, army)
         if err:
             return err
     used[unit] = total
@@ -356,7 +357,18 @@ def _resolve_deploy(
     return spread_targets(ordered, count, base, army), None
 
 
-def _check_target(target: Any, unit: str, base: BaseAnalysis) -> str | None:
+def _allowed_path_spells(army: list[ArmySlot] | tuple[ArmySlot, ...] = ()) -> list[str]:
+    names = set(config.PATH_TARGET_SPELLS) | {u.name for u in SPELLS if u.spell_target == "path"}
+    names |= {s.name for s in army if s.ready and s.count > 0 and s.kind == "spell" and lookup_unit(s.name) is None}
+    return sorted(names)
+
+
+def _check_target(
+    target: Any,
+    unit: str,
+    base: BaseAnalysis,
+    army: list[ArmySlot] | tuple[ArmySlot, ...] = (),
+) -> str | None:
     if not isinstance(target, str):
         return "spell wajib punya target string"
     target = target.strip().upper()
@@ -373,8 +385,8 @@ def _check_target(target: Any, unit: str, base: BaseAnalysis) -> str | None:
         n = int(m.group(1))
         if not 1 <= n < config.PATH_SEGMENTS:
             return f"target {target} tidak valid, pakai PATH1..PATH{config.PATH_SEGMENTS - 1}"
-        if not is_path_spell(unit):
-            return f"target PATH hanya untuk spell jalur {sorted(config.PATH_TARGET_SPELLS)}, bukan {unit!r}"
+        if not (is_path_spell(unit) or lookup_unit(unit) is None):
+            return f"target PATH hanya untuk spell jalur {_allowed_path_spells(army)}, bukan {unit!r}"
         return None
     return f"target {target!r} tidak dikenal (TH, CORE, D<i>, PATH<n>)"
 

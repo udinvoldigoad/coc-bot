@@ -54,6 +54,7 @@ def test_wiki_tables_exact_values():
     assert [game_data.AIR_DEFENSE[lv][0] for lv in (7, 8, 9)] == [1100, 1210, 1300]
     assert [game_data.max_air_defense_level(th) for th in (9, 10, 11)] == [7, 8, 9]
     assert config.LIGHTNING_SPELL_LEVEL == 8 and config.LIGHTNING_AD_VERIFIED_LIVE is False
+    assert config.LIGHTNING_SINGLE_SPARE_TO_AD is True
     assert not hasattr(config, "LIGHTNING_PER_AD")
 
 
@@ -93,6 +94,31 @@ def test_lightning_level_changes_need(monkeypatch):
 
 
 # ---------- alokasi di plan ----------
+
+def test_single_spare_focused_on_first_ad():
+    for n_ads in (1, 2):
+        b = _base(n_ads=n_ads)
+        zaps = _plan(b, _army(4))  # butuh 3, sisa 1 -> digabung ke AD pertama (0 sebar)
+        assert [(a.pos, a.count, a.note) for a in zaps] == [
+            ((900, 330), 4, "lightning ke AD (+1 cadangan)"),
+        ]
+    b2 = _base(n_ads=2)
+    zaps7 = _plan(b2, _army(7))  # 2 AD butuh 6, sisa 1 -> AD pertama 4, AD kedua 3
+    assert [(a.pos, a.count, a.note) for a in zaps7] == [
+        ((900, 330), 4, "lightning ke AD (+1 cadangan)"),
+        ((1500, 700), 3, "lightning ke AD"),
+    ]
+
+
+def test_single_spare_split_when_flag_disabled(monkeypatch):
+    monkeypatch.setattr(config, "LIGHTNING_SINGLE_SPARE_TO_AD", False)
+    b = _base(n_ads=2)
+    zaps = _plan(b, _army(4))
+    assert [(a.pos, a.count, a.note) for a in zaps] == [
+        ((900, 330), 3, "lightning ke AD"),
+        (b.town_hall.bbox.center, 1, "lightning sisa ke TH: AD butuh 3, sisa 1"),
+    ]
+
 
 def test_enough_for_one_ad_rest_not_enough_for_second():
     b = _base(n_ads=2)

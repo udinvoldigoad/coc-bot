@@ -20,7 +20,7 @@ import json
 from core.contracts import ArmySlot, BaseAnalysis, Side, SpawnPoint
 
 from . import config
-from .catalog import deploy_wave, is_defense_spell, is_path_spell
+from .catalog import deploy_wave, is_defense_spell, is_path_spell, lookup_unit
 from .geometry import SIDE_ABBR, core_target, side_spawns_sorted
 
 _PATH_MAX = config.PATH_SEGMENTS - 1
@@ -57,7 +57,8 @@ def spell_targets(base: BaseAnalysis, army: list[ArmySlot]) -> tuple[list[str], 
         targets.append("D0")
     elif n > 1:
         targets.append(f"D0..D{n - 1}")
-    path_spells = sorted(s.name for s in _ready(army) if s.kind == "spell" and is_path_spell(s.name))
+    path_spells = sorted({s.name for s in _ready(army)
+                          if s.kind == "spell" and (is_path_spell(s.name) or lookup_unit(s.name) is None)})
     return targets, path_spells if has_core else []
 
 
