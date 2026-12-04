@@ -30,6 +30,9 @@ class Executor:
         if dry_run:
             self._write_overlay(plan, slots, device)
             for action in plan.actions:
+                if action.type == "end":
+                    logger.info("Dry run at t=%d ms: end, timeline stops here", action.t_ms)
+                    break
                 logger.info(
                     "Dry run at t=%d ms: %s unit=%s pos=%s count=%d note=%s",
                     action.t_ms, action.type, action.unit, action.pos, action.count, action.note,
@@ -38,6 +41,10 @@ class Executor:
 
         started_at = time.monotonic()
         for action in plan.actions:
+            if action.type == "end":
+                # end = stop sending actions; never a tap (not the End Battle button).
+                logger.info("Timeline end at t=%d ms: executor stops sending actions", action.t_ms)
+                break
             delay = started_at + action.t_ms / 1000 - time.monotonic()
             if delay > 0:
                 time.sleep(delay)
@@ -57,6 +64,8 @@ class Executor:
     @classmethod
     def _validate_units(cls, plan: BattlePlan, slots: dict[str, ArmySlot]) -> None:
         for action in plan.actions:
+            if action.type == "end":
+                break
             if action.type in ("deploy", "spell", "hero_ability"):
                 cls._slot_for_action(action, slots)
 
@@ -89,6 +98,8 @@ class Executor:
     def _tap_points(cls, plan: BattlePlan, slots: dict[str, ArmySlot]) -> list[Point]:
         points: list[Point] = []
         for action in plan.actions:
+            if action.type == "end":
+                break
             if action.type not in ("deploy", "spell", "hero_ability"):
                 continue
             slot = cls._slot_for_action(action, slots)
