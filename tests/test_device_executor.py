@@ -103,3 +103,111 @@ def test_executor_dry_run_writes_overlay_without_tapping(tmp_path):
     assert [call.name for call in device.calls] == ["screenshot"]
     assert np.any(overlay[18:23, 20:24] != 0)
     assert np.all(overlay[35:46, 25:36] == 0)
+
+
+def _no_wait(monkeypatch):
+    sleeps = []
+    monkeypatch.setattr("executor.executor.time.monotonic", lambda: 0.0)
+    monkeypatch.setattr("executor.executor.time.sleep", sleeps.append)
+    return sleeps
+
+
+def test_executor_live_stops_at_end_and_never_taps_after(monkeypatch):
+    army = [
+        ArmySlot("barb", "troop", 5, (10, 20)),
+        ArmySlot("bolt", "spell", 1, (30, 40)),
+    ]
+    plan = BattlePlan([
+        Action(0, "deploy", "barb", (50, 60), count=2),
+        Action(500, "end"),
+        Action(600, "deploy", "barb", (70, 80)),
+        Action(700, "spell", "bolt", (90, 95)),
+    ])
+    sleeps = _no_wait(monkeypatch)
+    device = FakeDevice()
+
+    Executor().execute(plan, army, device, dry_run=False)
+
+    assert device.taps == [(10, 20), (50, 60), (50, 60)]
+    # end must not wait for its own timestamp nor for actions after it.
+    assert sleeps == []
+
+
+def test_executor_live_end_first_produces_no_taps(monkeypatch):
+    army = [ArmySlot("barb", "troop", 5, (10, 20))]
+    plan = BattlePlan([
+        Action(0, "end"),
+        Action(100, "deploy", "barb", (50, 60)),
+    ])
+    sleeps = _no_wait(monkeypatch)
+    device = FakeDevice()
+
+    Executor().execute(plan, army, device, dry_run=False)
+
+    assert device.taps == []
+    assert sleeps == []
+
+
+def test_executor_live_without_end_runs_all_actions(monkeypatch):
+    army = [
+        ArmySlot("barb", "troop", 5, (10, 20)),
+        ArmySlot("bolt", "spell", 1, (30, 40)),
+    ]
+    plan = BattlePlan([
+        Action(0, "deploy", "barb", (50, 60)),
+        Action(0, "wait"),
+        Action(0, "spell", "bolt", (90, 95)),
+    ])
+    _no_wait(monkeypatch)
+    device = FakeDevice()
+
+    Executor().execute(plan, army, device, dry_run=False)
+
+    assert device.taps == [(10, 20), (50, 60), (30, 40), (90, 95)]
+
+
+def test_executor_ignores_unknown_units_after_end(monkeypatch):
+    army = [ArmySlot("barb", "troop", 5, (10, 20))]
+    plan = BattlePlan([
+        Action(0, "deploy", "barb", (50, 60)),
+        Action(100, "end"),
+        Action(200, "deploy", "ghost", (70, 80)),
+    ])
+    _no_wait(monkeypatch)
+    device = FakeDevice()
+
+    Executor().execute(plan, army, device, dry_run=False)
+
+    assert device.taps == [(10, 20), (50, 60)]
+
+
+def test_tap_points_stop_at_end():
+    slots = {"barb": ArmySlot("barb", "troop", 5, (10, 20))}
+    plan = BattlePlan([
+        Action(0, "deploy", "barb", (50, 60)),
+        Action(100, "end"),
+        Action(200, "deploy", "barb", (70, 80)),
+    ])
+
+    assert Executor._tap_points(plan, slots) == [(10, 20), (50, 60)]
+    assert Executor._tap_points(BattlePlan([Action(0, "end")]), slots) == []
+
+
+def test_executor_dry_run_overlay_omits_points_after_end(tmp_path):
+    army = [ArmySlot("barb", "troop", 5, (10, 20))]
+    plan = BattlePlan([
+        Action(0, "deploy", "barb", (50, 60)),
+        Action(100, "end"),
+        Action(200, "deploy", "barb", (80, 80)),
+    ])
+    device = FakeDevice(screen_size=(100, 100))
+
+    Executor(tmp_path).execute(plan, army, device)
+
+    overlay = cv2.imread(str(tmp_path / "battle_plan_overlay.png"))
+    assert overlay is not None
+    assert device.taps == []
+    # marker before end is drawn
+    assert np.any(overlay[18:23, 20:24] != 0)
+    # no marker at all around the point after end
+    assert np.all(overlay[72:89, 72:89] == 0)
