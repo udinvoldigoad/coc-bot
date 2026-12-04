@@ -1,0 +1,469 @@
+{
+  "approved": false,
+  "fixtures": [
+    {
+      "source": "base_001.png",
+      "buildings": [
+        {
+          "label": "AirDefense",
+          "level": null,
+          "center": [
+            975,
+            425
+          ],
+          "roi": [
+            952,
+            396,
+            46,
+            58
+          ],
+          "source": "tests/fixtures/bases/base_001.png",
+          "source_size": [
+            2400,
+            1080
+          ],
+          "approved": true,
+          "level_group": "low"
+        },
+        {
+          "label": "AirDefense",
+          "level": null,
+          "center": [
+            1435,
+            435
+          ],
+          "roi": [
+            1412,
+            406,
+            46,
+            58
+          ],
+          "source": "tests/fixtures/bases/base_001.png",
+          "source_size": [
+            2400,
+            1080
+          ],
+          "approved": true,
+          "level_group": "low"
+        },
+        {
+          "label": "AirDefense",
+          "level": null,
+          "center": [
+            1205,
+            745
+          ],
+          "roi": [
+            1182,
+            716,
+            46,
+            58
+          ],
+          "source": "tests/fixtures/bases/base_001.png",
+          "source_size": [
+            2400,
+            1080
+          ],
+          "approved": true,
+          "level_group": "low"
+        }
+      ],
+      "complete": false
+    },
+    {
+      "source": "base_002.png",
+      "buildings": [
+        {
+          "label": "AirDefense",
+          "level": null,
+          "center": [
+            795,
+            365
+          ],
+          "roi": [
+            772,
+            336,
+            46,
+            58
+          ],
+          "source": "tests/fixtures/bases/base_002.png",
+          "source_size": [
+            2400,
+            1080
+          ],
+          "approved": true,
+          "level_group": "low"
+        },
+        {
+          "label": "AirDefense",
+          "level": null,
+          "center": [
+            1145,
+            365
+          ],
+          "roi": [
+            1122,
+            336,
+            46,
+            58
+          ],
+          "source": "tests/fixtures/bases/base_002.png",
+          "source_size": [
+            2400,
+            1080
+          ],
+          "approved": true,
+          "level_group": "low"
+        }
+      ],
+      "complete": false
+    },
+    {
+      "source": "base_003.png",
+      "buildings": [
+        {
+          "label": "AirDefense",
+          "level": null,
+          "center": [
+            1065,
+            385
+          ],
+          "roi": [
+            1042,
+            356,
+            46,
+            58
+          ],
+          "source": "tests/fixtures/bases/base_003.png",
+          "source_size": [
+            2400,
+            1080
+          ],
+          "approved": true,
+          "level_group": "high"
+        },
+        {
+          "label": "AirDefense",
+          "level": null,
+          "center": [
+            1345,
+            375
+          ],
+          "roi": [
+            1322,
+            346,
+            46,
+            58
+          ],
+          "source": "tests/fixtures/bases/base_003.png",
+          "source_size": [
+            2400,
+            1080
+          ],
+          "approved": true,
+          "level_group": "high"
+        },
+        {
+          "label": "AirDefense",
+          "level": null,
+          "center": [
+            1005,
+            695
+          ],
+          "roi": [
+            982,
+            666,
+            46,
+            58
+          ],
+          "source": "tests/fixtures/bases/base_003.png",
+          "source_size": [
+            2400,
+            1080
+          ],
+          "approved": true,
+          "level_group": "high"
+        },
+        {
+          "label": "AirDefense",
+          "level": null,
+          "center": [
+            1415,
+            695
+          ],
+          "roi": [
+            1392,
+            666,
+            46,
+            58
+          ],
+          "source": "tests/fixtures/bases/base_003.png",
+          "source_size": [
+            2400,
+            1080
+          ],
+          "approved": true,
+          "level_group": "high"
+        }
+      ],
+      "complete": false
+    },
+    {
+      "source": "base_004.png",
+      "buildings": [
+        {
+          "label": "AirDefense",
+          "level": null,
+          "center": [
+            1255,
+            325
+          ],
+          "roi": [
+            1232,
+            296,
+            46,
+            58
+          ],
+          "source": "tests/fixtures/bases/base_004.png",
+          "source_size": [
+            2400,
+            1080
+          ],
+          "approved": true,
+          "level_group": "high"
+        },
+        {
+          "label": "AirDefense",
+          "level": null,
+          "center": [
+            915,
+            425
+          ],
+          "roi": [
+            892,
+            396,
+            46,
+            58
+          ],
+          "source": "tests/fixtures/bases/base_004.png",
+          "source_size": [
+            2400,
+            1080
+          ],
+          "approved": true,
+          "level_group": "high"
+        },
+        {
+          "label": "AirDefense",
+          "level": null,
+          "center": [
+            1435,
+            535
+          ],
+          "roi": [
+            1412,
+            506,
+            46,
+            58
+          ],
+          "source": "tests/fixtures/bases/base_004.png",
+          "source_size": [
+            2400,
+            1080
+          ],
+          "approved": true,
+          "level_group": "high"
+        }
+      ],
+      "complete": false
+    },
+    {
+      "source": "base_005.png",
+      "complete": false,
+      "user_approved": false,
+      "buildings": [
+        {
+          "name": "building_013_AirDefense_manual",
+          "label": "AirDefense",
+          "category": "defense",
+          "level": null,
+          "level_group": null,
+          "roi": [
+            1171,
+            273,
+            56,
+            70
+          ],
+          "center": [
+            1199,
+            308
+          ],
+          "source": "tests/fixtures/bases/base_005.png",
+          "source_size": [
+            2400,
+            1080
+          ],
+          "path": "buildings/building_013_AirDefense_manual.png",
+          "origin": "auto_buildings",
+          "annotation_origin": "manual_fn_review",
+          "approved": false,
+          "building_review_id": 13,
+          "threshold": 0.78,
+          "sha256": "57f39e4bd1d58f333f78f1254b17ef63489abe16a8c89ec9ae420f879c66406a"
+        },
+        {
+          "name": "building_014_AirDefense_manual",
+          "label": "AirDefense",
+          "category": "defense",
+          "level": null,
+          "level_group": null,
+          "roi": [
+            922,
+            461,
+            54,
+            70
+          ],
+          "center": [
+            949,
+            496
+          ],
+          "source": "tests/fixtures/bases/base_005.png",
+          "source_size": [
+            2400,
+            1080
+          ],
+          "path": "buildings/building_014_AirDefense_manual.png",
+          "origin": "auto_buildings",
+          "annotation_origin": "manual_fn_review",
+          "approved": false,
+          "building_review_id": 14,
+          "threshold": 0.78,
+          "sha256": "3c63f639d41e03fe4f4a23562e408ded932c331cf4c56174feff0ee4f10465f4"
+        },
+        {
+          "name": "building_015_AirDefense_manual",
+          "label": "AirDefense",
+          "category": "defense",
+          "level": null,
+          "level_group": null,
+          "roi": [
+            1423,
+            457,
+            54,
+            70
+          ],
+          "center": [
+            1450,
+            492
+          ],
+          "source": "tests/fixtures/bases/base_005.png",
+          "source_size": [
+            2400,
+            1080
+          ],
+          "path": "buildings/building_015_AirDefense_manual.png",
+          "origin": "auto_buildings",
+          "annotation_origin": "manual_fn_review",
+          "approved": false,
+          "building_review_id": 15,
+          "threshold": 0.78,
+          "sha256": "fe5d4eda2893af0e11fb741b6b90fd8187d33687f0c18e43601ff0ea742964ec"
+        },
+        {
+          "name": "building_016_AirDefense_manual",
+          "label": "AirDefense",
+          "category": "defense",
+          "level": null,
+          "level_group": null,
+          "roi": [
+            1169,
+            642,
+            58,
+            74
+          ],
+          "center": [
+            1198,
+            679
+          ],
+          "source": "tests/fixtures/bases/base_005.png",
+          "source_size": [
+            2400,
+            1080
+          ],
+          "path": "buildings/building_016_AirDefense_manual.png",
+          "origin": "auto_buildings",
+          "annotation_origin": "manual_fn_review",
+          "approved": false,
+          "building_review_id": 16,
+          "threshold": 0.78,
+          "sha256": "b5b91b284bb9a21ec2b429a2bde6b5e6e26db4544f808745eb5165aa696399a3"
+        }
+      ]
+    },
+    {
+      "source": "base_006.png",
+      "complete": false,
+      "user_approved": false,
+      "buildings": [
+        {
+          "name": "building_017_AirDefense_manual",
+          "label": "AirDefense",
+          "category": "defense",
+          "level": null,
+          "level_group": null,
+          "roi": [
+            1170,
+            297,
+            58,
+            70
+          ],
+          "center": [
+            1199,
+            332
+          ],
+          "source": "tests/fixtures/bases/base_006.png",
+          "source_size": [
+            2400,
+            1080
+          ],
+          "path": "buildings/building_017_AirDefense_manual.png",
+          "origin": "auto_buildings",
+          "annotation_origin": "manual_fn_review",
+          "approved": false,
+          "building_review_id": 17,
+          "threshold": 0.78,
+          "sha256": "1eaa13a955dc90102a09e9092b4f9859987264d54ec85528726b4695ee3b58b9"
+        },
+        {
+          "name": "building_018_AirDefense_manual",
+          "label": "AirDefense",
+          "category": "defense",
+          "level": null,
+          "level_group": null,
+          "roi": [
+            1130,
+            605,
+            56,
+            70
+          ],
+          "center": [
+            1158,
+            640
+          ],
+          "source": "tests/fixtures/bases/base_006.png",
+          "source_size": [
+            2400,
+            1080
+          ],
+          "path": "buildings/building_018_AirDefense_manual.png",
+          "origin": "auto_buildings",
+          "annotation_origin": "manual_fn_review",
+          "approved": false,
+          "building_review_id": 18,
+          "threshold": 0.78,
+          "sha256": "47c00bdd4b7ee194e62e49c506d03d9652e578e938207dcf7a8ef2a19c693a8b"
+        }
+      ]
+    }
+  ]
+}

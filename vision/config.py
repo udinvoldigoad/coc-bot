@@ -107,6 +107,29 @@ REVIEW_COLUMNS = 5
 REVIEW_CELL_SIZE = (240, 185)
 REVIEW_HEADER_HEIGHT = 95
 
+# Offline building discovery: all dimensions are reference pixels.
+BUILDING_TEMPLATE_SUBDIR = "buildings"
+BUILDING_GRID_SIZE = 100
+BUILDING_FINE_GRID_SIZE = 10
+BUILDING_CONTEXT_SIZE = 180
+BUILDING_CROP_SIZE = {"AirDefense": (46, 58), "TownHall": (94, 108)}
+BUILDING_MATCH_THRESHOLD = 0.78
+BUILDING_SEARCH_RADIUS = (850, 600)
+BUILDING_MATCH_DOWNSAMPLE = 0.5
+BUILDING_TRUTH_NAME = "buildings_truth.json"
+BUILDING_EVAL_CENTER_TOLERANCE = 30
+BUILDING_DIAMOND_MARGIN = 1.15
+BUILDING_UI_MASKS = BOUNDARY_UI_MASKS + ((950, 0, 1450, 120),)
+# Mirrored from strategy/config.py HUD_MASK_REF; avoid importing another owner.
+BUILDING_HUD_MASKS = (
+    ((900, 0, 1500, 120), 'TOP_CENTER'),
+    ((0, 0, 580, 315), Corner.TOP_LEFT),
+    ((1850, 0, 2400, 255), Corner.TOP_RIGHT),
+    ((100, 765, 1010, 875), Corner.BOTTOM_LEFT),
+    ((1960, 690, 2400, 870), Corner.BOTTOM_RIGHT),
+    ((0, 875, 2400, 1080), 'BOTTOM_FULL'),
+)
+
 # Provisional result-screen calibration; confirm against real result fixtures.
 RESULT_TEMPLATE_DIR = TEMPLATE_DIR / "result"
 RESULT_ICON_TEMPLATE = "return_home_icon.png"

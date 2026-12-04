@@ -12,10 +12,13 @@ import sys
 import cv2
 import numpy as np
 
+from core.contracts import ScreenProfile
+
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from vision import config
+from vision.building_approval import building_signature,bind_review_manifest,read_review_manifest
 from vision.tools.auto_army import save_png, validate_unit
 from vision.tools.crop_templates import read_image
 from vision.tools.llm_vision import write_json
@@ -99,6 +102,8 @@ def approve(directory: Path, corrections: dict[int, str] | None = None, review_p
     if set(corrections)-ids:
         raise ValueError("Unknown review cell number.")
     for record in labels["templates"]:
+        if record.get('origin')=='auto_buildings':
+            continue
         path = directory / record["path"]
         if hashlib.sha256(path.read_bytes()).hexdigest()!=record.get("sha256"):
             raise ValueError("Template changed after review: " + record["path"])
@@ -116,18 +121,178 @@ def approve(directory: Path, corrections: dict[int, str] | None = None, review_p
     return labels
 
 
+def preserve_building_review(directory: Path) -> None:
+    """Freeze legacy truth before adding another independently reviewed class."""
+    labels = load_labels(directory)
+    review = labels.get('building_review', {})
+    if review and review.get('truth_file', config.BUILDING_TRUTH_NAME) == config.BUILDING_TRUTH_NAME:
+        path = directory/config.BUILDING_TRUTH_NAME
+        if hashlib.sha256(path.read_bytes()).hexdigest() != review.get('truth_sha256'):
+            raise ValueError('Building truth changed after review.')
+        snapshot = directory/'buildings_truth_ad_review.json'
+        snapshot.write_bytes(path.read_bytes())
+        review['truth_file'] = snapshot.name
+        review['record_ids'] = [r['building_review_id'] for r in labels['templates']
+                                if r.get('origin') == 'auto_buildings']
+        write_json(directory/config.LABELS_NAME, labels)
+
+
+def render_building_review(directory: Path, target: Path, classes=None, record_ids=None) -> dict:
+    """One scoped sheet: templates, surrounding context, and every truth proposal."""
+    labels=load_labels(directory)
+    records=[r for r in labels['templates'] if r.get('origin')=='auto_buildings']
+    if classes:
+        records=[r for r in records if r['label'] in classes]
+    if record_ids is not None:
+        records=[r for r in records if r.get('building_review_id') in record_ids]
+    truth_path=directory/config.BUILDING_TRUTH_NAME
+    truth=json.loads(truth_path.read_text(encoding='utf-8'))
+    if classes or record_ids is not None:
+        truth=dict(truth,fixtures=[dict(f,buildings=[r for r in f['buildings'] if not classes or r['label'] in classes])
+                                  for f in truth['fixtures']])
+        if record_ids is not None:
+            truth['fixtures']=[dict(f,buildings=[c for c in f['buildings']
+                if any(c['source']==r['source'] and c['roi']==r['roi'] for r in records)])
+                for f in truth['fixtures']]
+        truth['fixtures']=[f for f in truth['fixtures'] if f['buildings']]
+        truth_path=directory/f'{target.stem}_truth.json'
+        write_json(truth_path,truth)
+    next_id=max((r.get('building_review_id',0) for r in labels['templates']),default=0)+1
+    columns,cw,ch=3,480,280
+    height=90+math.ceil(len(records)/columns)*ch+math.ceil(len(truth['fixtures'])/columns)*300
+    sheet=np.full((height,columns*cw,3),24,np.uint8)
+    cv2.putText(sheet,'BUILDING REVIEW - pending explicit user approval',(15,30),0,.8,(255,255,255),2)
+    cv2.putText(sheet,'Templates + source context. Bottom: candidate positions (not exhaustive ground truth).',(15,62),0,.53,(180,210,240),1)
+    for i,record in enumerate(records,1):
+        if 'building_review_id' not in record:
+            record['building_review_id']=next_id
+            next_id+=1
+        path=directory/record['path']
+        record['sha256']=hashlib.sha256(path.read_bytes()).hexdigest()
+        signature=building_signature(record)
+        if record.get('approved_signature') != signature:
+            record['approved']=False
+        x,y=(i-1)%columns*cw,90+(i-1)//columns*ch
+        cv2.putText(sheet,f'#{record["building_review_id"]} {record["label"]} L{record.get("level")}',(x+8,y+24),0,.6,(90,230,255),1)
+        cv2.putText(sheet,Path(record['source']).name,(x+8,y+48),0,.5,(210,210,210),1)
+        crop=read_image(path)
+        ratio=min(130/crop.shape[1],175/crop.shape[0])
+        crop=cv2.resize(crop,None,fx=ratio,fy=ratio,interpolation=cv2.INTER_NEAREST)
+        sheet[y+70:y+70+crop.shape[0],x+8:x+8+crop.shape[1]]=crop
+        source=read_image(config.PACKAGE_DIR.parent/record['source'])
+        a,b,w,h=record['roi']
+        pad=round(65*ScreenProfile(tuple(record['source_size'])).scale)
+        left,top=max(0,a-pad),max(0,b-pad)
+        right,bottom=min(source.shape[1],a+w+pad),min(source.shape[0],b+h+pad)
+        context=source[top:bottom,left:right].copy()
+        cv2.rectangle(context,(a-left,b-top),(a+w-left,b+h-top),(0,255,255),2)
+        ratio=min(300/context.shape[1],210/context.shape[0])
+        context=cv2.resize(context,None,fx=ratio,fy=ratio,interpolation=cv2.INTER_AREA)
+        sheet[y+62:y+62+context.shape[0],x+160:x+160+context.shape[1]]=context
+    start=90+math.ceil(len(records)/columns)*ch
+    for i,fixture in enumerate(truth['fixtures']):
+        x,y=i%columns*cw,start+i//columns*300
+        source=read_image(config.FIXTURE_DIR/'bases'/fixture['source'])
+        for j,record in enumerate(fixture['buildings'],1):
+            a,b,w,h=record['roi']
+            cv2.rectangle(source,(a,b),(a+w,b+h),(0,255,255),3)
+            cv2.putText(source,str(j),(a,b-5),0,1,(0,255,255),2)
+        cv2.putText(sheet,fixture['source']+' - proposals only',(x+8,y+23),0,.5,(255,255,255),1)
+        source=cv2.resize(source,(480,216),interpolation=cv2.INTER_AREA)
+        sheet[y+35:y+251,x:x+480]=source
+    save_png(target,sheet)
+    review=dict(image=target.name,sha256=hashlib.sha256(target.read_bytes()).hexdigest(),
+                truth_sha256=hashlib.sha256(truth_path.read_bytes()).hexdigest(),approved=False,
+                truth_file=truth_path.name,record_ids=[r['building_review_id'] for r in records])
+    bind_review_manifest(directory,review,records)
+    if classes or record_ids is not None:
+        labels.setdefault('building_reviews',{})[target.name]=review
+    else:
+        previous=labels.get('building_review')
+        if previous and previous['image']!=target.name:
+            labels.setdefault('building_reviews',{})[previous['image']]=previous
+        labels['building_review']=review
+    write_json(directory/config.LABELS_NAME,labels)
+    return labels
+
+
+def approve_buildings(directory: Path, corrections=None, review_path=None):
+    labels=load_labels(directory)
+    path=review_path or config.DEBUG_DIR/'buildings_review.png'
+    primary=labels.get('building_review',{})
+    review=primary if primary.get('image')==path.name else labels.get('building_reviews',{}).get(path.name,{})
+    if review.get('image')!=path.name:
+        raise ValueError('Unknown building review image.')
+    manifest=read_review_manifest(directory,review)
+    if hashlib.sha256(path.read_bytes()).hexdigest()!=review.get('sha256'):
+        raise ValueError('Building review image missing or changed.')
+    truth_path=directory/review.get('truth_file',config.BUILDING_TRUTH_NAME)
+    if hashlib.sha256(truth_path.read_bytes()).hexdigest()!=review.get('truth_sha256'):
+        raise ValueError('Building truth changed after review.')
+    records=[r for r in labels['templates'] if r.get('origin')=='auto_buildings']
+    if 'record_ids' in review:
+        records=[r for r in records if r.get('building_review_id') in review['record_ids']]
+    ids=[str(r['building_review_id']) for r in records]
+    if len(ids)!=len(set(ids)) or set(ids)!=set(manifest['signatures']):
+        raise ValueError('Building review records missing or duplicated.')
+    corrections=corrections or {}
+    if set(corrections)-{r['building_review_id'] for r in records}:
+        raise ValueError('Unknown building review number.')
+    for record in records:
+        if hashlib.sha256((directory/record['path']).read_bytes()).hexdigest()!=record.get('sha256'):
+            raise ValueError('Building template changed after review.')
+        if manifest['signatures'][str(record['building_review_id'])] != building_signature(record):
+            raise ValueError('Building identity changed after review.')
+        label=corrections.get(record['building_review_id'],record['label'])
+        if label not in {'AirDefense','TownHall','reject'}:
+            raise ValueError('Building correction must be AirDefense, TownHall or reject.')
+    for record in records:
+        label=corrections.get(record['building_review_id'],record['label'])
+        record['approved']=label!='reject'
+        if label!='reject':
+            record['label']=label
+            record['category']='defense' if label=='AirDefense' else 'town_hall'
+            record['approved_signature']=building_signature(record)
+    # Global legacy approval is untouched: building approval is a separate scope.
+    review['approved']=True
+    # Snapshot bytes remain immutable, so other pending approvals stay valid.
+    canonical_path=directory/config.BUILDING_TRUTH_NAME
+    truth=json.loads(canonical_path.read_text(encoding='utf-8'))
+    for fixture in truth['fixtures']:
+        for candidate in fixture['buildings']:
+            match=next((r for r in records if any(m['source']==candidate['source'] and m['roi']==candidate['roi']
+                        for m in r.get('members',[r]))),None)
+            if not match:
+                continue
+            candidate['approved']=bool(match['approved'])
+            if match and match['approved']:
+                candidate['label']=match['label']
+                candidate['level']=match.get('level')
+    truth['approved']=all(c.get('approved',False) for f in truth['fixtures'] for c in f['buildings'])
+    write_json(canonical_path,truth)
+    write_json(directory/config.LABELS_NAME,labels)
+    return labels
+
+
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--templates",type=Path,default=config.TEMPLATE_DIR)
     parser.add_argument("--out",type=Path,default=config.DEBUG_DIR/"labels_review.png")
     parser.add_argument("--approve",action="store_true",help="Use ONLY after user explicitly approves the displayed sheet.")
+    parser.add_argument("--buildings",action="store_true",help="Review/approve the independent building scope.")
     parser.add_argument("--correct",action="append",default=[],metavar="NUMBER=NAME")
     args=parser.parse_args(argv)
     if args.approve:
         corrections={int(item.split("=",1)[0]):item.split("=",1)[1] for item in args.correct}
-        approve(args.templates,corrections,args.out)
+        if args.buildings:
+            approve_buildings(args.templates,corrections,None if args.out==config.DEBUG_DIR/'labels_review.png' else args.out)
+        else:
+            approve(args.templates,corrections,args.out)
     else:
-        render_review(args.templates,args.out)
+        if args.buildings:
+            render_building_review(args.templates,config.DEBUG_DIR/'buildings_review.png' if args.out==config.DEBUG_DIR/'labels_review.png' else args.out)
+        else:
+            render_review(args.templates,args.out)
     return 0
 
 

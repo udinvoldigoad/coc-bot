@@ -63,8 +63,79 @@ terdeteksi. Count tidak terbaca menghasilkan count=0, ready=False. Hero ability
 masih None karena belum ada fixture ability. Multi-scale matching memakai
 ScreenProfile.template_scales() dan NMS. Kalibrasi hanya disimpan di ScreenProfile.
 
-TH dan defense DITUNDA sesuai instruksi: town_hall=None, defenses=[]. Tidak ada
-exception/retry karena deteksi bangunan belum tersedia.
+AD/TH memakai `BuildingMatcher` terpisah. Hanya entri `origin=auto_buildings`,
+`approved=true` dan hash PNG cocok yang aktif. Scope `building_review` mencatat
+review tersendiri. Tanpa approval bangunan, hasil tetap town_hall=None, defenses=[].
+Template manual legacy tidak otomatis mengaktifkan deteksi bangunan.
+Approval bangunan terikat `approved_signature` (hash PNG, label, level/grup,
+ROI, sumber, ukuran, path, threshold, dan anggota cluster). Runtime memeriksa
+tanda tangan itu terpisah dari hash proposal. Render ulang hanya memperbarui
+proposal; perubahan byte atau identitas mencabut flag approval tanpa mengganti
+bukti approval lama. Identitas yang berubah setelah render juga tidak bisa
+disetujui tanpa render baru. Approval AD #1-12 yang sama tetap berlaku.
+Setiap lembar memiliki manifest ID->signature tersendiri di
+`templates/building_reviews/manifest_<hash>.json`, terikat hash gambar dan truth
+lembar itu. Truth dan manifest disimpan menurut hash isi dan tidak ditimpa.
+Approval memvalidasi terhadap manifest lembar yang dipilih, sehingga approval
+lembar lama tetap ditolak setelah render scoped baru mengubah proposal global.
+Manifest yang hilang atau rusak ditolak; approve tidak membuat atau memigrasikannya.
+Migrasi satu kali `python -m vision.tools.migrate_building_reviews` memverifikasi
+identitas dan byte terhadap commit a668ded (#1-12 approved) dan 54ae2f5 (#13-18
+pending), tanpa memberikan approval baru atau mengubah gambar review.
+Pengguna kini telah menyetujui 12 template AD (#1-12), 7 grup high dan 5 low.
+Level angka tetap null. TH belum tersedia. Audit offline:
+`python -m vision.tools.audit_buildings` menghasilkan `vision/buildings_audit.json`.
+Precision/recall holdout di laporan itu memakai anotasi visual sementara yang
+belum disetujui pengguna; cakupan sumber template juga belum lengkap.
+Laporan menyimpan best local correlation per FN; skor ini diagnostik, tidak
+menjadi detection atau alasan menurunkan threshold. base_005 coverage nol
+tetap menjadi regresi eksplisit sampai kandidat baru disetujui.
+
+Review tambahan offline: `vision/debug_out/buildings_review_ad2.png`, nomor
+#13-18 dari FN base_005/006, semuanya pending. Tool
+`python -m vision.tools.manual_building_candidates` memakai crop manual fixture
+asli tanpa API dan menolak menimpa review yang sudah ada. Setelah pengguna
+menyetujui gambar tambahan, gunakan `review_labels --buildings --approve --out
+vision/debug_out/buildings_review_ad2.png`; approval anotasi holdout terpisah.
+Audit otomatis mengeluarkan sumber template approved dari holdout; setelah
+approval #13-18, base_005/006 tidak boleh diklaim sebagai fixture uji terpisah.
+Overlay anotasi evaluator permanen: `vision/debug_out/base_005_holdout_review.png`,
+`base_006_holdout_review.png`, `base_007_holdout_review.png` (salinan reviewer).
+
+## Persiapan bangunan (Air Defense dahulu)
+
+```powershell
+& 'D:\Poject-2026\Clash-of-Clans-AutoPilot\.venv\Scripts\python.exe' -m vision.tools.auto_buildings --limit 4
+```
+
+Probe input gambar memakai challenge asli yang sama dengan auto_prepare. Grid
+bernomor mencari kandidat, grid lokal memperbaiki pusat, lalu LLM memeriksa crop
+sekali lagi sebelum clustering SSIM/HSV. Respons dicache di debug_out/llm_cache.
+Level yang belum dapat dibaca tetap null; tidak dipaksakan menjadi level tertentu.
+Review: `vision/debug_out/buildings_review.png`, berisi crop, konteks sumber,
+dan posisi kandidat per fixture. Review AD awal memakai base_001 sampai base_004.
+
+Setelah persetujuan eksplisit pengguna:
+
+```powershell
+& 'D:\Poject-2026\Clash-of-Clans-AutoPilot\.venv\Scripts\python.exe' -m vision.tools.review_labels --buildings --approve
+# Koreksi kelas: --correct 4=TownHall, atau buang salah deteksi: --correct 4=reject
+```
+
+Approval ini terpisah dari army/digit dan memeriksa hash review, truth, serta PNG.
+Truth menyimpan `complete=false` karena kandidat LLM dapat melewatkan bangunan;
+approval crop tidak membuktikan semua AD telah ditemukan. Precision/recall penuh
+memerlukan anotasi lengkap yang disetujui pengguna, khususnya fixture uji yang
+tidak dipakai sebagai sumber template. Tahap TH sesudah review AD memakai
+`--classes TownHall` (TH9-TH11); entri AD dipertahankan saat tahap itu dijalankan.
+Jika review AD sudah dikirim, gunakan `--classes TownHall --review-out
+vision/debug_out/buildings_review_th.png` agar gambar AD dan nomor lama tetap.
+Truth review lama dibekukan ke snapshot terpisah sebelum kandidat TH ditambahkan.
+Approval masing-masing gambar hanya mengaktifkan template dalam gambar tersebut;
+untuk TH gunakan `review_labels --buildings --approve --out
+vision/debug_out/buildings_review_th.png` setelah pengguna menyetujuinya.
+Runtime memakai grayscale downsample, ScreenProfile.template_scales(), NMS,
+diamond dari core_center boundary, dan pengecualian seluruh area HUD.
 
 ```powershell
 & 'D:\Poject-2026\Clash-of-Clans-AutoPilot\.venv\Scripts\python.exe' -m vision.tools.debug_overlay tests/fixtures/bases
