@@ -1,7 +1,7 @@
 # Status Fase 2 (2026-12-04)
 
 Branch integrasi: `udinvoldigoad/integration`. Belum di-merge ke `main` (merge ke main dilakukan user).
-Tidak ada tap HP oleh agent. Pytest penuh terakhir: T23 (4a330a5) di atas 75f412c 755 passed, 0 skipped, 0 failed (reviewer).
+Tidak ada tap HP oleh agent. Pytest penuh terakhir di integration (a238a7c, setelah gelombang 4): 814 passed, 0 skipped, 0 failed.
 
 ## Selesai (sudah di-merge ke integration)
 
@@ -81,6 +81,7 @@ Hasil dry-run HP terakhir (user): `time_to_first_action` 12.3 dtk (target < 15),
 | 2026-12-05 | Live pertama user (--once --live, 8cda5d4, TH10, menang 2 bintang): time_to_first_action 14.7 dtk (< 15), plan_attack 13.2 dtk (LLM, tanpa fallback/repair), execute 18.1 dtk 21 action, stop di end; ResultScreenDetector terbukti di live PNG 2400x1080 (ATTACKING -> RESULT -> HOME, 0 tap Ke Beranda). Layar kalah belum teruji. LIGHTNING_AD_VERIFIED_LIVE tetap False (user lupa apakah AD hancur). Temuan: troop yeti x30 tanpa template, tidak di-deploy. | Laporan reviewer dari sesi user. |
 | 2026-12-05 | Gelombang 4 paralel (izin user: yeti + cara C): T24 vision template yeti + count_digit 3/0 dari crop live (screenshot penuh tidak di-commit); T25 strategy katalog unit CoC + lookup_unit + integrasi rules/prompt hemat token. | Permintaan user + reviewer agy. |
 | 2026-12-05 | T24 (c71bad6) lulus reviewer agy -> merge: TemplateMatcher 27 template (+yeti, +count_digit 3/0); deck live 9/9 ready di 2400/1600/1200, yeti x30; 0/52 FP (negatif tertinggi 0.48). Batasan: digit 3/0 dikalibrasi dari header kartu event terang; di latar gelap bisa gagal (fail-closed: count 0, tidak salah baca) -> tambah varian bila muncul. Pytest 763 passed. | Reviewer agy. |
+| 2026-12-05 | T25 (d2c432f) lulus reviewer agy -> merge (a238a7c): katalog 95 unit (strategy/catalog.py, CATALOG_VERIFIED_LIVE=False, unit baru ditandai sumber sekunder). Tank (yeti, pekka) gelombang awal sebelum dragon di fallback rule-based + hint LLM; dinilai bagian 4 (bisa dibalik via EARLY_WAVE_ROLES), user diberi tahu. Spell katalog: jump/invisibility/recall -> PATH; earthquake/poison/overgrowth/skeleton/bat -> defense. Prompt +27 char. Minor backlog: earthquake/poison bisa menimpa AD yang sama dengan lightning; pesan error parse.py:377. Pytest integration 814 passed. | Reviewer agy. |
 | 2026-12-04 | Timing deteksi bangunan: 3 benchmark baru delta median 0.336/0.318/0.454 dtk; estimasi konservatif time_to_first_action 12.75 dtk (< 15). | Reviewer; baseline HP lama 12.3 dtk, belum diukur ulang di HP. |
 | 2026-12-04 | Audit holdout base_005-007 dicatat sebagai provisional (TP 6 / FP 0 / FN 6, recall 50%); precision 100% bukan jaminan produksi. | Anotasi holdout belum disetujui user. |
 
