@@ -4,6 +4,23 @@
 - from vision import Vision menyediakan output kontrak asli. Runtime tidak
   memakai API LLM; 9Router hanya untuk persiapan template offline.
 - T12 memasang deteksi AD/TH yang tetap fail closed sebelum approval bangunan.
+  Perbaikan reviewer P1: approved_signature membekukan byte dan identitas yang
+  disetujui; render proposal baru tidak memperbarui bukti approval. AD lama
+  dimigrasikan setelah verifikasi hash PNG, review asli, dan snapshot truth.
+  Regresi mencakup 12 -> 11 setelah PNG berubah -> tetap 11 setelah render ->
+  12 hanya setelah approve eksplisit, identitas berubah, dan review TH terpisah.
+  P2: mask HUD sama dengan strategy HUD_MASK_REF (salinan konstanta, tanpa
+  import lintas owner); test produksi seluruh 52 base dan enam base zoomed.
+  Audit menyimpan keenam best local correlation FN (sekitar 0.471-0.733),
+  semuanya di bawah threshold global 0.78 yang tidak diturunkan.
+  Review AD tambahan #13-18 dibuat manual dari enam FN base_005/006, pending;
+  gambar di debug_out/buildings_review_ad2.png. Tiga overlay holdout reviewer
+  disalin ke debug_out/base_00{5,6,7}_holdout_review.png. Approval crop baru dan
+  approval anotasi evaluasi adalah dua keputusan terpisah.
+  Validasi perbaikan reviewer: pytest penuh 555 passed, 1 skipped (151.94s),
+  OPENBLAS_NUM_THREADS=1 dan OMP_NUM_THREADS=1. Audit terbaru sebelum=0.6100s,
+  sesudah=0.9379s, tambahan=0.3279s, matcher=0.3751s; file JSON menjadi snapshot
+  timing terbaru, sedangkan angka di bawah merekam pengukuran tahap awal.
   Scope `building_review` tidak mereset approval army/digit. Persiapan awal
   menghasilkan 12 crop AD dari base_001..004, kini approved=true setelah pengguna
   menyetujui #1-12. Nomor 5,7,10,11,12 grup low; 7 lainnya high; level angka null.
