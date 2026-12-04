@@ -547,7 +547,7 @@
         2400,
         1080
       ],
-      "approved": false,
+      "approved": true,
       "name": "building_001_AirDefense_LNone",
       "path": "buildings/building_001_AirDefense_LNone.png",
       "category": "defense",
@@ -555,7 +555,8 @@
       "examples": 1,
       "threshold": 0.78,
       "sha256": "817784943966c5dfa0a948f72ceb8f7640f7bb6b6d28015e64d91963b4904f08",
-      "building_review_id": 1
+      "building_review_id": 1,
+      "level_group": "high"
     },
     {
       "label": "AirDefense",
@@ -575,7 +576,7 @@
         2400,
         1080
       ],
-      "approved": false,
+      "approved": true,
       "name": "building_002_AirDefense_LNone",
       "path": "buildings/building_002_AirDefense_LNone.png",
       "category": "defense",
@@ -583,7 +584,8 @@
       "examples": 1,
       "threshold": 0.78,
       "sha256": "4af2bebc20b8aac594bb225196655958c6a377cbf2f65d5c0ef32bd075a80629",
-      "building_review_id": 2
+      "building_review_id": 2,
+      "level_group": "high"
     },
     {
       "label": "AirDefense",
@@ -603,7 +605,7 @@
         2400,
         1080
       ],
-      "approved": false,
+      "approved": true,
       "name": "building_003_AirDefense_LNone",
       "path": "buildings/building_003_AirDefense_LNone.png",
       "category": "defense",
@@ -611,7 +613,8 @@
       "examples": 1,
       "threshold": 0.78,
       "sha256": "c666c2c44b9c4312712c29719b0b679def2cf20057dd727406be7ec8e4653ca6",
-      "building_review_id": 3
+      "building_review_id": 3,
+      "level_group": "high"
     },
     {
       "label": "AirDefense",
@@ -631,7 +634,7 @@
         2400,
         1080
       ],
-      "approved": false,
+      "approved": true,
       "name": "building_004_AirDefense_LNone",
       "path": "buildings/building_004_AirDefense_LNone.png",
       "category": "defense",
@@ -639,7 +642,8 @@
       "examples": 1,
       "threshold": 0.78,
       "sha256": "fc2ee01da5c6f61a63fa1a9b9ba053274b636f85b5abf0bc0108d4ecef036650",
-      "building_review_id": 4
+      "building_review_id": 4,
+      "level_group": "high"
     },
     {
       "label": "AirDefense",
@@ -659,7 +663,7 @@
         2400,
         1080
       ],
-      "approved": false,
+      "approved": true,
       "name": "building_005_AirDefense_LNone",
       "path": "buildings/building_005_AirDefense_LNone.png",
       "category": "defense",
@@ -667,7 +671,8 @@
       "examples": 1,
       "threshold": 0.78,
       "sha256": "905ae3c963253ed2ecd1433c57be341533772074ea5fda2c6a25f2813d8cdbb7",
-      "building_review_id": 5
+      "building_review_id": 5,
+      "level_group": "low"
     },
     {
       "label": "AirDefense",
@@ -687,7 +692,7 @@
         2400,
         1080
       ],
-      "approved": false,
+      "approved": true,
       "name": "building_006_AirDefense_LNone",
       "path": "buildings/building_006_AirDefense_LNone.png",
       "category": "defense",
@@ -695,7 +700,8 @@
       "examples": 1,
       "threshold": 0.78,
       "sha256": "cd5210eb2d8dfe7000f17ea807ed491558a08f7bc52ab44aea2abd19c3474a7b",
-      "building_review_id": 6
+      "building_review_id": 6,
+      "level_group": "high"
     },
     {
       "label": "AirDefense",
@@ -715,7 +721,7 @@
         2400,
         1080
       ],
-      "approved": false,
+      "approved": true,
       "name": "building_007_AirDefense_LNone",
       "path": "buildings/building_007_AirDefense_LNone.png",
       "category": "defense",
@@ -723,7 +729,8 @@
       "examples": 1,
       "threshold": 0.78,
       "sha256": "48c3a1092ede177a0f9ebbbe3207b50bbb49e9350922704cddb81e9ee9d4eb50",
-      "building_review_id": 7
+      "building_review_id": 7,
+      "level_group": "low"
     },
     {
       "label": "AirDefense",
@@ -743,7 +750,7 @@
         2400,
         1080
       ],
-      "approved": false,
+      "approved": true,
       "name": "building_008_AirDefense_LNone",
       "path": "buildings/building_008_AirDefense_LNone.png",
       "category": "defense",
@@ -751,7 +758,8 @@
       "examples": 1,
       "threshold": 0.78,
       "sha256": "26b6af71a34705aa1aeed7f39778ed500ac3aa124bcf4c7404fa1d599597398e",
-      "building_review_id": 8
+      "building_review_id": 8,
+      "level_group": "high"
     },
     {
       "label": "AirDefense",
@@ -771,7 +779,7 @@
         2400,
         1080
       ],
-      "approved": false,
+      "approved": true,
       "name": "building_009_AirDefense_LNone",
       "path": "buildings/building_009_AirDefense_LNone.png",
       "category": "defense",
@@ -779,7 +787,8 @@
       "examples": 1,
       "threshold": 0.78,
       "sha256": "c0d8e2681059e1272bcd3d0870e737b0724f296bf50011c8b950307cd7238aa9",
-      "building_review_id": 9
+      "building_review_id": 9,
+      "level_group": "high"
     },
     {
       "label": "AirDefense",
@@ -799,7 +808,7 @@
         2400,
         1080
       ],
-      "approved": false,
+      "approved": true,
       "name": "building_010_AirDefense_LNone",
       "path": "buildings/building_010_AirDefense_LNone.png",
       "category": "defense",
@@ -807,7 +816,8 @@
       "examples": 1,
       "threshold": 0.78,
       "sha256": "d7bca9c6ff264b7a7ad76382867f4503a3f22afbae688f124dae643be4856c95",
-      "building_review_id": 10
+      "building_review_id": 10,
+      "level_group": "low"
     },
     {
       "label": "AirDefense",
@@ -827,7 +837,7 @@
         2400,
         1080
       ],
-      "approved": false,
+      "approved": true,
       "name": "building_011_AirDefense_LNone",
       "path": "buildings/building_011_AirDefense_LNone.png",
       "category": "defense",
@@ -835,7 +845,8 @@
       "examples": 1,
       "threshold": 0.78,
       "sha256": "ef1078dfb1027b517d8e6dd11cb608401ae5a9f3093301b0431398e10fed5a37",
-      "building_review_id": 11
+      "building_review_id": 11,
+      "level_group": "low"
     },
     {
       "label": "AirDefense",
@@ -855,7 +866,7 @@
         2400,
         1080
       ],
-      "approved": false,
+      "approved": true,
       "name": "building_012_AirDefense_LNone",
       "path": "buildings/building_012_AirDefense_LNone.png",
       "category": "defense",
@@ -863,7 +874,8 @@
       "examples": 1,
       "threshold": 0.78,
       "sha256": "4d8eca07ae9bbdac2c08f4f8a8f626cb6a580cd84c5579c09637f1502e0b5f61",
-      "building_review_id": 12
+      "building_review_id": 12,
+      "level_group": "low"
     }
   ],
   "review_image": "labels_review.png",
@@ -872,6 +884,21 @@
     "image": "buildings_review.png",
     "sha256": "1eb133cab4c720fc80da361ce5121bdb8c1ca8a67464d761aae31ab6782b3de4",
     "truth_sha256": "090ac270d088fdec2411b2ab5c86d7e76c667fe73b953cff2898b76f8351b332",
-    "approved": false
+    "approved": true,
+    "truth_file": "buildings_truth_ad_review.json",
+    "record_ids": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12
+    ]
   }
 }

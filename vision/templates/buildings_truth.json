@@ -1,5 +1,5 @@
 {
-  "approved": false,
+  "approved": true,
   "fixtures": [
     {
       "source": "base_001.png",
@@ -22,7 +22,8 @@
             2400,
             1080
           ],
-          "approved": false
+          "approved": true,
+          "level_group": "low"
         },
         {
           "label": "AirDefense",
@@ -42,7 +43,8 @@
             2400,
             1080
           ],
-          "approved": false
+          "approved": true,
+          "level_group": "low"
         },
         {
           "label": "AirDefense",
@@ -62,7 +64,8 @@
             2400,
             1080
           ],
-          "approved": false
+          "approved": true,
+          "level_group": "low"
         }
       ],
       "complete": false
@@ -88,7 +91,8 @@
             2400,
             1080
           ],
-          "approved": false
+          "approved": true,
+          "level_group": "low"
         },
         {
           "label": "AirDefense",
@@ -108,7 +112,8 @@
             2400,
             1080
           ],
-          "approved": false
+          "approved": true,
+          "level_group": "low"
         }
       ],
       "complete": false
@@ -134,7 +139,8 @@
             2400,
             1080
           ],
-          "approved": false
+          "approved": true,
+          "level_group": "high"
         },
         {
           "label": "AirDefense",
@@ -154,7 +160,8 @@
             2400,
             1080
           ],
-          "approved": false
+          "approved": true,
+          "level_group": "high"
         },
         {
           "label": "AirDefense",
@@ -174,7 +181,8 @@
             2400,
             1080
           ],
-          "approved": false
+          "approved": true,
+          "level_group": "high"
         },
         {
           "label": "AirDefense",
@@ -194,7 +202,8 @@
             2400,
             1080
           ],
-          "approved": false
+          "approved": true,
+          "level_group": "high"
         }
       ],
       "complete": false
@@ -220,7 +229,8 @@
             2400,
             1080
           ],
-          "approved": false
+          "approved": true,
+          "level_group": "high"
         },
         {
           "label": "AirDefense",
@@ -240,7 +250,8 @@
             2400,
             1080
           ],
-          "approved": false
+          "approved": true,
+          "level_group": "high"
         },
         {
           "label": "AirDefense",
@@ -260,7 +271,8 @@
             2400,
             1080
           ],
-          "approved": false
+          "approved": true,
+          "level_group": "high"
         }
       ],
       "complete": false
