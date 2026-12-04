@@ -1,0 +1,201 @@
+"""Offline navigation checks: real fixture frames, scripted detector, fake time."""
+
+from dataclasses import FrozenInstanceError
+from pathlib import Path
+from types import SimpleNamespace
+
+import cv2
+import pytest
+
+from executor.navigation import NavResult, navigate_to_scouting, tap_return_home
+from vision.screen_state import ScreenObservation
+
+
+BUTTONS = {"result": (905, 900), "home": (120, 920), "attack_menu": (700, 700)}
+
+
+@pytest.fixture(scope="module")
+def frame():
+    image = cv2.imread(str(Path(__file__).parent / "fixtures/bases/base_001.png"))
+    assert image is not None
+    return image
+
+
+class Device:
+    def __init__(self, frames):
+        self.frames = frames
+        self.screenshots = 0
+        self.taps = []
+
+    def screenshot(self):
+        frame = self.frames[min(self.screenshots, len(self.frames) - 1)]
+        self.screenshots += 1
+        return frame
+
+    def tap(self, x, y):
+        self.taps.append((x, y))
+
+
+class Detector:
+    available = True
+
+    def __init__(self, states):
+        self.states = states
+        self.calls = 0
+        self.last = None
+
+    def classify(self, frame):
+        self.last = self.states[min(self.calls, len(self.states) - 1)]
+        self.calls += 1
+        state = "unknown" if self.last == "scouting" else self.last
+        return ScreenObservation(state, 1.0, BUTTONS.get(state))
+
+
+class Clock:
+    def __init__(self):
+        self.now = 0.0
+        self.delays = []
+
+    def __call__(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.delays.append(seconds)
+        self.now += seconds
+
+
+def navigate(device, detector, **kwargs):
+    timer = Clock()
+    return navigate_to_scouting(
+        device, detector, is_scouting_fn=lambda _: detector.last == "scouting",
+        clock=timer, sleep=timer.sleep, **kwargs,
+    )
+
+
+def test_full_route(frame):
+    scouting = frame.copy()
+    device = Device([frame] * 5 + [scouting])
+    detector = Detector(["result", "home", "attack_menu", "unknown", "unknown", "scouting"])
+    timer = Clock()
+    result, returned = navigate_to_scouting(
+        device, detector, is_scouting_fn=lambda image: image is scouting,
+        dry_run=False, clock=timer, sleep=timer.sleep,
+    )
+    assert result == NavResult("scouting", 3, 3, "scouting", "layar scouting terdeteksi")
+    assert returned is scouting
+    assert device.taps == list(BUTTONS.values())
+    assert timer.delays == [1.5, 1.5, 1.5, 1.0, 1.0]
+
+
+@pytest.mark.parametrize("state", BUTTONS)
+def test_dry_run_never_taps(frame, state, caplog):
+    device = Device([frame])
+    with caplog.at_level("INFO", logger="executor.navigation"):
+        result, returned = navigate(device, Detector([state]))
+    assert result == NavResult("dry_run_nav", 1, 0, state, f"dry-run: tap {state} dilewati")
+    assert returned is frame
+    assert device.taps == []
+    assert "akan tap" in caplog.text
+
+
+def test_permanent_unknown(frame):
+    device = Device([frame])
+    result, returned = navigate(device, Detector(["unknown"]), dry_run=False, max_unknown_polls=4)
+    assert result.status == "timeout"
+    assert result.last_state == "unknown"
+    assert (result.steps, result.taps) == (0, 0)
+    assert device.screenshots == 4
+    assert device.taps == []
+    assert returned is None
+
+
+def test_repeated_home_stops_at_tap_budget(frame):
+    device = Device([frame])
+    result, returned = navigate(device, Detector(["home"]), dry_run=False, max_steps=3)
+    assert result.status == "timeout"
+    assert (result.steps, result.taps) == (3, 3)
+    assert device.taps == [BUTTONS["home"]] * 3
+    assert returned is None
+
+
+def test_unknown_budget_resets_after_button(frame):
+    device = Device([frame])
+    result, _ = navigate(device, Detector(["unknown", "home", "unknown", "scouting"]),
+                         dry_run=False, max_unknown_polls=2)
+    assert result.status == "scouting"
+    assert device.taps == [BUTTONS["home"]]
+
+
+@pytest.mark.parametrize("middle", [False, True])
+@pytest.mark.parametrize("helper", ["navigate", "return_home"])
+def test_portrait_stops_before_classifying_or_tapping_portrait(frame, middle, helper):
+    portrait = cv2.rotate(frame, cv2.ROTATE_90_CLOCKWISE)
+    device = Device([frame, portrait] if middle else [portrait])
+    detector = Detector(["result"])
+    timer = Clock()
+    if helper == "navigate":
+        result, returned = navigate(device, detector, dry_run=False)
+        assert returned is None
+    else:
+        result = tap_return_home(device, detector, dry_run=False, clock=timer, sleep=timer.sleep)
+    assert result.status == "portrait"
+    assert result.taps == int(middle)
+    assert device.taps == ([BUTTONS["result"]] if middle else [])
+    assert detector.calls == int(middle)
+
+
+@pytest.mark.parametrize("helper", [navigate_to_scouting, tap_return_home])
+def test_unavailable_detector_never_reads_device(helper):
+    kwargs = {"is_scouting_fn": lambda _: pytest.fail("must not inspect scouting")} if helper is navigate_to_scouting else {}
+    result = helper(object(), SimpleNamespace(available=False), **kwargs)
+    if isinstance(result, tuple):
+        result, returned = result
+        assert returned is None
+    assert result == NavResult("detector_unavailable", 0, 0, "unknown", "detector tidak tersedia")
+
+
+@pytest.mark.parametrize(
+    "states,dry_run,status,taps,screenshots",
+    [(["result", "unknown", "home"], False, "home", 1, 3),
+     (["home"], False, "home", 0, 1),
+     (["result", "unknown"], False, "timeout", 1, 4),
+     (["result"], True, "dry_run_nav", 0, 1),
+     (["attack_menu"], False, "timeout", 0, 1),
+     (["unknown"], False, "timeout", 0, 1)],
+)
+def test_return_home(frame, states, dry_run, status, taps, screenshots, caplog):
+    device = Device([frame])
+    timer = Clock()
+    with caplog.at_level("INFO", logger="executor.navigation"):
+        result = tap_return_home(device, Detector(states), dry_run=dry_run,
+                                 timeout_s=3, poll_s=1, clock=timer, sleep=timer.sleep)
+    assert result.status == status
+    assert result.taps == taps
+    assert device.taps == [BUTTONS["result"]] * taps
+    assert device.screenshots == screenshots
+    assert timer.now <= 3
+    if dry_run:
+        assert "akan tap Ke Beranda" in caplog.text
+
+
+def test_return_home_stalled_clock_is_bounded(frame):
+    device = Device([frame])
+    result = tap_return_home(device, Detector(["result", "unknown"]), dry_run=False,
+                             timeout_s=3, poll_s=1, clock=lambda: 0, sleep=lambda _: None)
+    assert result.status == "timeout"
+    assert device.screenshots == 4
+
+
+def test_known_state_without_action_never_taps(frame):
+    device = Device([frame])
+    detector = SimpleNamespace(classify=lambda _: SimpleNamespace(state="home", action_pos=None))
+    result, _ = navigate(device, detector, dry_run=False, max_unknown_polls=2)
+    assert result.status == "timeout"
+    assert device.taps == []
+    assert device.screenshots == 2
+
+
+def test_nav_result_is_frozen():
+    result = NavResult("home", 0, 0, "home", "sudah di home")
+    with pytest.raises(FrozenInstanceError):
+        result.status = "timeout"
