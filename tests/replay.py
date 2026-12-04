@@ -85,6 +85,28 @@ def fake_llm(messages: list[dict], timeout_s: float) -> str:
     })
 
 
+def spell_fake_llm(messages: list[dict], timeout_s: float) -> str:
+    """Deploy troops and spells, leaving CORE-to-AD lightning retargeting to strategy.
+
+    Keep fake_llm minimal for test_main; this helper also exercises path spells.
+    """
+    del timeout_s
+    payload = json.loads(messages[-1]["content"])
+    troop = next(slot for slot in payload["army"] if slot[1] == "troop" and slot[2] > 0)
+    side = payload.get("weak", payload["spawns"][0][1])
+    actions = [{
+        "t_ms": 0, "type": "deploy", "unit": troop[0], "side": side, "count": troop[2],
+    }]
+    targets = {"lightning": "CORE", "clone": "PATH2", "haste": "PATH1"}
+    for unit, kind, count in payload["army"]:
+        if kind == "spell" and unit in targets and count > 0:
+            actions.append({
+                "t_ms": 2000 + len(actions) * 500, "type": "spell", "unit": unit,
+                "target": targets[unit], "count": count,
+            })
+    return json.dumps({"reasoning": "Deploy troops and support their path with spells.", "actions": actions})
+
+
 def garbage_llm(messages: list[dict], timeout_s: float) -> str:
     """Return invalid text to exercise LLMStrategy's rule-based fallback."""
     del messages, timeout_s
