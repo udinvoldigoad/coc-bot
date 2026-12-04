@@ -30,21 +30,21 @@ Frame default `FakeDevice` hanya buffer hitam; test vision tetap pakai fixture a
 - Test pakai `pytest`. Jalankan `pytest -q` sebelum selesai; semua harus lulus.
 - Data uji ada di `tests/fixtures/`:
   - `bases/` = screenshot base musuh zoom out maksimal (`zoom_ok=True`; di 20:9 ujung
-    bawah biasanya tertutup bar troop, `hidden_bottom=True`, itu normal). Screenshot ini
-    SUDAH memuat bar troop di bagian bawah, jadi vision boleh memakai `bases/` juga
-    untuk deteksi army (`detect_army`).
+  bawah biasanya tertutup bar troop, `hidden_bottom=True`, itu normal). Screenshot ini
+  SUDAH memuat bar troop di bagian bawah, jadi vision boleh memakai `bases/` juga
+  untuk deteksi army (`detect_army`).
   - `bases_zoomed/` = screenshot base musuh masih terzoom, batas kiri/kanan/atas
-    terpotong (`zoom_ok=False`)
+  terpotong (`zoom_ok=False`)
   - `army/` = (opsional) screenshot tambahan khusus bar troop
 
   Resolusi referensi 2400x1080. Jangan hardcode koordinat absolut; skalakan dari ukuran layar.
 - **Zoom out sebelum analisis.** Pipeline memanggil `device.zoom_out()` sebelum screenshot
 base. Vision WAJIB mengisi `BaseAnalysis.zoom_ok` dan `BaseAnalysis.hidden_bottom`:
   - `zoom_ok=False` (batas deploy kiri/kanan/atas terpotong) → pipeline `zoom_out()` lagi,
-    screenshot ulang, analisis ulang.
+  screenshot ulang, analisis ulang.
   - `hidden_bottom=True` (ujung bawah tertutup bar troop) → NORMAL di 20:9, jangan
-    memicu zoom out. Kalau perlu melihat bagian bawah, pakai `device.pan(dx, dy)`
-    (swipe pelan tanpa fling).
+  memicu zoom out. Kalau perlu melihat bagian bawah, pakai `device.pan(dx, dy)`
+  (swipe pelan tanpa fling).
 - **Bebas bahasa game.** Bot harus jalan di bahasa game apa pun. DILARANG deteksi UI
 lewat teks/OCR kata. Pakai template IKON (crop tanpa teks), warna + bentuk tombol,
 dan posisi relatif. Angka (loot, biaya) dibaca pakai template digit 0-9.
@@ -54,10 +54,10 @@ deteksi tidak bergantung bahasa.
 - **Siap multi-device.** Target awal 1 device (20:9, 2400x1080), tapi desain harus siap
 multi-device:
   - Posisi UI relatif ke SUDUT terdekat (`ScreenProfile.to_screen`), bukan diregangkan
-    proporsional terhadap lebar/tinggi.
+  proporsional terhadap lebar/tinggi.
   - Template matching multi-skala (`ScreenProfile.template_scales()`).
   - Skala/offset kalibrasi disimpan di satu objek `ScreenProfile` (`core/contracts.py`);
-    jangan simpan faktor skala di tempat lain.
+  jangan simpan faktor skala di tempat lain.
 - Konstanta (threshold, path template, delay) taruh di `config.py` di folder masing-masing.
 - Executor WAJIB default `dry_run=True` (hanya log/gambar overlay, tidak tap).
 - Jangan commit API key. Baca dari environment variable (`.env` sudah di-.gitignore).
@@ -79,3 +79,25 @@ karena di-gitignore. JANGAN bikin venv baru dan JANGAN `pip install` ke Python g
 - Data uji ada di `tests/fixtures/` (sudah di-commit ke main). Kalau fixture kurang  
 atau tidak ada, BERHENTI dan minta user menambahkan screenshot. JANGAN membuat  
 gambar palsu/sintetis sebagai pengganti screenshot asli.
+
+## Aturan orkestrasi (Fase 2)
+
+- Koordinator boleh merge branch worker ke branch integrasinya sendiri, tapi TIDAK BOLEH merge ke main. Merge ke main selalu dilakukan user.
+
+- DILARANG menjalankan perintah yang men-tap HP (adb input, mode live). Agent hanya boleh menjalankan dry\_run dan test dengan FakeDevice/fixture.
+
+- Setiap worker wajib menjalankan pytest dan melaporkan hasilnya di worker\_done.
+
+- Butuh keputusan user (fixture baru, desain kontrak, perilaku game)? Pakai ask/gate, jangan menebak.
+
+- Commit tanpa trailer atribusi AI. Merge pakai `git merge --no-edit`.
+
+## Aturan integrasi
+
+- Bot hanya jalan kalau layar landscape. Kalau screen\_size() portrait, berhenti dengan pesan "Buka Clash of Clans dulu".
+
+- Action "end" = executor berhenti kirim aksi, BUKAN menekan Akhiri Serangan. Battle selesai dideteksi dari layar hasil (ikon tombol kembali ke desa).
+
+- zoom\_ok=False -&gt; minta user zoom out manual (zoom\_out belum diimplementasi).
+
+- Client LLM dibuat sekali saat start, bukan per serangan.
