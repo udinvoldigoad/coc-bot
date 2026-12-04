@@ -18,8 +18,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from core.contracts import Image, ScreenProfile
-from vision import config
+from core.contracts import Image, Point, ScreenProfile
+from vision import config, ui_config
 from vision.tools.auto_army import bottom_center
 
 logger = logging.getLogger(__name__)
@@ -52,23 +52,29 @@ class ResultScreenDetector:
         right, bottom = bottom_center(profile, x1, y1)
         return left, top, right, bottom
 
-    def best_score(self, img: Image) -> float:
-        """Highest TM_CCOEFF_NORMED score over template_scales(); -1.0 if not computable."""
+    def _match_icon(
+        self, img: Image, profile: ScreenProfile | None = None
+    ) -> tuple[float, tuple[float, float] | None, ScreenProfile | None]:
+        """Return (best_score, icon_center_xy, profile); (-1.0, None, None) if disabled."""
         if not self.available:
-            return -1.0
+            return -1.0, None, None
         if (not isinstance(img, np.ndarray) or img.dtype != np.uint8
                 or img.ndim != 3 or img.shape[2] != 3 or not img.size):
             raise ValueError("Result detection requires a nonempty BGR uint8 image")
         size = (img.shape[1], img.shape[0])
-        profile = self.profile or ScreenProfile(size)
+        profile = profile or self.profile or ScreenProfile(size)
         if profile.screen_size != size:
             raise ValueError("Screenshot size differs from ScreenProfile")
         x, y, right, bottom = self.search_region(profile)
-        region = img[max(0, y):max(0, min(size[1], bottom)),
-                     max(0, x):max(0, min(size[0], right))]
+        rx0 = max(0, x)
+        ry0 = max(0, y)
+        rx1 = max(0, min(size[0], right))
+        ry1 = max(0, min(size[1], bottom))
+        region = img[ry0:ry1, rx0:rx1]
         best = -1.0
+        best_center: tuple[float, float] | None = None
         if not region.size:
-            return best
+            return best, None, profile
         template = self._template
         for scale in profile.template_scales():
             width = max(1, round(template.shape[1] * scale))
@@ -80,12 +86,44 @@ class ResultScreenDetector:
             if not np.any(np.std(resized, axis=(0, 1)) > 0):
                 continue
             scores = cv2.matchTemplate(region, resized, cv2.TM_CCOEFF_NORMED)
-            finite = scores[np.isfinite(scores)]
-            if finite.size:
-                best = max(best, float(finite.max()))
-        return best
+            finite_mask = np.isfinite(scores)
+            if not np.any(finite_mask):
+                continue
+            clean = np.where(finite_mask, scores, np.float32(-np.inf))
+            _, max_val, _, max_loc = cv2.minMaxLoc(clean)
+            if max_val > best:
+                best = float(max_val)
+                best_center = (rx0 + max_loc[0] + width / 2.0, ry0 + max_loc[1] + height / 2.0)
+        return best, best_center, profile
+
+    def best_score(self, img: Image) -> float:
+        """Highest TM_CCOEFF_NORMED score over template_scales(); -1.0 if not computable."""
+        score, _, _ = self._match_icon(img)
+        return score
 
     def is_result_screen(self, img: Image) -> bool:
         if not self.available:
             return False
         return self.best_score(img) >= config.RESULT_MATCH_THRESHOLD
+
+    def observe(self, img: Image, profile: ScreenProfile | None = None) -> tuple[float, Point | None]:
+        """Return (best_score, green_return_home_center_or_None) in a single pass."""
+        score, icon_center, resolved_profile = self._match_icon(img, profile=profile)
+        if score < config.RESULT_MATCH_THRESHOLD or icon_center is None or resolved_profile is None:
+            return score, None
+        dx_ref, dy_ref = ui_config.RESULT_RETURN_HOME_OFFSET_REF
+        width, height = resolved_profile.screen_size
+        bx = round(icon_center[0] + dx_ref * resolved_profile.scale)
+        by = round(icon_center[1] + dy_ref * resolved_profile.scale)
+        pos = (max(0, min(width - 1, bx)), max(0, min(height - 1, by)))
+        return score, pos
+
+    def return_home_button_pos(self, img: Image) -> Point | None:
+        """Geometric center of the green Return-Home button to the left of the matched icon."""
+        _, pos = self.observe(img)
+        return pos
+
+    def detect(self, img: Image) -> tuple[bool, Point | None]:
+        """Return (is_result_screen, return_home_button_pos)."""
+        pos = self.return_home_button_pos(img)
+        return pos is not None, pos
