@@ -1,0 +1,24 @@
+{
+  "approved": false,
+  "annotation_origin": "agent visual inspection of real screenshots; not user ground truth",
+  "fixtures": [
+    {"source": "base_005.png", "complete": true, "user_approved": false, "buildings": [
+      {"label": "AirDefense", "center": [1198, 307]},
+      {"label": "AirDefense", "center": [949, 496]},
+      {"label": "AirDefense", "center": [1450, 492]},
+      {"label": "AirDefense", "center": [1198, 679]}
+    ]},
+    {"source": "base_006.png", "complete": true, "user_approved": false, "buildings": [
+      {"label": "AirDefense", "center": [1199, 332]},
+      {"label": "AirDefense", "center": [958, 480]},
+      {"label": "AirDefense", "center": [1405, 480]},
+      {"label": "AirDefense", "center": [1158, 640]}
+    ]},
+    {"source": "base_007.png", "complete": true, "user_approved": false, "buildings": [
+      {"label": "AirDefense", "center": [1285, 285]},
+      {"label": "AirDefense", "center": [937, 418]},
+      {"label": "AirDefense", "center": [1467, 540]},
+      {"label": "AirDefense", "center": [1120, 680]}
+    ]}
+  ]
+}

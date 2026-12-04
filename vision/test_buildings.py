@@ -110,6 +110,40 @@ def test_hud_matches_are_excluded(buildings):
     assert BuildingMatcher(directory).find(image,ScreenProfile((2400,1080)),(1200,500))==(None,[])
 
 
+def test_exact_real_crop_outside_base_is_rejected(buildings):
+    directory,image=buildings
+    # Actual scenery above-left of the search diamond, without modifying a frame.
+    x,y,w,h=500,130,46,58
+    save_png(directory/'AirDefense.png',image[y:y+h,x:x+w])
+    labels=load_labels(directory)
+    record=labels['templates'][0]
+    record.update(approved=True,threshold=.99,
+                  sha256=hashlib.sha256((directory/'AirDefense.png').read_bytes()).hexdigest())
+    labels['templates']=[record]
+    write_json(directory/config.LABELS_NAME,labels)
+    _,found=BuildingMatcher(directory).find(image,ScreenProfile((2400,1080)),(1200,480))
+    assert not any(abs(d.bbox.center[0]-(x+w//2))<10 and
+                   abs(d.bbox.center[1]-(y+h//2))<10 for d in found)
+
+
+@pytest.mark.parametrize('name',['base_006.png','base_007.png'])
+def test_approved_ad_matches_generalize_to_non_template_fixtures(name):
+    from vision.tools.audit_buildings import score_centers
+    labels=load_labels(config.TEMPLATE_DIR)
+    records=[r for r in labels['templates'] if r.get('origin')=='auto_buildings' and r.get('approved')]
+    if not records:
+        pytest.skip('Building templates await explicit user approval.')
+    assert name not in {r['source'].split('/')[-1] for r in records}
+    truth=json.loads((config.TEMPLATE_DIR/'buildings_holdout_provisional.json').read_text())
+    fixture=next(f for f in truth['fixtures'] if f['source']==name)
+    base=Vision().analyze_base(read_image(config.FIXTURE_DIR/'bases'/name))
+    score=score_centers(base.defenses,[c['center'] for c in fixture['buildings']],config.BUILDING_EVAL_CENTER_TOLERANCE)
+    # Current coverage is partial; these provisional annotations are not approval.
+    assert score['tp']>=1
+    assert score['fp']==0
+    assert base.town_hall is None
+
+
 def test_building_matching_additional_time_under_budget(buildings):
     directory,image=buildings
     approve_test_buildings(directory)
@@ -122,6 +156,21 @@ def test_building_matching_additional_time_under_budget(buildings):
         matcher.find(image,profile,(1200,480))
         elapsed.append(time.perf_counter()-start)
     assert statistics.median(elapsed)<.4
+
+
+def test_all_production_ad_templates_stay_within_matching_budget():
+    matcher=BuildingMatcher(config.TEMPLATE_DIR)
+    if not matcher.templates:
+        pytest.skip('Building templates await explicit user approval.')
+    image=read_image(config.FIXTURE_DIR/'bases/base_001.png')
+    profile=ScreenProfile((2400,1080))
+    matcher.find(image,profile,(1200,480))
+    samples=[]
+    for _ in range(3):
+        start=time.perf_counter()
+        matcher.find(image,profile,(1200,480))
+        samples.append(time.perf_counter()-start)
+    assert statistics.median(samples)<.4
 
 
 def test_grid_mapping_uses_real_pixel_dimensions():

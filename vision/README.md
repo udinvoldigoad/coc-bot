@@ -67,6 +67,11 @@ AD/TH memakai `BuildingMatcher` terpisah. Hanya entri `origin=auto_buildings`,
 `approved=true` dan hash PNG cocok yang aktif. Scope `building_review` mencatat
 review tersendiri. Tanpa approval bangunan, hasil tetap town_hall=None, defenses=[].
 Template manual legacy tidak otomatis mengaktifkan deteksi bangunan.
+Pengguna kini telah menyetujui 12 template AD (#1-12), 7 grup high dan 5 low.
+Level angka tetap null. TH belum tersedia. Audit offline:
+`python -m vision.tools.audit_buildings` menghasilkan `vision/buildings_audit.json`.
+Precision/recall holdout di laporan itu memakai anotasi visual sementara yang
+belum disetujui pengguna; cakupan sumber template juga belum lengkap.
 
 ## Persiapan bangunan (Air Defense dahulu)
 

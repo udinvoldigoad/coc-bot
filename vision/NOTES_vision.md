@@ -5,10 +5,20 @@
   memakai API LLM; 9Router hanya untuk persiapan template offline.
 - T12 memasang deteksi AD/TH yang tetap fail closed sebelum approval bangunan.
   Scope `building_review` tidak mereset approval army/digit. Persiapan awal
-  menghasilkan 12 crop AD dari base_001..004, approved=false; level LLM masih
-  null. Review di debug_out/buildings_review.png perlu keputusan pengguna.
+  menghasilkan 12 crop AD dari base_001..004, kini approved=true setelah pengguna
+  menyetujui #1-12. Nomor 5,7,10,11,12 grup low; 7 lainnya high; level angka null.
+  Gambar review AD dan nomornya tidak berubah. Truth review asli dibekukan agar
+  review TH terpisah nanti tidak membatalkan persetujuan AD.
   Kandidat bukan ground truth lengkap: buildings_truth.json complete=false.
   Pengukuran recall penuh belum sah dan tahap TH belum dijalankan.
+  Audit holdout sementara base_005..007 (anotasi visual agent, BUKAN approval user):
+  TP=6 FP=0 FN=6, precision=1.0 recall=0.5; base_005 tidak terdeteksi sama sekali.
+  Lihat buildings_audit.json dan templates/buildings_holdout_provisional.json.
+  Angka ini bukan precision/recall terhadap ground truth lengkap yang disetujui user.
+  Pengukuran ulang baseline 0.6322s, AD aktif 0.8999s, tambahan 0.2677s;
+  matcher 12 template median 0.2942s. Semua timing 5 iterasi pada base_001.
+  TH dan kandidat AD tambahan menunggu 9Router localhost:20128 aktif kembali;
+  koneksi terakhir ditolak WinError 10061. Tidak beralih provider.
   Baseline analyze_base (5 iterasi base_001, median) 0.64655 detik pada mesin ini.
 - Pengguna telah menyetujui semua label pada debug_out/labels_review.png.
   templates/labels.json dan seluruh 24 entri approved=true; hash PNG tidak

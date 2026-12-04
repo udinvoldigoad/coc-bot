@@ -1,0 +1,298 @@
+{
+  "center_tolerance_reference_px": 30,
+  "approved_template_count": 12,
+  "fixtures": [
+    {
+      "source": "base_001.png",
+      "template_source": true,
+      "complete": false,
+      "user_approved": true,
+      "unmatched_detection_meaning": "unmatched proposal; incomplete truth cannot establish a false positive",
+      "tp": 3,
+      "fp": 0,
+      "fn": 0,
+      "detections": [
+        {
+          "label": "AirDefense",
+          "bbox": {
+            "x": 955,
+            "y": 390,
+            "w": 46,
+            "h": 58
+          },
+          "confidence": 0.9584478139877319
+        },
+        {
+          "label": "AirDefense",
+          "bbox": {
+            "x": 1179,
+            "y": 722,
+            "w": 46,
+            "h": 58
+          },
+          "confidence": 0.9546946287155151
+        },
+        {
+          "label": "AirDefense",
+          "bbox": {
+            "x": 1411,
+            "y": 406,
+            "w": 46,
+            "h": 58
+          },
+          "confidence": 0.9117277264595032
+        }
+      ]
+    },
+    {
+      "source": "base_002.png",
+      "template_source": true,
+      "complete": false,
+      "user_approved": true,
+      "unmatched_detection_meaning": "unmatched proposal; incomplete truth cannot establish a false positive",
+      "tp": 2,
+      "fp": 0,
+      "fn": 0,
+      "detections": [
+        {
+          "label": "AirDefense",
+          "bbox": {
+            "x": 773,
+            "y": 336,
+            "w": 46,
+            "h": 58
+          },
+          "confidence": 0.9208513498306274
+        },
+        {
+          "label": "AirDefense",
+          "bbox": {
+            "x": 1121,
+            "y": 336,
+            "w": 46,
+            "h": 58
+          },
+          "confidence": 0.872440755367279
+        }
+      ]
+    },
+    {
+      "source": "base_003.png",
+      "template_source": true,
+      "complete": false,
+      "user_approved": true,
+      "unmatched_detection_meaning": "unmatched proposal; incomplete truth cannot establish a false positive",
+      "tp": 4,
+      "fp": 0,
+      "fn": 0,
+      "detections": [
+        {
+          "label": "AirDefense",
+          "bbox": {
+            "x": 1042,
+            "y": 356,
+            "w": 46,
+            "h": 58
+          },
+          "confidence": 1.0
+        },
+        {
+          "label": "AirDefense",
+          "bbox": {
+            "x": 1322,
+            "y": 346,
+            "w": 46,
+            "h": 58
+          },
+          "confidence": 1.0
+        },
+        {
+          "label": "AirDefense",
+          "bbox": {
+            "x": 982,
+            "y": 666,
+            "w": 46,
+            "h": 58
+          },
+          "confidence": 1.0
+        },
+        {
+          "label": "AirDefense",
+          "bbox": {
+            "x": 1392,
+            "y": 666,
+            "w": 46,
+            "h": 58
+          },
+          "confidence": 0.9999995231628418
+        }
+      ]
+    },
+    {
+      "source": "base_004.png",
+      "template_source": true,
+      "complete": false,
+      "user_approved": true,
+      "unmatched_detection_meaning": "unmatched proposal; incomplete truth cannot establish a false positive",
+      "tp": 3,
+      "fp": 1,
+      "fn": 0,
+      "detections": [
+        {
+          "label": "AirDefense",
+          "bbox": {
+            "x": 892,
+            "y": 396,
+            "w": 46,
+            "h": 58
+          },
+          "confidence": 1.0
+        },
+        {
+          "label": "AirDefense",
+          "bbox": {
+            "x": 1412,
+            "y": 506,
+            "w": 46,
+            "h": 58
+          },
+          "confidence": 1.0
+        },
+        {
+          "label": "AirDefense",
+          "bbox": {
+            "x": 1232,
+            "y": 296,
+            "w": 46,
+            "h": 58
+          },
+          "confidence": 0.9999997019767761
+        },
+        {
+          "label": "AirDefense",
+          "bbox": {
+            "x": 1066,
+            "y": 608,
+            "w": 46,
+            "h": 58
+          },
+          "confidence": 0.8883318305015564
+        }
+      ]
+    },
+    {
+      "source": "base_005.png",
+      "template_source": false,
+      "complete": true,
+      "user_approved": false,
+      "unmatched_detection_meaning": "false positive",
+      "tp": 0,
+      "fp": 0,
+      "fn": 4,
+      "detections": []
+    },
+    {
+      "source": "base_006.png",
+      "template_source": false,
+      "complete": true,
+      "user_approved": false,
+      "unmatched_detection_meaning": "false positive",
+      "tp": 2,
+      "fp": 0,
+      "fn": 2,
+      "detections": [
+        {
+          "label": "AirDefense",
+          "bbox": {
+            "x": 932,
+            "y": 444,
+            "w": 46,
+            "h": 58
+          },
+          "confidence": 0.8904504776000977
+        },
+        {
+          "label": "AirDefense",
+          "bbox": {
+            "x": 1378,
+            "y": 434,
+            "w": 46,
+            "h": 58
+          },
+          "confidence": 0.8731187582015991
+        }
+      ]
+    },
+    {
+      "source": "base_007.png",
+      "template_source": false,
+      "complete": true,
+      "user_approved": false,
+      "unmatched_detection_meaning": "false positive",
+      "tp": 4,
+      "fp": 0,
+      "fn": 0,
+      "detections": [
+        {
+          "label": "AirDefense",
+          "bbox": {
+            "x": 1440,
+            "y": 508,
+            "w": 46,
+            "h": 58
+          },
+          "confidence": 0.9007900953292847
+        },
+        {
+          "label": "AirDefense",
+          "bbox": {
+            "x": 912,
+            "y": 386,
+            "w": 46,
+            "h": 58
+          },
+          "confidence": 0.895886242389679
+        },
+        {
+          "label": "AirDefense",
+          "bbox": {
+            "x": 1256,
+            "y": 250,
+            "w": 46,
+            "h": 58
+          },
+          "confidence": 0.8669251799583435
+        },
+        {
+          "label": "AirDefense",
+          "bbox": {
+            "x": 1092,
+            "y": 642,
+            "w": 46,
+            "h": 58
+          },
+          "confidence": 0.8583384156227112
+        }
+      ]
+    }
+  ],
+  "holdout_provisional": {
+    "tp": 6,
+    "fp": 0,
+    "fn": 6,
+    "precision": 1.0,
+    "recall": 0.5,
+    "status": "provisional visual annotations; NOT user-approved ground truth"
+  },
+  "timing_seconds": {
+    "before": 0.6321871999998621,
+    "after": 0.8998946000001524,
+    "delta": 0.26770740000029036,
+    "matcher": 0.2941553999999087
+  },
+  "limitations": [
+    "Source annotations are approved candidates, not an exhaustive census.",
+    "Holdout annotations are agent visual audit only; user validation pending.",
+    "Town Hall templates unavailable; TH accuracy cannot be measured."
+  ]
+}
