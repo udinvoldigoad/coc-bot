@@ -37,4 +37,5 @@ TIMING_LEGACY_PIPELINE_STAGES = (
 TIMING_STOP_AFTER = {
     "skipped": "loot", "not_scouting": "detect_army", "zoom_required": "analyze_base",
     "portrait": "screenshot", "detector_unavailable": None,
+    "dry_run_nav": None, "nav_timeout": None, "nav_detector_unavailable": None,
 }
