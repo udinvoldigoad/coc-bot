@@ -9,6 +9,15 @@
   dimigrasikan setelah verifikasi hash PNG, review asli, dan snapshot truth.
   Regresi mencakup 12 -> 11 setelah PNG berubah -> tetap 11 setelah render ->
   12 hanya setelah approve eksplisit, identitas berubah, dan review TH terpisah.
+  Review ulang menemukan celah approval lembar lama setelah render scoped baru:
+  reviewed_signature global tidak mengikat record ke gambar yang dipilih.
+  Kini setiap lembar memiliki manifest immutable ID->signature dengan hash
+  gambar dan truth sendiri; global reviewed_signature dihapus dan tidak dipakai.
+  Approve lembar lama setelah render scoped harus ValueError dan tetap 11;
+  hanya approve lembar baru eksplisit yang mengembalikan 12 dalam regresi tmp.
+  Ada regresi identitas berubah, dua lembar tumpang tindih, manifest rusak,
+  dan scope AD/TH mandiri. Manifest produksi dimigrasi dari byte/identitas
+  a668ded serta 54ae2f5 yang diverifikasi; #13-18 dan anotasi tetap pending.
   P2: mask HUD sama dengan strategy HUD_MASK_REF (salinan konstanta, tanpa
   import lintas owner); test produksi seluruh 52 base dan enam base zoomed.
   Audit menyimpan keenam best local correlation FN (sekitar 0.471-0.733),

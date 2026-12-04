@@ -557,8 +557,7 @@
       "sha256": "817784943966c5dfa0a948f72ceb8f7640f7bb6b6d28015e64d91963b4904f08",
       "building_review_id": 1,
       "level_group": "high",
-      "approved_signature": "13f18a86e36039b30c86520d0685fff89bb0765d4e012f9bfe071ae144df360c",
-      "reviewed_signature": "13f18a86e36039b30c86520d0685fff89bb0765d4e012f9bfe071ae144df360c"
+      "approved_signature": "13f18a86e36039b30c86520d0685fff89bb0765d4e012f9bfe071ae144df360c"
     },
     {
       "label": "AirDefense",
@@ -588,8 +587,7 @@
       "sha256": "4af2bebc20b8aac594bb225196655958c6a377cbf2f65d5c0ef32bd075a80629",
       "building_review_id": 2,
       "level_group": "high",
-      "approved_signature": "87dcfadf67c807b51fb4c1fcf3ee7e53e7cecb038afb40fa78b42f33270769f1",
-      "reviewed_signature": "87dcfadf67c807b51fb4c1fcf3ee7e53e7cecb038afb40fa78b42f33270769f1"
+      "approved_signature": "87dcfadf67c807b51fb4c1fcf3ee7e53e7cecb038afb40fa78b42f33270769f1"
     },
     {
       "label": "AirDefense",
@@ -619,8 +617,7 @@
       "sha256": "c666c2c44b9c4312712c29719b0b679def2cf20057dd727406be7ec8e4653ca6",
       "building_review_id": 3,
       "level_group": "high",
-      "approved_signature": "0d86c0340c42a79aaa0a76a300f5ec5e9b6bf965e19bcf6d778cfcbe6615002e",
-      "reviewed_signature": "0d86c0340c42a79aaa0a76a300f5ec5e9b6bf965e19bcf6d778cfcbe6615002e"
+      "approved_signature": "0d86c0340c42a79aaa0a76a300f5ec5e9b6bf965e19bcf6d778cfcbe6615002e"
     },
     {
       "label": "AirDefense",
@@ -650,8 +647,7 @@
       "sha256": "fc2ee01da5c6f61a63fa1a9b9ba053274b636f85b5abf0bc0108d4ecef036650",
       "building_review_id": 4,
       "level_group": "high",
-      "approved_signature": "b5caa1ad0bf626649373a5541da54e7b43b75239c7c933729c9f683df52e70a1",
-      "reviewed_signature": "b5caa1ad0bf626649373a5541da54e7b43b75239c7c933729c9f683df52e70a1"
+      "approved_signature": "b5caa1ad0bf626649373a5541da54e7b43b75239c7c933729c9f683df52e70a1"
     },
     {
       "label": "AirDefense",
@@ -681,8 +677,7 @@
       "sha256": "905ae3c963253ed2ecd1433c57be341533772074ea5fda2c6a25f2813d8cdbb7",
       "building_review_id": 5,
       "level_group": "low",
-      "approved_signature": "a5cea769d516fa7504080571ed5005eeb96b18cc59b908b5ac32ba98b186d13b",
-      "reviewed_signature": "a5cea769d516fa7504080571ed5005eeb96b18cc59b908b5ac32ba98b186d13b"
+      "approved_signature": "a5cea769d516fa7504080571ed5005eeb96b18cc59b908b5ac32ba98b186d13b"
     },
     {
       "label": "AirDefense",
@@ -712,8 +707,7 @@
       "sha256": "cd5210eb2d8dfe7000f17ea807ed491558a08f7bc52ab44aea2abd19c3474a7b",
       "building_review_id": 6,
       "level_group": "high",
-      "approved_signature": "ec9ebc0e243670e13d74ba22c2c312631a279bacf6afa0670a991654f97d3ec3",
-      "reviewed_signature": "ec9ebc0e243670e13d74ba22c2c312631a279bacf6afa0670a991654f97d3ec3"
+      "approved_signature": "ec9ebc0e243670e13d74ba22c2c312631a279bacf6afa0670a991654f97d3ec3"
     },
     {
       "label": "AirDefense",
@@ -743,8 +737,7 @@
       "sha256": "48c3a1092ede177a0f9ebbbe3207b50bbb49e9350922704cddb81e9ee9d4eb50",
       "building_review_id": 7,
       "level_group": "low",
-      "approved_signature": "86327b390436a78ed1c812a1e9baf466d3e1b0260ab4769a41843793a50ecc35",
-      "reviewed_signature": "86327b390436a78ed1c812a1e9baf466d3e1b0260ab4769a41843793a50ecc35"
+      "approved_signature": "86327b390436a78ed1c812a1e9baf466d3e1b0260ab4769a41843793a50ecc35"
     },
     {
       "label": "AirDefense",
@@ -774,8 +767,7 @@
       "sha256": "26b6af71a34705aa1aeed7f39778ed500ac3aa124bcf4c7404fa1d599597398e",
       "building_review_id": 8,
       "level_group": "high",
-      "approved_signature": "25f51c63aaeff89a4cd9a4b45a080f412a4c3c82515dd8ad3fb5a0225c625633",
-      "reviewed_signature": "25f51c63aaeff89a4cd9a4b45a080f412a4c3c82515dd8ad3fb5a0225c625633"
+      "approved_signature": "25f51c63aaeff89a4cd9a4b45a080f412a4c3c82515dd8ad3fb5a0225c625633"
     },
     {
       "label": "AirDefense",
@@ -805,8 +797,7 @@
       "sha256": "c0d8e2681059e1272bcd3d0870e737b0724f296bf50011c8b950307cd7238aa9",
       "building_review_id": 9,
       "level_group": "high",
-      "approved_signature": "a2a3ff249808c399b43d31acfd4c10eb4d224adafc2b91c34b71c16b7623e83c",
-      "reviewed_signature": "a2a3ff249808c399b43d31acfd4c10eb4d224adafc2b91c34b71c16b7623e83c"
+      "approved_signature": "a2a3ff249808c399b43d31acfd4c10eb4d224adafc2b91c34b71c16b7623e83c"
     },
     {
       "label": "AirDefense",
@@ -836,8 +827,7 @@
       "sha256": "d7bca9c6ff264b7a7ad76382867f4503a3f22afbae688f124dae643be4856c95",
       "building_review_id": 10,
       "level_group": "low",
-      "approved_signature": "4e20d6661c07692547a3abbaf6f55ea589b15e1006e5ad0fe510fa8cc21c738d",
-      "reviewed_signature": "4e20d6661c07692547a3abbaf6f55ea589b15e1006e5ad0fe510fa8cc21c738d"
+      "approved_signature": "4e20d6661c07692547a3abbaf6f55ea589b15e1006e5ad0fe510fa8cc21c738d"
     },
     {
       "label": "AirDefense",
@@ -867,8 +857,7 @@
       "sha256": "ef1078dfb1027b517d8e6dd11cb608401ae5a9f3093301b0431398e10fed5a37",
       "building_review_id": 11,
       "level_group": "low",
-      "approved_signature": "05e2f63a37b04c3096986b8916de20d84f5e1fa7f9fc5c45248b94428054ada2",
-      "reviewed_signature": "05e2f63a37b04c3096986b8916de20d84f5e1fa7f9fc5c45248b94428054ada2"
+      "approved_signature": "05e2f63a37b04c3096986b8916de20d84f5e1fa7f9fc5c45248b94428054ada2"
     },
     {
       "label": "AirDefense",
@@ -898,8 +887,7 @@
       "sha256": "4d8eca07ae9bbdac2c08f4f8a8f626cb6a580cd84c5579c09637f1502e0b5f61",
       "building_review_id": 12,
       "level_group": "low",
-      "approved_signature": "83968edef230e48ad5cc11f5f785f89558c8132f8ec7d8897170132484bedf04",
-      "reviewed_signature": "83968edef230e48ad5cc11f5f785f89558c8132f8ec7d8897170132484bedf04"
+      "approved_signature": "83968edef230e48ad5cc11f5f785f89558c8132f8ec7d8897170132484bedf04"
     },
     {
       "name": "building_013_AirDefense_manual",
@@ -928,8 +916,7 @@
       "approved": false,
       "building_review_id": 13,
       "threshold": 0.78,
-      "sha256": "57f39e4bd1d58f333f78f1254b17ef63489abe16a8c89ec9ae420f879c66406a",
-      "reviewed_signature": "36c3afcb882626fa8e9bbc117bd814cbcf415202c40ab8262745bf711db3009d"
+      "sha256": "57f39e4bd1d58f333f78f1254b17ef63489abe16a8c89ec9ae420f879c66406a"
     },
     {
       "name": "building_014_AirDefense_manual",
@@ -958,8 +945,7 @@
       "approved": false,
       "building_review_id": 14,
       "threshold": 0.78,
-      "sha256": "3c63f639d41e03fe4f4a23562e408ded932c331cf4c56174feff0ee4f10465f4",
-      "reviewed_signature": "0c39bc5caf21ab3615d375a83b1b7f355128535569fd13189c7b771f978ea368"
+      "sha256": "3c63f639d41e03fe4f4a23562e408ded932c331cf4c56174feff0ee4f10465f4"
     },
     {
       "name": "building_015_AirDefense_manual",
@@ -988,8 +974,7 @@
       "approved": false,
       "building_review_id": 15,
       "threshold": 0.78,
-      "sha256": "fe5d4eda2893af0e11fb741b6b90fd8187d33687f0c18e43601ff0ea742964ec",
-      "reviewed_signature": "2c8c3c9e577fca6ebfd62c9a252be269223bc56f9df8b593975fb35be4a281a6"
+      "sha256": "fe5d4eda2893af0e11fb741b6b90fd8187d33687f0c18e43601ff0ea742964ec"
     },
     {
       "name": "building_016_AirDefense_manual",
@@ -1018,8 +1003,7 @@
       "approved": false,
       "building_review_id": 16,
       "threshold": 0.78,
-      "sha256": "b5b91b284bb9a21ec2b429a2bde6b5e6e26db4544f808745eb5165aa696399a3",
-      "reviewed_signature": "9f8b485ff9686a32882d062684c37ed37b56ae09d0726cd70d7adba9edf16630"
+      "sha256": "b5b91b284bb9a21ec2b429a2bde6b5e6e26db4544f808745eb5165aa696399a3"
     },
     {
       "name": "building_017_AirDefense_manual",
@@ -1048,8 +1032,7 @@
       "approved": false,
       "building_review_id": 17,
       "threshold": 0.78,
-      "sha256": "1eaa13a955dc90102a09e9092b4f9859987264d54ec85528726b4695ee3b58b9",
-      "reviewed_signature": "94302316ed519623d18181e04716283a3358ebb5b878b73f492337c1192d7ae9"
+      "sha256": "1eaa13a955dc90102a09e9092b4f9859987264d54ec85528726b4695ee3b58b9"
     },
     {
       "name": "building_018_AirDefense_manual",
@@ -1078,8 +1061,7 @@
       "approved": false,
       "building_review_id": 18,
       "threshold": 0.78,
-      "sha256": "47c00bdd4b7ee194e62e49c506d03d9652e578e938207dcf7a8ef2a19c693a8b",
-      "reviewed_signature": "2a4639f3b9a90e643bfd2dade59267b3d33dee3ff0de06898e02108cb8a13fd3"
+      "sha256": "47c00bdd4b7ee194e62e49c506d03d9652e578e938207dcf7a8ef2a19c693a8b"
     }
   ],
   "review_image": "labels_review.png",
@@ -1089,7 +1071,7 @@
     "sha256": "1eb133cab4c720fc80da361ce5121bdb8c1ca8a67464d761aae31ab6782b3de4",
     "truth_sha256": "090ac270d088fdec2411b2ab5c86d7e76c667fe73b953cff2898b76f8351b332",
     "approved": true,
-    "truth_file": "buildings_truth_ad_review.json",
+    "truth_file": "building_reviews/truth_090ac270d088fdec2411b2ab5c86d7e76c667fe73b953cff2898b76f8351b332.json",
     "record_ids": [
       1,
       2,
@@ -1103,7 +1085,9 @@
       10,
       11,
       12
-    ]
+    ],
+    "manifest_file": "building_reviews/manifest_b5b30c549fd40ef2f75996c16ac6e5caa0d7668e9c96f423db617a1a1c7ecb83.json",
+    "manifest_sha256": "b5b30c549fd40ef2f75996c16ac6e5caa0d7668e9c96f423db617a1a1c7ecb83"
   },
   "building_reviews": {
     "buildings_review_ad2.png": {
@@ -1111,7 +1095,7 @@
       "sha256": "7f90933e181cfd80bc9ec14ff54016b398853b39968f88c76c1c2aefe55c7740",
       "truth_sha256": "02a944056aa670980171d8e0fa8c8ada049b0cb0bb4859d5ebb1b0a8583c2564",
       "approved": false,
-      "truth_file": "buildings_review_ad2_truth.json",
+      "truth_file": "building_reviews/truth_02a944056aa670980171d8e0fa8c8ada049b0cb0bb4859d5ebb1b0a8583c2564.json",
       "record_ids": [
         13,
         14,
@@ -1119,7 +1103,9 @@
         16,
         17,
         18
-      ]
+      ],
+      "manifest_file": "building_reviews/manifest_48cd6c1df2c717591c51a2ad334a2bf2e90939e678a52928f9c9315f4058d532.json",
+      "manifest_sha256": "48cd6c1df2c717591c51a2ad334a2bf2e90939e678a52928f9c9315f4058d532"
     }
   }
 }

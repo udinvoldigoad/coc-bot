@@ -72,10 +72,12 @@ def test_building_approval_checks_review_truth_and_png_hashes(buildings):
     directory,_=buildings
     sheet=directory/'review.png'
     render_building_review(directory,sheet)
-    truth=directory/config.BUILDING_TRUTH_NAME
-    truth.write_bytes(truth.read_bytes()+b' ')
+    truth=directory/load_labels(directory)['building_review']['truth_file']
+    original_truth=truth.read_bytes()
+    truth.write_bytes(original_truth+b' ')
     with pytest.raises(ValueError,match='truth changed'):
         approve_buildings(directory,review_path=sheet)
+    truth.write_bytes(original_truth)
     render_building_review(directory,sheet)
     path=directory/'AirDefense.png'
     path.write_bytes((directory/'TownHall.png').read_bytes())
@@ -269,10 +271,13 @@ def test_base_005_known_zero_coverage_is_explicit():
 
 
 def test_changed_approved_png_stays_inactive_after_render(tmp_path):
-    for name in ('buildings',):
+    for name in ('buildings','building_reviews'):
         shutil.copytree(config.TEMPLATE_DIR/name,tmp_path/name)
     for name in (config.LABELS_NAME,config.BUILDING_TRUTH_NAME):
         shutil.copy2(config.TEMPLATE_DIR/name,tmp_path/name)
+    original_review=load_labels(tmp_path)['building_review']
+    old_sheet=tmp_path/original_review['image']
+    shutil.copy2(config.DEBUG_DIR/original_review['image'],old_sheet)
     assert len(BuildingMatcher(tmp_path).templates)==12
     render_building_review(tmp_path,tmp_path/'unchanged.png',record_ids=list(range(1,13)))
     assert len(BuildingMatcher(tmp_path).templates)==12
@@ -286,6 +291,9 @@ def test_changed_approved_png_stays_inactive_after_render(tmp_path):
     render_building_review(tmp_path,sheet,record_ids=[1])
     assert len(BuildingMatcher(tmp_path).templates)==11
     assert load_labels(tmp_path)['templates'][labels['templates'].index(first)]['approved'] is False
+    with pytest.raises(ValueError,match='identity changed'):
+        approve_buildings(tmp_path,review_path=old_sheet)
+    assert len(BuildingMatcher(tmp_path).templates)==11
     approve_buildings(tmp_path,review_path=sheet)
     assert len(BuildingMatcher(tmp_path).templates)==12
 
@@ -301,3 +309,41 @@ def test_changed_identity_cannot_reuse_approval(buildings,field,value):
     assert len(BuildingMatcher(directory).templates)==1
     render_building_review(directory,directory/'updated.png')
     assert len(BuildingMatcher(directory).templates)==1
+    with pytest.raises(ValueError,match='identity changed'):
+        approve_buildings(directory,review_path=directory/'review.png')
+    assert len(BuildingMatcher(directory).templates)==1
+    approve_buildings(directory,review_path=directory/'updated.png')
+    assert len(BuildingMatcher(directory).templates)==2
+
+
+def test_overlapping_reviews_validate_their_own_manifest(buildings):
+    directory,_=buildings
+    first,second=directory/'first.png',directory/'second.png'
+    # Allocate stable IDs, then issue two sheets which both contain the AD.
+    render_building_review(directory,directory/'initial.png')
+    render_building_review(directory,first,record_ids=[1])
+    old=load_labels(directory)['building_reviews'][first.name].copy()
+    labels=load_labels(directory)
+    labels['templates'][0]['level']=8
+    write_json(directory/config.LABELS_NAME,labels)
+    render_building_review(directory,second,record_ids=[1,2])
+    assert load_labels(directory)['building_reviews'][first.name]==old
+    with pytest.raises(ValueError,match='identity changed'):
+        approve_buildings(directory,review_path=first)
+    assert BuildingMatcher(directory).templates==[]
+    approve_buildings(directory,review_path=second)
+    assert len(BuildingMatcher(directory).templates)==2
+    with pytest.raises(ValueError,match='identity changed'):
+        approve_buildings(directory,review_path=first)
+
+
+def test_review_manifest_corruption_fails_closed(buildings):
+    directory,_=buildings
+    sheet=directory/'review.png'
+    render_building_review(directory,sheet)
+    review=load_labels(directory)['building_review']
+    path=directory/review['manifest_file']
+    path.write_bytes(path.read_bytes()+b' ')
+    with pytest.raises(ValueError,match='manifest changed'):
+        approve_buildings(directory,review_path=sheet)
+    assert BuildingMatcher(directory).templates==[]

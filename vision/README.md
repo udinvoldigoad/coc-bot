@@ -73,6 +73,15 @@ tanda tangan itu terpisah dari hash proposal. Render ulang hanya memperbarui
 proposal; perubahan byte atau identitas mencabut flag approval tanpa mengganti
 bukti approval lama. Identitas yang berubah setelah render juga tidak bisa
 disetujui tanpa render baru. Approval AD #1-12 yang sama tetap berlaku.
+Setiap lembar memiliki manifest ID->signature tersendiri di
+`templates/building_reviews/manifest_<hash>.json`, terikat hash gambar dan truth
+lembar itu. Truth dan manifest disimpan menurut hash isi dan tidak ditimpa.
+Approval memvalidasi terhadap manifest lembar yang dipilih, sehingga approval
+lembar lama tetap ditolak setelah render scoped baru mengubah proposal global.
+Manifest yang hilang atau rusak ditolak; approve tidak membuat atau memigrasikannya.
+Migrasi satu kali `python -m vision.tools.migrate_building_reviews` memverifikasi
+identitas dan byte terhadap commit a668ded (#1-12 approved) dan 54ae2f5 (#13-18
+pending), tanpa memberikan approval baru atau mengubah gambar review.
 Pengguna kini telah menyetujui 12 template AD (#1-12), 7 grup high dan 5 low.
 Level angka tetap null. TH belum tersedia. Audit offline:
 `python -m vision.tools.audit_buildings` menghasilkan `vision/buildings_audit.json`.

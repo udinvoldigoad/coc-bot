@@ -18,7 +18,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from vision import config
-from vision.building_approval import building_signature
+from vision.building_approval import building_signature,bind_review_manifest,read_review_manifest
 from vision.tools.auto_army import save_png, validate_unit
 from vision.tools.crop_templates import read_image
 from vision.tools.llm_vision import write_json
@@ -172,7 +172,6 @@ def render_building_review(directory: Path, target: Path, classes=None, record_i
         signature=building_signature(record)
         if record.get('approved_signature') != signature:
             record['approved']=False
-        record['reviewed_signature']=signature
         x,y=(i-1)%columns*cw,90+(i-1)//columns*ch
         cv2.putText(sheet,f'#{record["building_review_id"]} {record["label"]} L{record.get("level")}',(x+8,y+24),0,.6,(90,230,255),1)
         cv2.putText(sheet,Path(record['source']).name,(x+8,y+48),0,.5,(210,210,210),1)
@@ -205,9 +204,13 @@ def render_building_review(directory: Path, target: Path, classes=None, record_i
     review=dict(image=target.name,sha256=hashlib.sha256(target.read_bytes()).hexdigest(),
                 truth_sha256=hashlib.sha256(truth_path.read_bytes()).hexdigest(),approved=False,
                 truth_file=truth_path.name,record_ids=[r['building_review_id'] for r in records])
+    bind_review_manifest(directory,review,records)
     if classes or record_ids is not None:
         labels.setdefault('building_reviews',{})[target.name]=review
     else:
+        previous=labels.get('building_review')
+        if previous and previous['image']!=target.name:
+            labels.setdefault('building_reviews',{})[previous['image']]=previous
         labels['building_review']=review
     write_json(directory/config.LABELS_NAME,labels)
     return labels
@@ -216,7 +219,11 @@ def render_building_review(directory: Path, target: Path, classes=None, record_i
 def approve_buildings(directory: Path, corrections=None, review_path=None):
     labels=load_labels(directory)
     path=review_path or config.DEBUG_DIR/'buildings_review.png'
-    review=labels.get('building_reviews',{}).get(path.name,labels.get('building_review',{}))
+    primary=labels.get('building_review',{})
+    review=primary if primary.get('image')==path.name else labels.get('building_reviews',{}).get(path.name,{})
+    if review.get('image')!=path.name:
+        raise ValueError('Unknown building review image.')
+    manifest=read_review_manifest(directory,review)
     if hashlib.sha256(path.read_bytes()).hexdigest()!=review.get('sha256'):
         raise ValueError('Building review image missing or changed.')
     truth_path=directory/review.get('truth_file',config.BUILDING_TRUTH_NAME)
@@ -225,13 +232,16 @@ def approve_buildings(directory: Path, corrections=None, review_path=None):
     records=[r for r in labels['templates'] if r.get('origin')=='auto_buildings']
     if 'record_ids' in review:
         records=[r for r in records if r.get('building_review_id') in review['record_ids']]
+    ids=[str(r['building_review_id']) for r in records]
+    if len(ids)!=len(set(ids)) or set(ids)!=set(manifest['signatures']):
+        raise ValueError('Building review records missing or duplicated.')
     corrections=corrections or {}
     if set(corrections)-{r['building_review_id'] for r in records}:
         raise ValueError('Unknown building review number.')
     for record in records:
         if hashlib.sha256((directory/record['path']).read_bytes()).hexdigest()!=record.get('sha256'):
             raise ValueError('Building template changed after review.')
-        if record.get('reviewed_signature') != building_signature(record):
+        if manifest['signatures'][str(record['building_review_id'])] != building_signature(record):
             raise ValueError('Building identity changed after review.')
         label=corrections.get(record['building_review_id'],record['label'])
         if label not in {'AirDefense','TownHall','reject'}:
