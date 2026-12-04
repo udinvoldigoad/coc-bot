@@ -94,6 +94,12 @@ approval crop tidak membuktikan semua AD telah ditemukan. Precision/recall penuh
 memerlukan anotasi lengkap yang disetujui pengguna, khususnya fixture uji yang
 tidak dipakai sebagai sumber template. Tahap TH sesudah review AD memakai
 `--classes TownHall` (TH9-TH11); entri AD dipertahankan saat tahap itu dijalankan.
+Jika review AD sudah dikirim, gunakan `--classes TownHall --review-out
+vision/debug_out/buildings_review_th.png` agar gambar AD dan nomor lama tetap.
+Truth review lama dibekukan ke snapshot terpisah sebelum kandidat TH ditambahkan.
+Approval masing-masing gambar hanya mengaktifkan template dalam gambar tersebut;
+untuk TH gunakan `review_labels --buildings --approve --out
+vision/debug_out/buildings_review_th.png` setelah pengguna menyetujuinya.
 Runtime memakai grayscale downsample, ScreenProfile.template_scales(), NMS,
 diamond dari core_center boundary, dan pengecualian seluruh area HUD.
 

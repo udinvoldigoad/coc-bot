@@ -83,9 +83,9 @@ class VisionClient:
             except urllib.error.HTTPError as exc:
                 if exc.code not in (429, 500, 502, 503, 504) or attempt == config.LLM_RETRIES:
                     raise VisionModelError(f"9Router HTTP {exc.code}; image request unsuccessful.") from None
-            except (OSError, KeyError, ValueError, TypeError):
+            except (OSError, KeyError, ValueError, TypeError) as exc:
                 if attempt == config.LLM_RETRIES:
-                    raise VisionModelError("9Router returned no valid JSON image response.") from None
+                    raise VisionModelError("9Router returned no valid JSON image response (" + type(exc).__name__ + ").") from None
         raise VisionModelError("9Router image request failed.")
 
 

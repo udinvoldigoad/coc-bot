@@ -120,23 +120,50 @@ def approve(directory: Path, corrections: dict[int, str] | None = None, review_p
     return labels
 
 
-def render_building_review(directory: Path, target: Path) -> dict:
+def preserve_building_review(directory: Path) -> None:
+    """Freeze legacy truth before adding another independently reviewed class."""
+    labels = load_labels(directory)
+    review = labels.get('building_review', {})
+    if review and review.get('truth_file', config.BUILDING_TRUTH_NAME) == config.BUILDING_TRUTH_NAME:
+        path = directory/config.BUILDING_TRUTH_NAME
+        if hashlib.sha256(path.read_bytes()).hexdigest() != review.get('truth_sha256'):
+            raise ValueError('Building truth changed after review.')
+        snapshot = directory/'buildings_truth_ad_review.json'
+        snapshot.write_bytes(path.read_bytes())
+        review['truth_file'] = snapshot.name
+        review['record_ids'] = [r['building_review_id'] for r in labels['templates']
+                                if r.get('origin') == 'auto_buildings']
+        write_json(directory/config.LABELS_NAME, labels)
+
+
+def render_building_review(directory: Path, target: Path, classes=None) -> dict:
     """One scoped sheet: templates, surrounding context, and every truth proposal."""
     labels=load_labels(directory)
     records=[r for r in labels['templates'] if r.get('origin')=='auto_buildings']
+    if classes:
+        records=[r for r in records if r['label'] in classes]
     truth_path=directory/config.BUILDING_TRUTH_NAME
     truth=json.loads(truth_path.read_text(encoding='utf-8'))
+    if classes:
+        truth=dict(truth,fixtures=[dict(f,buildings=[r for r in f['buildings'] if r['label'] in classes])
+                                  for f in truth['fixtures']])
+        truth['fixtures']=[f for f in truth['fixtures'] if f['buildings']]
+        truth_path=directory/f'{target.stem}_truth.json'
+        write_json(truth_path,truth)
+    next_id=max((r.get('building_review_id',0) for r in labels['templates']),default=0)+1
     columns,cw,ch=3,480,280
     height=90+math.ceil(len(records)/columns)*ch+math.ceil(len(truth['fixtures'])/columns)*300
     sheet=np.full((height,columns*cw,3),24,np.uint8)
     cv2.putText(sheet,'BUILDING REVIEW - pending explicit user approval',(15,30),0,.8,(255,255,255),2)
     cv2.putText(sheet,'Templates + source context. Bottom: candidate positions (not exhaustive ground truth).',(15,62),0,.53,(180,210,240),1)
     for i,record in enumerate(records,1):
-        record['building_review_id']=i
+        if 'building_review_id' not in record:
+            record['building_review_id']=next_id
+            next_id+=1
         path=directory/record['path']
         record['sha256']=hashlib.sha256(path.read_bytes()).hexdigest()
         x,y=(i-1)%columns*cw,90+(i-1)//columns*ch
-        cv2.putText(sheet,f'#{i} {record["label"]} L{record.get("level")}',(x+8,y+24),0,.6,(90,230,255),1)
+        cv2.putText(sheet,f'#{record["building_review_id"]} {record["label"]} L{record.get("level")}',(x+8,y+24),0,.6,(90,230,255),1)
         cv2.putText(sheet,Path(record['source']).name,(x+8,y+48),0,.5,(210,210,210),1)
         crop=read_image(path)
         ratio=min(130/crop.shape[1],175/crop.shape[0])
@@ -164,22 +191,29 @@ def render_building_review(directory: Path, target: Path) -> dict:
         source=cv2.resize(source,(480,216),interpolation=cv2.INTER_AREA)
         sheet[y+35:y+251,x:x+480]=source
     save_png(target,sheet)
-    labels['building_review']=dict(image=target.name,sha256=hashlib.sha256(target.read_bytes()).hexdigest(),
-                                   truth_sha256=hashlib.sha256(truth_path.read_bytes()).hexdigest(),approved=False)
+    review=dict(image=target.name,sha256=hashlib.sha256(target.read_bytes()).hexdigest(),
+                truth_sha256=hashlib.sha256(truth_path.read_bytes()).hexdigest(),approved=False,
+                truth_file=truth_path.name,record_ids=[r['building_review_id'] for r in records])
+    if classes:
+        labels.setdefault('building_reviews',{})[target.name]=review
+    else:
+        labels['building_review']=review
     write_json(directory/config.LABELS_NAME,labels)
     return labels
 
 
 def approve_buildings(directory: Path, corrections=None, review_path=None):
     labels=load_labels(directory)
-    review=labels.get('building_review',{})
     path=review_path or config.DEBUG_DIR/'buildings_review.png'
+    review=labels.get('building_reviews',{}).get(path.name,labels.get('building_review',{}))
     if hashlib.sha256(path.read_bytes()).hexdigest()!=review.get('sha256'):
         raise ValueError('Building review image missing or changed.')
-    truth_path=directory/config.BUILDING_TRUTH_NAME
+    truth_path=directory/review.get('truth_file',config.BUILDING_TRUTH_NAME)
     if hashlib.sha256(truth_path.read_bytes()).hexdigest()!=review.get('truth_sha256'):
         raise ValueError('Building truth changed after review.')
     records=[r for r in labels['templates'] if r.get('origin')=='auto_buildings']
+    if 'record_ids' in review:
+        records=[r for r in records if r.get('building_review_id') in review['record_ids']]
     corrections=corrections or {}
     if set(corrections)-{r['building_review_id'] for r in records}:
         raise ValueError('Unknown building review number.')
@@ -197,18 +231,21 @@ def approve_buildings(directory: Path, corrections=None, review_path=None):
             record['category']='defense' if label=='AirDefense' else 'town_hall'
     # Global legacy approval is untouched: building approval is a separate scope.
     review['approved']=True
-    truth=json.loads(truth_path.read_text(encoding='utf-8'))
-    truth['approved']=True
-    truth['review_sha256']=review['sha256']
+    # Snapshot bytes remain immutable, so other pending approvals stay valid.
+    canonical_path=directory/config.BUILDING_TRUTH_NAME
+    truth=json.loads(canonical_path.read_text(encoding='utf-8'))
     for fixture in truth['fixtures']:
         for candidate in fixture['buildings']:
             match=next((r for r in records if any(m['source']==candidate['source'] and m['roi']==candidate['roi']
                         for m in r.get('members',[r]))),None)
-            candidate['approved']=bool(match and match['approved'])
+            if not match:
+                continue
+            candidate['approved']=bool(match['approved'])
             if match and match['approved']:
                 candidate['label']=match['label']
                 candidate['level']=match.get('level')
-    write_json(truth_path,truth)
+    truth['approved']=all(c.get('approved',False) for f in truth['fixtures'] for c in f['buildings'])
+    write_json(canonical_path,truth)
     write_json(directory/config.LABELS_NAME,labels)
     return labels
 

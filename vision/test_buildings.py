@@ -16,6 +16,7 @@ from vision.tools.auto_buildings import numbered_grid,prepare_candidates
 from vision.tools.crop_templates import read_image
 from vision.tools.llm_vision import write_json
 from vision.tools.review_labels import approve_buildings,render_building_review,load_labels
+from vision.tools.review_labels import preserve_building_review
 
 
 @pytest.fixture
@@ -144,6 +145,35 @@ def test_town_hall_preparation_preserves_prior_ad_approval(buildings,monkeypatch
     assert next(r for r in labels['templates'] if r['label']=='AirDefense')['approved'] is True
     assert next(r for r in labels['templates'] if r['label']=='TownHall')['approved'] is False
     assert [label for label,_,_ in BuildingMatcher(directory).templates]==['AirDefense']
+
+
+@pytest.mark.parametrize('town_first',[True,False])
+def test_separate_reviews_keep_numbers_hashes_and_approval_scopes(buildings,town_first):
+    directory,_=buildings
+    # Simulate the already-issued AD sheet before introducing the TH candidate.
+    labels=load_labels(directory)
+    town=labels['templates'].pop()
+    write_json(directory/config.LABELS_NAME,labels)
+    ad_sheet=directory/'buildings_review.png'
+    render_building_review(directory,ad_sheet)
+    original=ad_sheet.read_bytes()
+    preserve_building_review(directory)
+    labels=load_labels(directory)
+    labels['templates'].append(town)
+    write_json(directory/config.LABELS_NAME,labels)
+    th_sheet=directory/'buildings_review_th.png'
+    render_building_review(directory,th_sheet,classes=['TownHall'])
+    labels=load_labels(directory)
+    assert [r['building_review_id'] for r in labels['templates']]==[1,2]
+    assert ad_sheet.read_bytes()==original
+    first,second=(th_sheet,ad_sheet) if town_first else (ad_sheet,th_sheet)
+    approve_buildings(directory,review_path=first)
+    labels=load_labels(directory)
+    assert sum(r['approved'] for r in labels['templates'])==1
+    approve_buildings(directory,review_path=second)
+    assert all(r['approved'] for r in load_labels(directory)['templates'])
+    assert all(c['approved'] for f in json.loads((directory/config.BUILDING_TRUTH_NAME).read_text())['fixtures']
+               for c in f['buildings'])
 
 
 @pytest.mark.parametrize('name',['base_001.png','base_002.png','base_003.png'])

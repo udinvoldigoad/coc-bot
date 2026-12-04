@@ -57,7 +57,7 @@ def confirm_crops(records,client):
     return accepted
 
 
-def prepare_candidates(results,client,output=config.TEMPLATE_DIR,classes=None):
+def prepare_candidates(results,client,output=config.TEMPLATE_DIR,classes=None,review_path=None):
     records=confirm_crops([r for result in results for r in result['buildings']],client)
     templates=[]
     for label in sorted({r['label'] for r in records}):
@@ -85,7 +85,9 @@ def prepare_candidates(results,client,output=config.TEMPLATE_DIR,classes=None):
                                       sha256=hashlib.sha256((output/relative).read_bytes()).hexdigest()))
     if not templates:
         raise ValueError('No confirmed building crops; review grid/model or add fixtures.')
-    from vision.tools.review_labels import load_labels,render_building_review
+    from vision.tools.review_labels import load_labels,render_building_review,preserve_building_review
+    if review_path is not None:
+        preserve_building_review(output)
     labels=load_labels(output)
     scope=set(classes or {r['label'] for r in records})
     old=[r for r in labels['templates'] if r.get('origin')!='auto_buildings' or r['label'] not in scope]
@@ -101,7 +103,8 @@ def prepare_candidates(results,client,output=config.TEMPLATE_DIR,classes=None):
         fixture['complete']=False
     truth=dict(approved=False,fixtures=list(fixtures.values()))
     write_json(output/config.BUILDING_TRUTH_NAME,truth)
-    render_building_review(output,config.DEBUG_DIR/'buildings_review.png')
+    render_building_review(output,review_path or config.DEBUG_DIR/'buildings_review.png',
+                           classes=classes if review_path else None)
     print(f'Review ready: {len(templates)} templates from {len(records)} confirmed candidates. Approval pending.',flush=True)
     return templates
 
@@ -186,6 +189,7 @@ def main(argv=None):
     parser.add_argument('--limit',type=int)
     parser.add_argument('--workers',type=int,default=2)
     parser.add_argument('--scan-only',action='store_true')
+    parser.add_argument('--review-out',type=Path,help='Separate scoped sheet; preserves prior review numbers and image.')
     args=parser.parse_args(argv)
     paths=fixture_paths(args.fixtures)
     if not paths:
@@ -202,7 +206,7 @@ def main(argv=None):
         results=list(pool.map(work,paths[:args.limit]))
     write_json(config.DEBUG_DIR/'building_candidates.json',dict(fixtures=results,approved=False))
     if not args.scan_only:
-        prepare_candidates(results,client,classes=args.classes)
+        prepare_candidates(results,client,classes=args.classes,review_path=args.review_out)
     return 0
 
 
