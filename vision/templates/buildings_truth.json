@@ -1,0 +1,269 @@
+{
+  "approved": false,
+  "fixtures": [
+    {
+      "source": "base_001.png",
+      "buildings": [
+        {
+          "label": "AirDefense",
+          "level": null,
+          "center": [
+            975,
+            425
+          ],
+          "roi": [
+            952,
+            396,
+            46,
+            58
+          ],
+          "source": "tests/fixtures/bases/base_001.png",
+          "source_size": [
+            2400,
+            1080
+          ],
+          "approved": false
+        },
+        {
+          "label": "AirDefense",
+          "level": null,
+          "center": [
+            1435,
+            435
+          ],
+          "roi": [
+            1412,
+            406,
+            46,
+            58
+          ],
+          "source": "tests/fixtures/bases/base_001.png",
+          "source_size": [
+            2400,
+            1080
+          ],
+          "approved": false
+        },
+        {
+          "label": "AirDefense",
+          "level": null,
+          "center": [
+            1205,
+            745
+          ],
+          "roi": [
+            1182,
+            716,
+            46,
+            58
+          ],
+          "source": "tests/fixtures/bases/base_001.png",
+          "source_size": [
+            2400,
+            1080
+          ],
+          "approved": false
+        }
+      ],
+      "complete": false
+    },
+    {
+      "source": "base_002.png",
+      "buildings": [
+        {
+          "label": "AirDefense",
+          "level": null,
+          "center": [
+            795,
+            365
+          ],
+          "roi": [
+            772,
+            336,
+            46,
+            58
+          ],
+          "source": "tests/fixtures/bases/base_002.png",
+          "source_size": [
+            2400,
+            1080
+          ],
+          "approved": false
+        },
+        {
+          "label": "AirDefense",
+          "level": null,
+          "center": [
+            1145,
+            365
+          ],
+          "roi": [
+            1122,
+            336,
+            46,
+            58
+          ],
+          "source": "tests/fixtures/bases/base_002.png",
+          "source_size": [
+            2400,
+            1080
+          ],
+          "approved": false
+        }
+      ],
+      "complete": false
+    },
+    {
+      "source": "base_003.png",
+      "buildings": [
+        {
+          "label": "AirDefense",
+          "level": null,
+          "center": [
+            1065,
+            385
+          ],
+          "roi": [
+            1042,
+            356,
+            46,
+            58
+          ],
+          "source": "tests/fixtures/bases/base_003.png",
+          "source_size": [
+            2400,
+            1080
+          ],
+          "approved": false
+        },
+        {
+          "label": "AirDefense",
+          "level": null,
+          "center": [
+            1345,
+            375
+          ],
+          "roi": [
+            1322,
+            346,
+            46,
+            58
+          ],
+          "source": "tests/fixtures/bases/base_003.png",
+          "source_size": [
+            2400,
+            1080
+          ],
+          "approved": false
+        },
+        {
+          "label": "AirDefense",
+          "level": null,
+          "center": [
+            1005,
+            695
+          ],
+          "roi": [
+            982,
+            666,
+            46,
+            58
+          ],
+          "source": "tests/fixtures/bases/base_003.png",
+          "source_size": [
+            2400,
+            1080
+          ],
+          "approved": false
+        },
+        {
+          "label": "AirDefense",
+          "level": null,
+          "center": [
+            1415,
+            695
+          ],
+          "roi": [
+            1392,
+            666,
+            46,
+            58
+          ],
+          "source": "tests/fixtures/bases/base_003.png",
+          "source_size": [
+            2400,
+            1080
+          ],
+          "approved": false
+        }
+      ],
+      "complete": false
+    },
+    {
+      "source": "base_004.png",
+      "buildings": [
+        {
+          "label": "AirDefense",
+          "level": null,
+          "center": [
+            1255,
+            325
+          ],
+          "roi": [
+            1232,
+            296,
+            46,
+            58
+          ],
+          "source": "tests/fixtures/bases/base_004.png",
+          "source_size": [
+            2400,
+            1080
+          ],
+          "approved": false
+        },
+        {
+          "label": "AirDefense",
+          "level": null,
+          "center": [
+            915,
+            425
+          ],
+          "roi": [
+            892,
+            396,
+            46,
+            58
+          ],
+          "source": "tests/fixtures/bases/base_004.png",
+          "source_size": [
+            2400,
+            1080
+          ],
+          "approved": false
+        },
+        {
+          "label": "AirDefense",
+          "level": null,
+          "center": [
+            1435,
+            535
+          ],
+          "roi": [
+            1412,
+            506,
+            46,
+            58
+          ],
+          "source": "tests/fixtures/bases/base_004.png",
+          "source_size": [
+            2400,
+            1080
+          ],
+          "approved": false
+        }
+      ],
+      "complete": false
+    }
+  ]
+}
