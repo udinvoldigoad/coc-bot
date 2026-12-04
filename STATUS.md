@@ -49,6 +49,12 @@ Hasil dry-run HP terakhir (user): `time_to_first_action` 12.3 dtk (target < 15),
 - Vision membaca level TH (label mis. "TownHall10") agar zap per AD tidak selalu asumsi TH11.
 - Main.py: tulis `strategy.last_repairs` ke JSON siklus.
 
+## Log keputusan tanpa user (REVIEWER.md bagian 4)
+
+| Tanggal | Keputusan | Alasan |
+|---|---|---|
+| 2026-12-04 | T12 dijalankan ulang (retry, dispatch ctx_b56874c7b754) di worktree `t12-buildings` dari `ad873a0`, untuk menyiapkan review TH9-TH11 dan kandidat AD tambahan (nomor >= 13). | Urutan task; tidak mengubah review AD 1-12 yang menunggu user, tidak ada label disetujui. |
+
 ## Perintah
 
 ```powershell
