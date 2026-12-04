@@ -101,7 +101,14 @@ NOTE_LABEL_ABBR: dict[str, str] = {"AirDefense": "AD", "TownHall": "TH", "Wizard
 
 LIGHTNING_UNITS: frozenset[str] = frozenset({"lightning"})
 AIR_DEFENSE_LABEL = "AirDefense"
-# Zap per AD. Asumsi TH9-TH11: lightning lvl 6-8 (~330-380 dmg/zap) vs AD lvl 6-8
-# (~1050-1210 HP), jadi 3 zap mematikan/hampir mematikan AD TH9-TH10; TH11 mungkin
-# perlu 4 (atau earthquake). Kalibrasi kalau level diketahui.
-LIGHTNING_PER_AD = 3
+# Zap per AD = ceil(HP AD level maks TH / damage lightning level user), tabel wiki di
+# strategy/game_data.py (sumber + tanggal akses di sana). BELUM DIVERIFIKASI DI LIVE:
+# nilai di bawah dan tabel game_data belum dicek di serangan nyata; ubah flag ke True
+# setelah user konfirmasi. Selama False, log warning satu kali saat dipakai.
+LIGHTNING_AD_VERIFIED_LIVE = False
+# Level Lightning Spell user (terlihat di badge ikon bar army). Manual dulu; nanti bisa
+# dibaca vision dari badge level slot army.
+LIGHTNING_SPELL_LEVEL = 8
+# Level TH musuh tidak diketahui (vision belum memberi level) -> asumsi TH tertinggi rentang
+# target TH9-TH11, supaya zap tidak kurang.
+LIGHTNING_ASSUMED_TH = 11
