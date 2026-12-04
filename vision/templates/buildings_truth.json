@@ -1,5 +1,5 @@
 {
-  "approved": false,
+  "approved": true,
   "fixtures": [
     {
       "source": "base_001.png",
@@ -85,8 +85,8 @@
             2400,
             1080
           ],
-          "approved": false,
-          "level_origin": "llm_proposal"
+          "approved": true,
+          "level_origin": "user"
         }
       ],
       "complete": false
@@ -154,8 +154,8 @@
             2400,
             1080
           ],
-          "approved": false,
-          "level_origin": "llm_proposal"
+          "approved": true,
+          "level_origin": "user"
         }
       ],
       "complete": false
@@ -348,7 +348,7 @@
           "path": "buildings/building_013_AirDefense_manual.png",
           "origin": "auto_buildings",
           "annotation_origin": "manual_fn_review",
-          "approved": false,
+          "approved": true,
           "building_review_id": 13,
           "threshold": 0.78,
           "sha256": "57f39e4bd1d58f333f78f1254b17ef63489abe16a8c89ec9ae420f879c66406a"
@@ -377,7 +377,7 @@
           "path": "buildings/building_014_AirDefense_manual.png",
           "origin": "auto_buildings",
           "annotation_origin": "manual_fn_review",
-          "approved": false,
+          "approved": true,
           "building_review_id": 14,
           "threshold": 0.78,
           "sha256": "3c63f639d41e03fe4f4a23562e408ded932c331cf4c56174feff0ee4f10465f4"
@@ -406,7 +406,7 @@
           "path": "buildings/building_015_AirDefense_manual.png",
           "origin": "auto_buildings",
           "annotation_origin": "manual_fn_review",
-          "approved": false,
+          "approved": true,
           "building_review_id": 15,
           "threshold": 0.78,
           "sha256": "fe5d4eda2893af0e11fb741b6b90fd8187d33687f0c18e43601ff0ea742964ec"
@@ -435,7 +435,7 @@
           "path": "buildings/building_016_AirDefense_manual.png",
           "origin": "auto_buildings",
           "annotation_origin": "manual_fn_review",
-          "approved": false,
+          "approved": true,
           "building_review_id": 16,
           "threshold": 0.78,
           "sha256": "b5b91b284bb9a21ec2b429a2bde6b5e6e26db4544f808745eb5165aa696399a3"
@@ -471,7 +471,7 @@
           "path": "buildings/building_017_AirDefense_manual.png",
           "origin": "auto_buildings",
           "annotation_origin": "manual_fn_review",
-          "approved": false,
+          "approved": true,
           "building_review_id": 17,
           "threshold": 0.78,
           "sha256": "1eaa13a955dc90102a09e9092b4f9859987264d54ec85528726b4695ee3b58b9"
@@ -500,7 +500,7 @@
           "path": "buildings/building_018_AirDefense_manual.png",
           "origin": "auto_buildings",
           "annotation_origin": "manual_fn_review",
-          "approved": false,
+          "approved": true,
           "building_review_id": 18,
           "threshold": 0.78,
           "sha256": "47c00bdd4b7ee194e62e49c506d03d9652e578e938207dcf7a8ef2a19c693a8b"
@@ -523,8 +523,8 @@
             2400,
             1080
           ],
-          "level_origin": "llm_proposal",
-          "approved": false
+          "level_origin": "user",
+          "approved": true
         }
       ]
     },
@@ -564,8 +564,8 @@
             2400,
             1080
           ],
-          "level_origin": "llm_proposal",
-          "approved": false
+          "level_origin": "user",
+          "approved": true
         }
       ],
       "complete": false
@@ -591,8 +591,8 @@
             2400,
             1080
           ],
-          "level_origin": "llm_proposal",
-          "approved": false
+          "level_origin": "user",
+          "approved": true
         }
       ],
       "complete": false

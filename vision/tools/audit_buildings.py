@@ -40,6 +40,45 @@ def timed(call, repeats=5):
     return statistics.median(samples)
 
 
+def benchmark_catalog(vision,baseline,image):
+    """One paired snapshot; constructors excluded, alternate before/after order."""
+    before=lambda:baseline.analyze_base(image)
+    after=lambda:vision.analyze_base(image)
+    before()
+    after()
+    rounds=[]
+    for turn in range(config.BUILDING_BENCHMARK_ROUNDS):
+        samples={'before':[],'after':[]}
+        for sample in range(config.BUILDING_BENCHMARK_SAMPLES):
+            pair=[('before',before),('after',after)]
+            if (turn+sample)%2:
+                pair.reverse()
+            for name,call in pair:
+                start=time.perf_counter()
+                call()
+                samples[name].append(time.perf_counter()-start)
+        b,a=statistics.median(samples['before']),statistics.median(samples['after'])
+        rounds.append(dict(samples=samples,before=b,after=a,delta=a-b))
+    b=statistics.median([v for r in rounds for v in r['samples']['before']])
+    a=statistics.median([v for r in rounds for v in r['samples']['after']])
+    center=vision.analyze_base(image).core_center
+    matcher=timed(lambda:vision.buildings.find(image,ScreenProfile(image.shape[1::-1]),center))
+    return dict(before=b,after=a,delta=a-b,matcher=matcher,rounds=rounds,
+                method='paired alternating order, one warmup per mode; same run only',
+                before_mode='same Vision with building matcher disabled',
+                after_mode='all currently approved building templates enabled',
+                active_templates=len(vision.buildings.templates))
+
+
+def summarize(rows):
+    totals={key:sum(r[key] for r in rows) for key in ('tp','fp','fn')}
+    tp,fp,fn=(totals[k] for k in ('tp','fp','fn'))
+    return dict(totals,precision=tp/(tp+fp) if tp+fp else None,
+                recall=tp/(tp+fn) if tp+fn else None,
+                fixture_sources=[r['source'] for r in rows],
+                status='user-approved complete annotations')
+
+
 def false_negative_candidates(matcher,image,profile,detections,centers):
     """Local best correlations for diagnostics only, never runtime detections."""
     tolerance=config.BUILDING_EVAL_CENTER_TOLERANCE*profile.scale
@@ -77,16 +116,22 @@ def false_negative_candidates(matcher,image,profile,detections,centers):
     return failures
 
 
-def audit(directory: Path = config.TEMPLATE_DIR):
+def audit(directory: Path = config.TEMPLATE_DIR, include_timing=True, include_diagnostics=True):
     vision=Vision(directory)
-    labels=json.loads((directory/config.LABELS_NAME).read_text())
     # Use exactly the accepted runtime records, including byte/hash validation;
     # a TownHall source must never become a training source for AirDefense.
     ad_records=[r for r in vision.buildings.records if r['label']=='AirDefense']
     source_names={Path(r['source']).name for r in ad_records}
+    th_sources={Path(r['source']).name for r in vision.buildings.records if r['label']=='TownHall'}
     approved=json.loads((directory/config.BUILDING_TRUTH_NAME).read_text())
     provisional=json.loads((directory/'buildings_holdout_provisional.json').read_text())
+    if provisional.get('approved'):
+        from vision.tools.review_labels import read_holdout_manifest
+        read_holdout_manifest(directory,provisional,config.DEBUG_DIR)
+        if not provisional.get('review',{}).get('approved'):
+            raise ValueError('Holdout annotations lack explicit review approval.')
     rows=[]
+    town_results=[]
     # Complete provisional annotations supersede incomplete crop proposals;
     # never count a fixture twice when adding pending templates from it.
     fixtures={f['source']:f for f in approved['fixtures']}
@@ -103,33 +148,46 @@ def audit(directory: Path = config.TEMPLATE_DIR):
                          unmatched_detection_meaning='false positive' if fixture.get('complete') else
                          'unmatched proposal; incomplete truth cannot establish a false positive',
                          false_negatives=false_negative_candidates(vision.buildings,image,
-                             ScreenProfile(image.shape[1::-1]),base.defenses,centers),
+                             ScreenProfile(image.shape[1::-1]),base.defenses,centers) if include_diagnostics else [],
                          **metrics,detections=[asdict(d) for d in base.defenses]))
+        known=next((c for f in approved['fixtures'] if f['source']==name for c in f['buildings']
+                    if c['label']=='TownHall' and c.get('approved') and c.get('level_origin')=='user'),None)
+        if known:
+            expected=f'TownHall{known["level"]}'
+            found=base.town_hall
+            near=bool(found and sum((a-b)**2 for a,b in zip(found.bbox.center,known['center']))
+                      <=config.BUILDING_EVAL_CENTER_TOLERANCE**2)
+            town_results.append(dict(source=name,expected_label=expected,template_source=name in th_sources,
+                                     detection=asdict(found) if found else None,
+                                     position_correct=near,correct=bool(near and found.label==expected)))
     # A TH-only proposal fixture has no exhaustive AD annotation; do not count
     # its unmatched AD detections as false positives in the holdout aggregate.
-    held=[r for r in rows if not r['template_source'] and r['complete']]
-    totals={key:sum(r[key] for r in held) for key in ('tp','fp','fn')}
-    tp,fp,fn=(totals[k] for k in ('tp','fp','fn'))
-    totals.update(precision=tp/(tp+fp) if tp+fp else None,recall=tp/(tp+fn) if tp+fn else None,
-                  status='provisional visual annotations; NOT user-approved ground truth')
+    held=[r for r in rows if not r['template_source'] and r['complete'] and r['user_approved']]
+    training=[r for r in rows if r['template_source'] and r['complete'] and r['user_approved']]
+    partial=[r for r in rows if r['template_source'] and not r['complete']]
     image=read_image(config.FIXTURE_DIR/'bases/base_001.png')
     baseline=Vision(directory)
     baseline.buildings.templates=[]
-    before=timed(lambda:baseline.analyze_base(image))
-    after=timed(lambda:vision.analyze_base(image))
-    center=vision.analyze_base(image).core_center
-    match=timed(lambda:vision.buildings.find(image,ScreenProfile(image.shape[1::-1]),center))
+    timing=benchmark_catalog(vision,baseline,image) if include_timing else None
     return dict(center_tolerance_reference_px=config.BUILDING_EVAL_CENTER_TOLERANCE,
                 approved_template_count=len(vision.buildings.templates),fixtures=rows,
                 approved_ad_template_count=len(ad_records),ad_template_sources=sorted(source_names),
                 holdout_fixture_sources=[r['source'] for r in held],
-                holdout_provisional=totals,
-                timing_seconds=dict(before=before,after=after,delta=after-before,matcher=match),
-                limitations=['Source annotations are approved candidates, not an exhaustive census.',
-                             'Holdout annotations are agent visual audit only; user validation pending.',
-                             ('Town Hall templates are available as pending proposals; runtime TH accuracy is not measured.'
-                              if any(r.get('label')=='TownHall' and not r.get('approved') for r in labels['templates'])
-                              else 'Runtime Town Hall accuracy is not measured by this AirDefense audit.')])
+                holdout=summarize(held),in_sample_complete=summarize(training),
+                in_sample_candidates=dict(fixture_sources=[r['source'] for r in partial],
+                    matched=sum(r['tp'] for r in partial),missed=sum(r['fn'] for r in partial),
+                    unmatched_detections=sum(r['fp'] for r in partial),
+                    status='approved candidates only; unmatched detections are not confirmed false positives'),
+                town_hall=dict(fixtures=town_results,total=len(town_results),
+                    correct=sum(r['correct'] for r in town_results),
+                    accuracy=sum(r['correct'] for r in town_results)/len(town_results) if town_results else None,
+                    independent_fixtures=[r['source'] for r in town_results if not r['template_source']]),
+                timing_seconds=timing,
+                limitations=['One remaining independent AD fixture is too small for a broad generalization claim.',
+                             'Complete in-sample AD fixtures and TH template-source fixtures are training data, not independent validation.',
+                             'Other AD source annotations are approved candidates, not an exhaustive census.',
+                             'User TH labels are evaluated only where explicitly confirmed; unlabelled fixtures have no TH accuracy score.'],
+                proposed_next_annotations='Annotate all visible AD and TH level/center in existing base_008, base_009 and base_012; do not create templates from them before held-out evaluation.')
 
 
 def main(argv=None):

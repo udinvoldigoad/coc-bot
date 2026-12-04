@@ -913,10 +913,11 @@
       "path": "buildings/building_013_AirDefense_manual.png",
       "origin": "auto_buildings",
       "annotation_origin": "manual_fn_review",
-      "approved": false,
+      "approved": true,
       "building_review_id": 13,
       "threshold": 0.78,
-      "sha256": "57f39e4bd1d58f333f78f1254b17ef63489abe16a8c89ec9ae420f879c66406a"
+      "sha256": "57f39e4bd1d58f333f78f1254b17ef63489abe16a8c89ec9ae420f879c66406a",
+      "approved_signature": "36c3afcb882626fa8e9bbc117bd814cbcf415202c40ab8262745bf711db3009d"
     },
     {
       "name": "building_014_AirDefense_manual",
@@ -942,10 +943,11 @@
       "path": "buildings/building_014_AirDefense_manual.png",
       "origin": "auto_buildings",
       "annotation_origin": "manual_fn_review",
-      "approved": false,
+      "approved": true,
       "building_review_id": 14,
       "threshold": 0.78,
-      "sha256": "3c63f639d41e03fe4f4a23562e408ded932c331cf4c56174feff0ee4f10465f4"
+      "sha256": "3c63f639d41e03fe4f4a23562e408ded932c331cf4c56174feff0ee4f10465f4",
+      "approved_signature": "0c39bc5caf21ab3615d375a83b1b7f355128535569fd13189c7b771f978ea368"
     },
     {
       "name": "building_015_AirDefense_manual",
@@ -971,10 +973,11 @@
       "path": "buildings/building_015_AirDefense_manual.png",
       "origin": "auto_buildings",
       "annotation_origin": "manual_fn_review",
-      "approved": false,
+      "approved": true,
       "building_review_id": 15,
       "threshold": 0.78,
-      "sha256": "fe5d4eda2893af0e11fb741b6b90fd8187d33687f0c18e43601ff0ea742964ec"
+      "sha256": "fe5d4eda2893af0e11fb741b6b90fd8187d33687f0c18e43601ff0ea742964ec",
+      "approved_signature": "2c8c3c9e577fca6ebfd62c9a252be269223bc56f9df8b593975fb35be4a281a6"
     },
     {
       "name": "building_016_AirDefense_manual",
@@ -1000,10 +1003,11 @@
       "path": "buildings/building_016_AirDefense_manual.png",
       "origin": "auto_buildings",
       "annotation_origin": "manual_fn_review",
-      "approved": false,
+      "approved": true,
       "building_review_id": 16,
       "threshold": 0.78,
-      "sha256": "b5b91b284bb9a21ec2b429a2bde6b5e6e26db4544f808745eb5165aa696399a3"
+      "sha256": "b5b91b284bb9a21ec2b429a2bde6b5e6e26db4544f808745eb5165aa696399a3",
+      "approved_signature": "9f8b485ff9686a32882d062684c37ed37b56ae09d0726cd70d7adba9edf16630"
     },
     {
       "name": "building_017_AirDefense_manual",
@@ -1029,10 +1033,11 @@
       "path": "buildings/building_017_AirDefense_manual.png",
       "origin": "auto_buildings",
       "annotation_origin": "manual_fn_review",
-      "approved": false,
+      "approved": true,
       "building_review_id": 17,
       "threshold": 0.78,
-      "sha256": "1eaa13a955dc90102a09e9092b4f9859987264d54ec85528726b4695ee3b58b9"
+      "sha256": "1eaa13a955dc90102a09e9092b4f9859987264d54ec85528726b4695ee3b58b9",
+      "approved_signature": "94302316ed519623d18181e04716283a3358ebb5b878b73f492337c1192d7ae9"
     },
     {
       "name": "building_018_AirDefense_manual",
@@ -1058,10 +1063,11 @@
       "path": "buildings/building_018_AirDefense_manual.png",
       "origin": "auto_buildings",
       "annotation_origin": "manual_fn_review",
-      "approved": false,
+      "approved": true,
       "building_review_id": 18,
       "threshold": 0.78,
-      "sha256": "47c00bdd4b7ee194e62e49c506d03d9652e578e938207dcf7a8ef2a19c693a8b"
+      "sha256": "47c00bdd4b7ee194e62e49c506d03d9652e578e938207dcf7a8ef2a19c693a8b",
+      "approved_signature": "2a4639f3b9a90e643bfd2dade59267b3d33dee3ff0de06898e02108cb8a13fd3"
     },
     {
       "label": "TownHall",
@@ -1081,8 +1087,8 @@
         2400,
         1080
       ],
-      "level_origin": "llm_proposal",
-      "approved": false,
+      "level_origin": "user",
+      "approved": true,
       "name": "building_TownHall_L10_001",
       "path": "buildings/building_TownHall_L10_001.png",
       "category": "town_hall",
@@ -1101,7 +1107,8 @@
         }
       ],
       "sha256": "62748a19175b40395308b67f6c6949f59c96352f92f1abdf8c946ef266cf985d",
-      "building_review_id": 19
+      "building_review_id": 19,
+      "approved_signature": "e8c37a72e2f001d9efe989f7a014a17c5013a1467838eb7cfe8e06115d563a36"
     },
     {
       "label": "TownHall",
@@ -1121,8 +1128,8 @@
         2400,
         1080
       ],
-      "level_origin": "llm_proposal",
-      "approved": false,
+      "level_origin": "user",
+      "approved": true,
       "name": "building_TownHall_L10_002",
       "path": "buildings/building_TownHall_L10_002.png",
       "category": "town_hall",
@@ -1141,7 +1148,8 @@
         }
       ],
       "sha256": "79514a816d1e517e1f8f43bb17dcefb59406a86db30723dae805f81f30594c0a",
-      "building_review_id": 20
+      "building_review_id": 20,
+      "approved_signature": "7a490027643794de68e2b23eeca77bed101ede27692813f44cd6648509e8761b"
     },
     {
       "label": "TownHall",
@@ -1161,8 +1169,8 @@
         2400,
         1080
       ],
-      "level_origin": "llm_proposal",
-      "approved": false,
+      "level_origin": "user",
+      "approved": true,
       "name": "building_TownHall_L11_003",
       "path": "buildings/building_TownHall_L11_003.png",
       "category": "town_hall",
@@ -1181,7 +1189,8 @@
         }
       ],
       "sha256": "7652b9b2a7b2ec064a61a3646bcd24d815c0a64b625e0dff7e4a1edd9eab6945",
-      "building_review_id": 21
+      "building_review_id": 21,
+      "approved_signature": "68d586e4453b5a9762baa444fb5ddc5c9947c3115b914f8785da5a55473be28f"
     },
     {
       "label": "TownHall",
@@ -1201,8 +1210,8 @@
         2400,
         1080
       ],
-      "approved": false,
-      "level_origin": "llm_proposal",
+      "approved": true,
+      "level_origin": "user",
       "name": "building_TownHall_L9_004",
       "path": "buildings/building_TownHall_L9_004.png",
       "category": "town_hall",
@@ -1221,7 +1230,8 @@
         }
       ],
       "sha256": "b3411a13db737f8598f5136e66e0b89ee4abfbc2f783c8b5cd61999668beb97a",
-      "building_review_id": 22
+      "building_review_id": 22,
+      "approved_signature": "4b5cdbcb3dc81ddc6dea3e4e20c136ff2b9a59809a569f3d067fb79659d13a6b"
     },
     {
       "label": "TownHall",
@@ -1241,8 +1251,8 @@
         2400,
         1080
       ],
-      "approved": false,
-      "level_origin": "llm_proposal",
+      "approved": true,
+      "level_origin": "user",
       "name": "building_TownHall_L9_005",
       "path": "buildings/building_TownHall_L9_005.png",
       "category": "town_hall",
@@ -1261,7 +1271,8 @@
         }
       ],
       "sha256": "47e2eefd49e507634ac471b185715e6c14ff7275512e0af1e6fb1bb676d3f769",
-      "building_review_id": 23
+      "building_review_id": 23,
+      "approved_signature": "cb96f483b5f1e6ac6082472d1c6c9df463322b23d8682d46f7277e658100ff15"
     }
   ],
   "review_image": "labels_review.png",
@@ -1294,7 +1305,7 @@
       "image": "buildings_review_ad2.png",
       "sha256": "7f90933e181cfd80bc9ec14ff54016b398853b39968f88c76c1c2aefe55c7740",
       "truth_sha256": "02a944056aa670980171d8e0fa8c8ada049b0cb0bb4859d5ebb1b0a8583c2564",
-      "approved": false,
+      "approved": true,
       "truth_file": "building_reviews/truth_02a944056aa670980171d8e0fa8c8ada049b0cb0bb4859d5ebb1b0a8583c2564.json",
       "record_ids": [
         13,
@@ -1311,7 +1322,7 @@
       "image": "buildings_review_th.png",
       "sha256": "a20d24923091b9b75f0d33814c9efec8b665216414c659f980ee08f437e9840a",
       "truth_sha256": "d8b8d538e040f264fb61357325cb84af0db5d5f062f63c491d836f266454ec88",
-      "approved": false,
+      "approved": true,
       "truth_file": "building_reviews/truth_d8b8d538e040f264fb61357325cb84af0db5d5f062f63c491d836f266454ec88.json",
       "record_ids": [
         19,
@@ -1321,7 +1332,14 @@
         23
       ],
       "manifest_file": "building_reviews/manifest_cdaf51b328cdda8432466eea6b63779feae58e7440bac74715d73897b25e2e06.json",
-      "manifest_sha256": "cdaf51b328cdda8432466eea6b63779feae58e7440bac74715d73897b25e2e06"
+      "manifest_sha256": "cdaf51b328cdda8432466eea6b63779feae58e7440bac74715d73897b25e2e06",
+      "user_levels": {
+        "19": 10,
+        "20": 10,
+        "21": 11,
+        "22": 9,
+        "23": 9
+      }
     }
   }
 }

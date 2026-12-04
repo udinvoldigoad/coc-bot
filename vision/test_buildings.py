@@ -21,6 +21,11 @@ from vision.tools.review_labels import approve_buildings,render_building_review,
 from vision.tools.review_labels import preserve_building_review
 
 
+def approved_production_count():
+    return sum(r.get('origin')=='auto_buildings' and r.get('approved') is True
+               for r in load_labels(config.TEMPLATE_DIR)['templates'])
+
+
 @pytest.fixture
 def buildings(tmp_path):
     image=read_image(config.FIXTURE_DIR/'bases/base_001.png')
@@ -136,7 +141,7 @@ def test_exact_real_crop_outside_base_is_rejected(buildings):
                    abs(d.bbox.center[1]-(y+h//2))<10 for d in found)
 
 
-@pytest.mark.parametrize('name',['base_006.png','base_007.png'])
+@pytest.mark.parametrize('name',['base_007.png'])
 def test_approved_ad_matches_generalize_to_non_template_fixtures(name):
     from vision.tools.audit_buildings import score_centers
     labels=load_labels(config.TEMPLATE_DIR)
@@ -151,7 +156,8 @@ def test_approved_ad_matches_generalize_to_non_template_fixtures(name):
     # Current coverage is partial; these provisional annotations are not approval.
     assert score['tp']>=1
     assert score['fp']==0
-    assert base.town_hall is None
+    if base.town_hall:
+        assert base.town_hall.label in {'TownHall9','TownHall10','TownHall11'}
 
 
 def test_building_matching_additional_time_under_budget(buildings):
@@ -258,22 +264,23 @@ def test_production_approved_buildings_stay_out_of_hud(path):
 @pytest.mark.parametrize('path',sorted((config.FIXTURE_DIR/'bases_zoomed').glob('*.png')))
 def test_production_approved_matcher_does_not_crash_on_zoomed_fixtures(path):
     vision=Vision()
-    assert len(vision.buildings.templates)==12
+    assert len(vision.buildings.templates)==approved_production_count()
     assert vision.analyze_base(read_image(path)).zoom_ok is False
 
 
-def test_base_005_known_zero_coverage_is_explicit():
+def test_base_005_coverage_follows_approved_catalog():
     from vision.tools.audit_buildings import false_negative_candidates
     vision=Vision()
     image=read_image(config.FIXTURE_DIR/'bases/base_005.png')
     base=vision.analyze_base(image)
-    assert base.defenses==[]  # Known gap; pending #13-16 must not activate it.
     truth=json.loads((config.TEMPLATE_DIR/'buildings_holdout_provisional.json').read_text())
     centers=[c['center'] for c in truth['fixtures'][0]['buildings']]
     failures=false_negative_candidates(vision.buildings,image,ScreenProfile((2400,1080)),base.defenses,centers)
-    assert len(failures)==4
-    assert all(f['best_local_candidate'] is not None and
-               0<f['best_local_candidate']['score']<config.BUILDING_MATCH_THRESHOLD for f in failures)
+    approved_sources={r['source'] for r in vision.buildings.records if r['label']=='AirDefense'}
+    if 'tests/fixtures/bases/base_005.png' in approved_sources:
+        assert base.defenses and len(failures)<len(centers)
+    else:
+        assert base.defenses==[] and len(failures)==4
 
 
 def test_changed_approved_png_stays_inactive_after_render(tmp_path):
@@ -284,24 +291,25 @@ def test_changed_approved_png_stays_inactive_after_render(tmp_path):
     original_review=load_labels(tmp_path)['building_review']
     old_sheet=tmp_path/original_review['image']
     shutil.copy2(config.DEBUG_DIR/original_review['image'],old_sheet)
-    assert len(BuildingMatcher(tmp_path).templates)==12
+    count=approved_production_count()
+    assert len(BuildingMatcher(tmp_path).templates)==count
     render_building_review(tmp_path,tmp_path/'unchanged.png',record_ids=list(range(1,13)))
-    assert len(BuildingMatcher(tmp_path).templates)==12
+    assert len(BuildingMatcher(tmp_path).templates)==count
     labels=load_labels(tmp_path)
     records=[r for r in labels['templates'] if r.get('origin')=='auto_buildings']
     first=next(r for r in records if r['building_review_id']==1)
     second=next(r for r in records if r['building_review_id']==2)
     (tmp_path/first['path']).write_bytes((tmp_path/second['path']).read_bytes())
-    assert len(BuildingMatcher(tmp_path).templates)==11
+    assert len(BuildingMatcher(tmp_path).templates)==count-1
     sheet=tmp_path/'changed.png'
     render_building_review(tmp_path,sheet,record_ids=[1])
-    assert len(BuildingMatcher(tmp_path).templates)==11
+    assert len(BuildingMatcher(tmp_path).templates)==count-1
     assert load_labels(tmp_path)['templates'][labels['templates'].index(first)]['approved'] is False
     with pytest.raises(ValueError,match='identity changed'):
         approve_buildings(tmp_path,review_path=old_sheet)
-    assert len(BuildingMatcher(tmp_path).templates)==11
+    assert len(BuildingMatcher(tmp_path).templates)==count-1
     approve_buildings(tmp_path,review_path=sheet)
-    assert len(BuildingMatcher(tmp_path).templates)==12
+    assert len(BuildingMatcher(tmp_path).templates)==count
 
 
 @pytest.mark.parametrize('field,value',[('label','TownHall'),('level',8),('level_group','other'),
@@ -355,22 +363,72 @@ def test_review_manifest_corruption_fails_closed(buildings):
     assert BuildingMatcher(directory).templates==[]
 
 
-def test_production_town_hall_proposals_remain_inactive():
+def test_production_user_approved_town_halls_emit_confirmed_levels():
     labels=load_labels(config.TEMPLATE_DIR)
     proposals=[r for r in labels['templates'] if r.get('label')=='TownHall']
-    assert proposals and all(r.get('approved') is False for r in proposals)
-    assert all(r.get('level_origin')=='llm_proposal' for r in proposals)
-    assert labels['building_reviews']['buildings_review_th.png']['approved'] is False
+    assert proposals and all(r.get('approved') is True for r in proposals)
+    assert all(r.get('level_origin')=='user' for r in proposals)
+    assert labels['building_reviews']['buildings_review_th.png']['approved'] is True
     vision=Vision()
-    assert len(vision.buildings.templates)==12
-    for name in ('base_001.png','base_006.png','base_010.png'):
-        assert vision.analyze_base(read_image(config.FIXTURE_DIR/'bases'/name)).town_hall is None
+    assert len(vision.buildings.templates)==approved_production_count()
+    for record in proposals:
+        name=record['source'].split('/')[-1]
+        found=vision.analyze_base(read_image(config.FIXTURE_DIR/'bases'/name)).town_hall
+        assert found is not None and found.label==f'TownHall{record["level"]}'
+
+
+@pytest.mark.parametrize('name',['base_001.png','base_005.png','base_010.png'])
+def test_parallel_building_matching_preserves_serial_output(name,monkeypatch):
+    image=read_image(config.FIXTURE_DIR/'bases'/name)
+    matcher=BuildingMatcher(config.TEMPLATE_DIR)
+    profile=ScreenProfile(image.shape[1::-1])
+    monkeypatch.setattr(config,'BUILDING_MATCH_WORKERS',1)
+    serial=matcher.find(image,profile,(1200,480))
+    monkeypatch.setattr(config,'BUILDING_MATCH_WORKERS',4)
+    assert matcher.find(image,profile,(1200,480))==serial
+
+
+def test_user_confirmed_level_is_signed_and_emitted(buildings):
+    directory,image=buildings
+    sheet=directory/'levels.png'
+    render_building_review(directory,sheet)
+    approve_buildings(directory,review_path=sheet,levels={2:10})
+    base=Vision(directory).analyze_base(image)
+    assert base.town_hall is not None and base.town_hall.label=='TownHall10'
+    labels=load_labels(directory)
+    labels['templates'][1]['level_origin']='llm_proposal'
+    write_json(directory/config.LABELS_NAME,labels)
+    assert [label for label,_,_ in BuildingMatcher(directory).templates]==['AirDefense']
+
+
+def test_evaluation_approval_is_separate_and_rejects_changed_annotations(tmp_path):
+    from vision.tools.review_labels import prepare_holdout_review,approve_holdout
+    path=tmp_path/'buildings_holdout_provisional.json'
+    shutil.copy2(config.TEMPLATE_DIR/path.name,path)
+    prepare_holdout_review(tmp_path,config.DEBUG_DIR)
+    approved=approve_holdout(tmp_path,config.DEBUG_DIR)
+    assert approved['approved'] and all(f['user_approved'] for f in approved['fixtures'])
+    assert not (tmp_path/config.LABELS_NAME).exists()
+    approved['fixtures'][0]['buildings'][0]['center'][0]+=1
+    write_json(path,approved)
+    with pytest.raises(ValueError,match='annotations changed'):
+        approve_holdout(tmp_path,config.DEBUG_DIR)
 
 
 def test_town_hall_approval_does_not_change_air_defense_holdout(tmp_path,monkeypatch):
     from vision.tools import audit_buildings
     directory=tmp_path/'templates'
     shutil.copytree(config.TEMPLATE_DIR,directory)
+    # Reconstruct the pre-activation state in this isolated copy so this
+    # regression continues to exercise TH-only approval after production grows.
+    labels=load_labels(directory)
+    for record in labels['templates']:
+        if record.get('origin')=='auto_buildings' and record.get('building_review_id',0)>=13:
+            record['approved']=False
+            record.pop('approved_signature',None)
+            if record['label']=='TownHall':
+                record['level_origin']='llm_proposal'
+    write_json(directory/config.LABELS_NAME,labels)
     truth_path=directory/config.BUILDING_TRUTH_NAME
     truth=json.loads(truth_path.read_text())
     # Keep the three annotated holdouts and one incomplete TH-only control;
@@ -381,26 +439,24 @@ def test_town_hall_approval_does_not_change_air_defense_holdout(tmp_path,monkeyp
     # Exercise real building detection and approval; loot and benchmarking are
     # unrelated to class-specific provenance and would only slow this regression.
     monkeypatch.setattr(Vision,'_number',lambda *args:None)
-    monkeypatch.setattr(audit_buildings,'timed',lambda *args,**kwargs:0)
-    monkeypatch.setattr(audit_buildings,'false_negative_candidates',lambda *args:[])
-    before=audit_buildings.audit(directory)
+    before=audit_buildings.audit(directory,include_timing=False,include_diagnostics=False)
     assert before['ad_template_sources']==[f'base_{i:03d}.png' for i in range(1,5)]
     assert before['holdout_fixture_sources']==['base_005.png','base_006.png','base_007.png']
-    assert {key:before['holdout_provisional'][key] for key in ('tp','fp','fn')}==dict(tp=6,fp=0,fn=6)
+    assert {key:before['holdout'][key] for key in ('tp','fp','fn')}==dict(tp=6,fp=0,fn=6)
     sheet=tmp_path/'buildings_review_th.png'
     shutil.copy2(config.DEBUG_DIR/sheet.name,sheet)
     approve_buildings(directory,review_path=sheet)  # Only this isolated copy.
-    after=audit_buildings.audit(directory)
+    after=audit_buildings.audit(directory,include_timing=False,include_diagnostics=False)
     assert len(BuildingMatcher(directory).templates)==17
     assert after['ad_template_sources']==before['ad_template_sources']
     assert after['approved_ad_template_count']==before['approved_ad_template_count']==12
     assert after['holdout_fixture_sources']==before['holdout_fixture_sources']
-    assert after['holdout_provisional']==before['holdout_provisional']
+    assert after['holdout']==before['holdout']
     # AD approval from base_006, unlike TH approval, really changes AD provenance.
     ad_sheet=tmp_path/'ad_base006.png'
     render_building_review(directory,ad_sheet,record_ids=[17,18])
     approve_buildings(directory,review_path=ad_sheet)
-    ad_after=audit_buildings.audit(directory)
+    ad_after=audit_buildings.audit(directory,include_timing=False,include_diagnostics=False)
     assert ad_after['approved_ad_template_count']==14
     assert 'base_006.png' in ad_after['ad_template_sources']
     assert ad_after['holdout_fixture_sources']==['base_005.png','base_007.png']

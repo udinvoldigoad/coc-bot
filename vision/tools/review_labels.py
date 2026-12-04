@@ -217,7 +217,7 @@ def render_building_review(directory: Path, target: Path, classes=None, record_i
     return labels
 
 
-def approve_buildings(directory: Path, corrections=None, review_path=None):
+def approve_buildings(directory: Path, corrections=None, review_path=None, levels=None):
     labels=load_labels(directory)
     path=review_path or config.DEBUG_DIR/'buildings_review.png'
     primary=labels.get('building_review',{})
@@ -237,8 +237,11 @@ def approve_buildings(directory: Path, corrections=None, review_path=None):
     if len(ids)!=len(set(ids)) or set(ids)!=set(manifest['signatures']):
         raise ValueError('Building review records missing or duplicated.')
     corrections=corrections or {}
+    levels=levels or {}
     if set(corrections)-{r['building_review_id'] for r in records}:
         raise ValueError('Unknown building review number.')
+    if set(levels)-{r['building_review_id'] for r in records}:
+        raise ValueError('Unknown building level review number.')
     for record in records:
         if hashlib.sha256((directory/record['path']).read_bytes()).hexdigest()!=record.get('sha256'):
             raise ValueError('Building template changed after review.')
@@ -247,15 +250,24 @@ def approve_buildings(directory: Path, corrections=None, review_path=None):
         label=corrections.get(record['building_review_id'],record['label'])
         if label not in {'AirDefense','TownHall','reject'}:
             raise ValueError('Building correction must be AirDefense, TownHall or reject.')
+        if record['building_review_id'] in levels:
+            level=levels[record['building_review_id']]
+            if label!='TownHall' or type(level) is not int or level not in (9,10,11):
+                raise ValueError('User Town Hall level must be 9, 10 or 11.')
     for record in records:
         label=corrections.get(record['building_review_id'],record['label'])
         record['approved']=label!='reject'
         if label!='reject':
             record['label']=label
             record['category']='defense' if label=='AirDefense' else 'town_hall'
+            if record['building_review_id'] in levels:
+                record['level']=levels[record['building_review_id']]
+                record['level_origin']='user'
             record['approved_signature']=building_signature(record)
     # Global legacy approval is untouched: building approval is a separate scope.
     review['approved']=True
+    if levels:
+        review['user_levels']={str(key):value for key,value in levels.items()}
     # Snapshot bytes remain immutable, so other pending approvals stay valid.
     canonical_path=directory/config.BUILDING_TRUTH_NAME
     truth=json.loads(canonical_path.read_text(encoding='utf-8'))
@@ -269,10 +281,76 @@ def approve_buildings(directory: Path, corrections=None, review_path=None):
             if match and match['approved']:
                 candidate['label']=match['label']
                 candidate['level']=match.get('level')
+                if match.get('level_origin')=='user':
+                    candidate['level_origin']='user'
     truth['approved']=all(c.get('approved',False) for f in truth['fixtures'] for c in f['buildings'])
     write_json(canonical_path,truth)
     write_json(directory/config.LABELS_NAME,labels)
     return labels
+
+
+def holdout_annotations(data):
+    return [dict(source=f['source'],complete=f['complete'],
+                 buildings=[dict(label=c['label'],center=c['center']) for c in f['buildings']])
+            for f in data['fixtures']]
+
+
+def prepare_holdout_review(directory: Path, image_dir: Path):
+    """Bind existing numbered overlays and annotations; never approve templates."""
+    from vision.building_approval import immutable_file
+    path=directory/'buildings_holdout_provisional.json'
+    data=json.loads(path.read_text(encoding='utf-8'))
+    images={f'{Path(f["source"]).stem}_holdout_review.png':None for f in data['fixtures']}
+    for name in images:
+        images[name]=hashlib.sha256((image_dir/name).read_bytes()).hexdigest()
+    manifest=dict(fixtures=holdout_annotations(data),images=images)
+    encoded=(json.dumps(manifest,sort_keys=True,indent=2)+'\n').encode()
+    relative,digest=immutable_file(directory,'holdout',encoded)
+    same=data.get('review',{}).get('manifest_sha256')==digest
+    previously_approved=bool(same and data.get('review',{}).get('approved'))
+    data['review']=dict(manifest_file=relative,manifest_sha256=digest,approved=previously_approved)
+    if not same:
+        data['approved']=False
+        for fixture in data['fixtures']:
+            fixture['user_approved']=False
+            for candidate in fixture['buildings']:
+                candidate['approved']=False
+    write_json(path,data)
+
+
+def read_holdout_manifest(directory: Path, data, image_dir: Path):
+    review=data.get('review',{})
+    if not review.get('manifest_file'):
+        raise ValueError('Holdout review manifest is missing.')
+    path=(directory/review['manifest_file']).resolve()
+    if not path.is_relative_to(directory.resolve()):
+        raise ValueError('Holdout manifest outside template directory.')
+    raw=path.read_bytes()
+    if hashlib.sha256(raw).hexdigest()!=review['manifest_sha256']:
+        raise ValueError('Holdout review manifest changed.')
+    manifest=json.loads(raw)
+    if manifest['fixtures']!=holdout_annotations(data):
+        raise ValueError('Holdout annotations changed after review.')
+    for name,digest in manifest['images'].items():
+        if hashlib.sha256((image_dir/name).read_bytes()).hexdigest()!=digest:
+            raise ValueError('Holdout overlay changed after review.')
+    return manifest
+
+
+def approve_holdout(directory: Path, image_dir: Path):
+    path=directory/'buildings_holdout_provisional.json'
+    data=json.loads(path.read_text(encoding='utf-8'))
+    read_holdout_manifest(directory,data,image_dir)
+    review=data['review']
+    data['approved']=True
+    data['annotation_origin']='user_confirmed_visual_annotations'
+    review['approved']=True
+    for fixture in data['fixtures']:
+        fixture['user_approved']=True
+        for candidate in fixture['buildings']:
+            candidate['approved']=True
+    write_json(path,data)
+    return data
 
 
 def main(argv=None):
@@ -282,11 +360,21 @@ def main(argv=None):
     parser.add_argument("--approve",action="store_true",help="Use ONLY after user explicitly approves the displayed sheet.")
     parser.add_argument("--buildings",action="store_true",help="Review/approve the independent building scope.")
     parser.add_argument("--correct",action="append",default=[],metavar="NUMBER=NAME")
+    parser.add_argument('--level',action='append',default=[],metavar='NUMBER=LEVEL',help='Explicit user-confirmed Town Hall levels.')
+    parser.add_argument('--prepare-holdout-review',action='store_true')
+    parser.add_argument('--approve-holdout',action='store_true')
     args=parser.parse_args(argv)
+    if args.prepare_holdout_review:
+        prepare_holdout_review(args.templates,config.DEBUG_DIR)
+        return 0
+    if args.approve_holdout:
+        approve_holdout(args.templates,config.DEBUG_DIR)
+        return 0
     if args.approve:
         corrections={int(item.split("=",1)[0]):item.split("=",1)[1] for item in args.correct}
         if args.buildings:
-            approve_buildings(args.templates,corrections,None if args.out==config.DEBUG_DIR/'labels_review.png' else args.out)
+            levels={int(item.split('=',1)[0]):int(item.split('=',1)[1]) for item in args.level}
+            approve_buildings(args.templates,corrections,None if args.out==config.DEBUG_DIR/'labels_review.png' else args.out,levels)
         else:
             approve(args.templates,corrections,args.out)
     else:

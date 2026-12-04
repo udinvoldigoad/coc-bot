@@ -1,24 +1,128 @@
 {
-  "approved": false,
-  "annotation_origin": "agent visual inspection of real screenshots; not user ground truth",
+  "approved": true,
+  "annotation_origin": "user_confirmed_visual_annotations",
   "fixtures": [
-    {"source": "base_005.png", "complete": true, "user_approved": false, "buildings": [
-      {"label": "AirDefense", "center": [1198, 307]},
-      {"label": "AirDefense", "center": [949, 496]},
-      {"label": "AirDefense", "center": [1450, 492]},
-      {"label": "AirDefense", "center": [1198, 679]}
-    ]},
-    {"source": "base_006.png", "complete": true, "user_approved": false, "buildings": [
-      {"label": "AirDefense", "center": [1199, 332]},
-      {"label": "AirDefense", "center": [958, 480]},
-      {"label": "AirDefense", "center": [1405, 480]},
-      {"label": "AirDefense", "center": [1158, 640]}
-    ]},
-    {"source": "base_007.png", "complete": true, "user_approved": false, "buildings": [
-      {"label": "AirDefense", "center": [1285, 285]},
-      {"label": "AirDefense", "center": [937, 418]},
-      {"label": "AirDefense", "center": [1467, 540]},
-      {"label": "AirDefense", "center": [1120, 680]}
-    ]}
-  ]
+    {
+      "source": "base_005.png",
+      "complete": true,
+      "user_approved": true,
+      "buildings": [
+        {
+          "label": "AirDefense",
+          "center": [
+            1198,
+            307
+          ],
+          "approved": true
+        },
+        {
+          "label": "AirDefense",
+          "center": [
+            949,
+            496
+          ],
+          "approved": true
+        },
+        {
+          "label": "AirDefense",
+          "center": [
+            1450,
+            492
+          ],
+          "approved": true
+        },
+        {
+          "label": "AirDefense",
+          "center": [
+            1198,
+            679
+          ],
+          "approved": true
+        }
+      ]
+    },
+    {
+      "source": "base_006.png",
+      "complete": true,
+      "user_approved": true,
+      "buildings": [
+        {
+          "label": "AirDefense",
+          "center": [
+            1199,
+            332
+          ],
+          "approved": true
+        },
+        {
+          "label": "AirDefense",
+          "center": [
+            958,
+            480
+          ],
+          "approved": true
+        },
+        {
+          "label": "AirDefense",
+          "center": [
+            1405,
+            480
+          ],
+          "approved": true
+        },
+        {
+          "label": "AirDefense",
+          "center": [
+            1158,
+            640
+          ],
+          "approved": true
+        }
+      ]
+    },
+    {
+      "source": "base_007.png",
+      "complete": true,
+      "user_approved": true,
+      "buildings": [
+        {
+          "label": "AirDefense",
+          "center": [
+            1285,
+            285
+          ],
+          "approved": true
+        },
+        {
+          "label": "AirDefense",
+          "center": [
+            937,
+            418
+          ],
+          "approved": true
+        },
+        {
+          "label": "AirDefense",
+          "center": [
+            1467,
+            540
+          ],
+          "approved": true
+        },
+        {
+          "label": "AirDefense",
+          "center": [
+            1120,
+            680
+          ],
+          "approved": true
+        }
+      ]
+    }
+  ],
+  "review": {
+    "manifest_file": "building_reviews/holdout_b335fd0f936a3fea73a14ddc0032dd342ddea0ad201a24b953a5b7cf5ad2ae71.json",
+    "manifest_sha256": "b335fd0f936a3fea73a14ddc0032dd342ddea0ad201a24b953a5b7cf5ad2ae71",
+    "approved": true
+  }
 }

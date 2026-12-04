@@ -1,0 +1,111 @@
+{
+  "fixtures": [
+    {
+      "buildings": [
+        {
+          "center": [
+            1198,
+            307
+          ],
+          "label": "AirDefense"
+        },
+        {
+          "center": [
+            949,
+            496
+          ],
+          "label": "AirDefense"
+        },
+        {
+          "center": [
+            1450,
+            492
+          ],
+          "label": "AirDefense"
+        },
+        {
+          "center": [
+            1198,
+            679
+          ],
+          "label": "AirDefense"
+        }
+      ],
+      "complete": true,
+      "source": "base_005.png"
+    },
+    {
+      "buildings": [
+        {
+          "center": [
+            1199,
+            332
+          ],
+          "label": "AirDefense"
+        },
+        {
+          "center": [
+            958,
+            480
+          ],
+          "label": "AirDefense"
+        },
+        {
+          "center": [
+            1405,
+            480
+          ],
+          "label": "AirDefense"
+        },
+        {
+          "center": [
+            1158,
+            640
+          ],
+          "label": "AirDefense"
+        }
+      ],
+      "complete": true,
+      "source": "base_006.png"
+    },
+    {
+      "buildings": [
+        {
+          "center": [
+            1285,
+            285
+          ],
+          "label": "AirDefense"
+        },
+        {
+          "center": [
+            937,
+            418
+          ],
+          "label": "AirDefense"
+        },
+        {
+          "center": [
+            1467,
+            540
+          ],
+          "label": "AirDefense"
+        },
+        {
+          "center": [
+            1120,
+            680
+          ],
+          "label": "AirDefense"
+        }
+      ],
+      "complete": true,
+      "source": "base_007.png"
+    }
+  ],
+  "images": {
+    "base_005_holdout_review.png": "f2e0d798066770791667219ef4bf30bf0a7db413c10801294f8b43754c0b6c6a",
+    "base_006_holdout_review.png": "2dbfe4fe1cd720c88bfa3dd35c49ea4ff54fc7c81f23575e0acfbb9bbc4fd57c",
+    "base_007_holdout_review.png": "58529365ada2df26a0054a7c11983a3af7131bf29d8ab7f32b76ccc2db60649a"
+  }
+}

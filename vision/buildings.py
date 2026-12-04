@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from functools import lru_cache
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 from pathlib import Path
@@ -58,7 +59,10 @@ class BuildingMatcher:
             gray = cv2.cvtColor(read_image(path),cv2.COLOR_BGR2GRAY)
             if gray.std() < 1:
                 continue
-            self.templates.append((record['label'],gray,float(record.get('threshold',config.BUILDING_MATCH_THRESHOLD))))
+            label=record['label']
+            if label=='TownHall' and record.get('level_origin')=='user' and record.get('level') in (9,10,11):
+                label=f'TownHall{record["level"]}'
+            self.templates.append((label,gray,float(record.get('threshold',config.BUILDING_MATCH_THRESHOLD))))
             self.records.append(record)
 
     @lru_cache(maxsize=32)
@@ -90,11 +94,12 @@ class BuildingMatcher:
         gray=cv2.cvtColor(image[y:b,x:r],cv2.COLOR_BGR2GRAY)
         gray=cv2.resize(gray,None,fx=sample,fy=sample,interpolation=cv2.INTER_AREA)
         masks=hud_rectangles(profile)
-        found=[]
-        for label,patch,threshold in self._scaled(tuple(profile.template_scales())):
+        def match_patch(item):
+            label,patch,threshold=item
+            found=[]
             h,w=patch.shape
             if h>gray.shape[0] or w>gray.shape[1]:
-                continue
+                return found
             scores=cv2.matchTemplate(gray,patch,cv2.TM_CCOEFF_NORMED)
             peaks=(scores>=threshold)&(scores==cv2.dilate(scores,None))
             ys,xs=np.where(peaks)
@@ -109,6 +114,16 @@ class BuildingMatcher:
                 if any(box.x<c and box.x+box.w>a and box.y<d and box.y+box.h>b0 for a,b0,c,d in masks):
                     continue
                 found.append(Detection(label,box,float(np.clip(scores[py,px],0,1))))
+            return found
+        patches=self._scaled(tuple(profile.template_scales()))
+        if config.BUILDING_MATCH_WORKERS<=1:
+            groups=map(match_patch,patches)
+            found=[d for group in groups for d in group]
+        else:
+            # Native OpenCV releases the GIL; each task owns its score array.
+            # Ordered map preserves serial NMS tie order and confidence values.
+            with ThreadPoolExecutor(max_workers=config.BUILDING_MATCH_WORKERS) as pool:
+                found=[d for group in pool.map(match_patch,patches) for d in group]
         kept=nms(found)
-        town_hall=next((d for d in kept if d.label=='TownHall'),None)
+        town_hall=next((d for d in kept if d.label.startswith('TownHall')),None)
         return town_hall,[d for d in kept if d.label=='AirDefense']
