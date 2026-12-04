@@ -15,7 +15,7 @@ from core.contracts import ArmySlot, BaseAnalysis, BBox, Corner, Detection, Loot
 from vision import config
 from vision.boundary import analyze_boundary
 from vision.buildings import BuildingMatcher
-from vision.matching import TemplateMatcher, nms
+from vision.matching import TemplateMatcher, nms, overlap
 from vision.tools.auto_army import bottom_center
 
 
@@ -107,13 +107,20 @@ class Vision:
         cards = self._cards(img, profile, region)
         found = self.matcher.find(img, profile, categories, region)
         slots: list[ArmySlot] = []
-        used: set[BBox] = set()
+        used: list[BBox] = []
         for template, detection in found:
             cx, cy = detection.bbox.center
             card = next((b for b in cards if b.x <= cx < b.x + b.w and b.y <= cy < b.y + b.h), None)
-            if card is None or card in used:
+            if card is None:
+                # Art/crowns can break the Canny outline despite a strong icon
+                # match. Recover the column from that icon, anchored to the bar.
+                width = max(1, round(config.ARMY_SLOT_WIDTH * profile.scale))
+                height = max(1, round(config.ARMY_SLOT_HEIGHT * profile.scale))
+                card = BBox(cx - width // 2, region.y, width, height)
+            if any(overlap(card, previous) > config.NMS_IOU or
+                   previous.x <= cx < previous.x + previous.w for previous in used):
                 continue
-            used.add(card)
+            used.append(card)
             # Header height is anchored to the bar, independent of cropped icon
             # or a partial card contour (common for hero crowns and spell art).
             count_region = BBox(card.x, region.y, card.w, max(1, round(config.ARMY_COUNT_HEIGHT * profile.scale)))

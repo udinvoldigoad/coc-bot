@@ -69,6 +69,9 @@ class TemplateMatcher:
                 continue
             records.append(record)
         for record in records:
+            # Buildings have their own signed approval checks in BuildingMatcher.
+            if record.get("origin") == "auto_buildings":
+                continue
             category = record["category"]
             if category not in config.CATEGORIES:
                 raise ValueError(f"Kategori template tidak dikenal: {category}")
