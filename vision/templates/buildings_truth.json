@@ -66,6 +66,27 @@
           ],
           "approved": true,
           "level_group": "low"
+        },
+        {
+          "label": "TownHall",
+          "level": 9,
+          "center": [
+            1201,
+            501
+          ],
+          "roi": [
+            1154,
+            447,
+            94,
+            108
+          ],
+          "source": "tests/fixtures/bases/base_001.png",
+          "source_size": [
+            2400,
+            1080
+          ],
+          "approved": false,
+          "level_origin": "llm_proposal"
         }
       ],
       "complete": false
@@ -114,6 +135,27 @@
           ],
           "approved": true,
           "level_group": "low"
+        },
+        {
+          "label": "TownHall",
+          "level": 9,
+          "center": [
+            1145,
+            469
+          ],
+          "roi": [
+            1098,
+            415,
+            94,
+            108
+          ],
+          "source": "tests/fixtures/bases/base_002.png",
+          "source_size": [
+            2400,
+            1080
+          ],
+          "approved": false,
+          "level_origin": "llm_proposal"
         }
       ],
       "complete": false
@@ -462,8 +504,103 @@
           "building_review_id": 18,
           "threshold": 0.78,
           "sha256": "47c00bdd4b7ee194e62e49c506d03d9652e578e938207dcf7a8ef2a19c693a8b"
+        },
+        {
+          "label": "TownHall",
+          "level": 10,
+          "center": [
+            1165,
+            475
+          ],
+          "roi": [
+            1118,
+            421,
+            94,
+            108
+          ],
+          "source": "tests/fixtures/bases/base_006.png",
+          "source_size": [
+            2400,
+            1080
+          ],
+          "level_origin": "llm_proposal",
+          "approved": false
         }
       ]
+    },
+    {
+      "source": "base_007.png",
+      "buildings": [],
+      "complete": false
+    },
+    {
+      "source": "base_008.png",
+      "buildings": [],
+      "complete": false
+    },
+    {
+      "source": "base_009.png",
+      "buildings": [],
+      "complete": false
+    },
+    {
+      "source": "base_010.png",
+      "buildings": [
+        {
+          "label": "TownHall",
+          "level": 11,
+          "center": [
+            1145,
+            505
+          ],
+          "roi": [
+            1098,
+            451,
+            94,
+            108
+          ],
+          "source": "tests/fixtures/bases/base_010.png",
+          "source_size": [
+            2400,
+            1080
+          ],
+          "level_origin": "llm_proposal",
+          "approved": false
+        }
+      ],
+      "complete": false
+    },
+    {
+      "source": "base_011.png",
+      "buildings": [
+        {
+          "label": "TownHall",
+          "level": 10,
+          "center": [
+            1245,
+            515
+          ],
+          "roi": [
+            1198,
+            461,
+            94,
+            108
+          ],
+          "source": "tests/fixtures/bases/base_011.png",
+          "source_size": [
+            2400,
+            1080
+          ],
+          "level_origin": "llm_proposal",
+          "approved": false
+        }
+      ],
+      "complete": false
+    },
+    {
+      "source": "base_012.png",
+      "buildings": [],
+      "complete": false
     }
   ]
 }

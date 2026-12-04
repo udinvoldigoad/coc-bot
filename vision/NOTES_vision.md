@@ -4,6 +4,32 @@
 - from vision import Vision menyediakan output kontrak asli. Runtime tidak
   memakai API LLM; 9Router hanya untuk persiapan template offline.
 - T12 memasang deteksi AD/TH yang tetap fail closed sebelum approval bangunan.
+  Perbaikan audit setelah review TH: sumber AD berasal hanya dari record
+  AirDefense yang benar-benar diterima BuildingMatcher, termasuk verifikasi
+  signature, hash PNG, dan validitas crop. Approval TH di salinan sementara
+  mempertahankan holdout AD base_005/006/007 dan TP6 FP0 FN6; approval AD dari
+  base_006 barulah mengecualikan base_006. Tidak ada approval katalog produksi.
+  Snapshot mencantumkan daftar sumber AD, daftar fixture agregat holdout, jumlah
+  AD aktif, dan limitation bahwa TH tersedia sebagai proposal pending dan
+  akurasi runtime TH belum diukur. Filter complete=True tetap dipertahankan.
+  Snapshot audit terbaru: AD aktif 12, sumber base_001..004, holdout lengkap
+  sementara base_005..007, TP6 FP0 FN6; before=0.8241s after=1.1454s delta=0.3213s
+  matcher=0.3719s (5 iterasi median, bukan pengukuran pipeline HP).
+  Validasi perbaikan audit: pytest penuh 559 passed, 1 skipped (202.69s),
+  OPENBLAS_NUM_THREADS=1 dan OMP_NUM_THREADS=1; seluruh approval hanya pada tmp
+  dalam regresi, tidak ada panggilan LLM atau HP pada pekerjaan ini.
+  Lanjutan TH setelah 9Router aktif: probe vision baru tanpa cache lulus.
+  Dua belas fixture awal dipindai memakai grid; konfirmasi menolak crop yang
+  meleset. Pilihan tile bernomor memperbaiki TH9 base_001/002 tanpa menggambar
+  screenshot sintetis. Hasil akhir lima template pending #19-23: TH9=2
+  (base_001/002), TH10=2 (base_006/011), TH11=1 (base_010), semuanya level_origin
+  llm_proposal untuk keputusan pengguna. Review terpisah buildings_review_th.png
+  beserta manifest immutable; PNG terkompresi lossless 1.728.308 byte.
+  Semua 18 record AD dan metadata review AD tetap identik; #1-12 approved,
+  #13-18 pending, anotasi holdout tidak berubah. TownHall runtime tetap None.
+  Pytest penuh: 558 passed, 1 skipped (191.36s), OPENBLAS_NUM_THREADS=1 dan
+  OMP_NUM_THREADS=1. Audit mengabaikan fixture TH-only tanpa anotasi AD lengkap
+  pada agregat holdout; data TH tidak boleh menghasilkan false positive AD semu.
   Perbaikan reviewer P1: approved_signature membekukan byte dan identitas yang
   disetujui; render proposal baru tidak memperbarui bukti approval. AD lama
   dimigrasikan setelah verifikasi hash PNG, review asli, dan snapshot truth.
@@ -36,15 +62,15 @@
   Gambar review AD dan nomornya tidak berubah. Truth review asli dibekukan agar
   review TH terpisah nanti tidak membatalkan persetujuan AD.
   Kandidat bukan ground truth lengkap: buildings_truth.json complete=false.
-  Pengukuran recall penuh belum sah dan tahap TH belum dijalankan.
+  Pengukuran recall penuh belum sah; tahap TH kini menunggu review pengguna.
   Audit holdout sementara base_005..007 (anotasi visual agent, BUKAN approval user):
   TP=6 FP=0 FN=6, precision=1.0 recall=0.5; base_005 tidak terdeteksi sama sekali.
   Lihat buildings_audit.json dan templates/buildings_holdout_provisional.json.
   Angka ini bukan precision/recall terhadap ground truth lengkap yang disetujui user.
   Pengukuran ulang baseline 0.6322s, AD aktif 0.8999s, tambahan 0.2677s;
   matcher 12 template median 0.2942s. Semua timing 5 iterasi pada base_001.
-  TH dan kandidat AD tambahan menunggu 9Router localhost:20128 aktif kembali;
-  koneksi terakhir ditolak WinError 10061. Tidak beralih provider.
+  TH sempat tertunda saat 9Router mati (WinError 10061); kini layanan kembali
+  aktif dan lima kandidat TH sudah disiapkan. Tidak beralih provider.
   Baseline analyze_base (5 iterasi base_001, median) 0.64655 detik pada mesin ini.
 - Pengguna telah menyetujui semua label pada debug_out/labels_review.png.
   templates/labels.json dan seluruh 24 entri approved=true; hash PNG tidak

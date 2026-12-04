@@ -385,7 +385,183 @@
           "confidence": 0.8583384156227112
         }
       ]
+    },
+    {
+      "source": "base_008.png",
+      "template_source": false,
+      "complete": false,
+      "user_approved": false,
+      "unmatched_detection_meaning": "unmatched proposal; incomplete truth cannot establish a false positive",
+      "false_negatives": [],
+      "tp": 0,
+      "fp": 0,
+      "fn": 0,
+      "detections": []
+    },
+    {
+      "source": "base_009.png",
+      "template_source": false,
+      "complete": false,
+      "user_approved": false,
+      "unmatched_detection_meaning": "unmatched proposal; incomplete truth cannot establish a false positive",
+      "false_negatives": [],
+      "tp": 0,
+      "fp": 2,
+      "fn": 0,
+      "detections": [
+        {
+          "label": "AirDefense",
+          "bbox": {
+            "x": 696,
+            "y": 548,
+            "w": 46,
+            "h": 58
+          },
+          "confidence": 0.8410614728927612
+        },
+        {
+          "label": "AirDefense",
+          "bbox": {
+            "x": 1180,
+            "y": 250,
+            "w": 42,
+            "h": 52
+          },
+          "confidence": 0.8073276281356812
+        }
+      ]
+    },
+    {
+      "source": "base_010.png",
+      "template_source": false,
+      "complete": false,
+      "user_approved": false,
+      "unmatched_detection_meaning": "unmatched proposal; incomplete truth cannot establish a false positive",
+      "false_negatives": [],
+      "tp": 0,
+      "fp": 3,
+      "fn": 0,
+      "detections": [
+        {
+          "label": "AirDefense",
+          "bbox": {
+            "x": 814,
+            "y": 454,
+            "w": 46,
+            "h": 58
+          },
+          "confidence": 0.8983150124549866
+        },
+        {
+          "label": "AirDefense",
+          "bbox": {
+            "x": 834,
+            "y": 356,
+            "w": 46,
+            "h": 58
+          },
+          "confidence": 0.8760076761245728
+        },
+        {
+          "label": "AirDefense",
+          "bbox": {
+            "x": 1230,
+            "y": 206,
+            "w": 46,
+            "h": 58
+          },
+          "confidence": 0.7830548882484436
+        }
+      ]
+    },
+    {
+      "source": "base_011.png",
+      "template_source": false,
+      "complete": false,
+      "user_approved": false,
+      "unmatched_detection_meaning": "unmatched proposal; incomplete truth cannot establish a false positive",
+      "false_negatives": [],
+      "tp": 0,
+      "fp": 4,
+      "fn": 0,
+      "detections": [
+        {
+          "label": "AirDefense",
+          "bbox": {
+            "x": 1221,
+            "y": 720,
+            "w": 46,
+            "h": 58
+          },
+          "confidence": 0.8619644045829773
+        },
+        {
+          "label": "AirDefense",
+          "bbox": {
+            "x": 1221,
+            "y": 202,
+            "w": 46,
+            "h": 58
+          },
+          "confidence": 0.8550858497619629
+        },
+        {
+          "label": "AirDefense",
+          "bbox": {
+            "x": 1041,
+            "y": 464,
+            "w": 46,
+            "h": 58
+          },
+          "confidence": 0.8516338467597961
+        },
+        {
+          "label": "AirDefense",
+          "bbox": {
+            "x": 1403,
+            "y": 460,
+            "w": 46,
+            "h": 58
+          },
+          "confidence": 0.8452051877975464
+        }
+      ]
+    },
+    {
+      "source": "base_012.png",
+      "template_source": false,
+      "complete": false,
+      "user_approved": false,
+      "unmatched_detection_meaning": "unmatched proposal; incomplete truth cannot establish a false positive",
+      "false_negatives": [],
+      "tp": 0,
+      "fp": 1,
+      "fn": 0,
+      "detections": [
+        {
+          "label": "AirDefense",
+          "bbox": {
+            "x": 1338,
+            "y": 206,
+            "w": 46,
+            "h": 58
+          },
+          "confidence": 0.9012415409088135
+        }
+      ]
     }
+  ],
+  "approved_ad_template_count": 12,
+  "ad_template_sources": [
+    "base_001.png",
+    "base_002.png",
+    "base_003.png",
+    "base_004.png"
+  ],
+  "holdout_fixture_sources": [
+    "base_005.png",
+    "base_006.png",
+    "base_007.png"
   ],
   "holdout_provisional": {
     "tp": 6,
@@ -396,14 +572,14 @@
     "status": "provisional visual annotations; NOT user-approved ground truth"
   },
   "timing_seconds": {
-    "before": 0.6100274999998874,
-    "after": 0.937925599999744,
-    "delta": 0.32789809999985664,
-    "matcher": 0.3750727999999981
+    "before": 0.8240777999999409,
+    "after": 1.1454214000004868,
+    "delta": 0.32134360000054585,
+    "matcher": 0.3718586000004507
   },
   "limitations": [
     "Source annotations are approved candidates, not an exhaustive census.",
     "Holdout annotations are agent visual audit only; user validation pending.",
-    "Town Hall templates unavailable; TH accuracy cannot be measured."
+    "Town Hall templates are available as pending proposals; runtime TH accuracy is not measured."
   ]
 }

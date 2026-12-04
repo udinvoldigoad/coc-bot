@@ -44,7 +44,9 @@ def confirm_crops(records,client):
             'Classify these numbered Clash of Clans building crops independently. '
             'AirDefense is upright rockets on a compact platform, TownHall is the main building. '
             'Reject grass, traps, towers, other buildings, and crops that cut away most of the building. '
-            'Return ONLY JSON {"crops":[{"id":1,"label":"AirDefense|TownHall|reject","level":7}]}. '
+            'Town Hall levels 9, 10 and 11 are the target range; report the actual visible level '
+            '(including another level if clearly outside that range), rather than forcing a target level. '
+            'Return ONLY JSON {"crops":[{"id":1,"label":"AirDefense|TownHall|reject","level":null}]}. '
             'Use null for uncertain level; do not guess. Include every numbered crop.')
         entries=answer.get('crops',[])
         ids=[entry.get('id') for entry in entries]
@@ -53,7 +55,13 @@ def confirm_crops(records,client):
         for entry in entries:
             record=batch[entry['id']-1]
             if entry.get('label')==record['label']:
-                accepted.append(dict(record,level=entry.get('level'),approved=False))
+                level=entry.get('level')
+                if record['label']=='TownHall':
+                    if level is not None and (type(level) is not int or level not in (9,10,11)):
+                        continue
+                    accepted.append(dict(record,level=level,level_origin='llm_proposal',approved=False))
+                else:
+                    accepted.append(dict(record,level=level,approved=False))
     return accepted
 
 
@@ -125,6 +133,47 @@ def numbered_grid(image, cell):
     return marked, cells
 
 
+def refine_from_tiles(record,client):
+    """Choose an actual crop, avoiding precise coordinate guesses by the model."""
+    image=read_image(config.PACKAGE_DIR.parent/record['source'])
+    profile=ScreenProfile(image.shape[1::-1])
+    radius=config.BUILDING_TILE_GRID_RADIUS
+    step=config.BUILDING_TILE_GRID_STEP*profile.scale
+    bw,bh=(round(d*profile.scale) for d in config.BUILDING_CROP_SIZE[record['label']])
+    cx,cy=record['center']
+    choices=[]
+    for dy in range(-radius,radius+1):
+        for dx in range(-radius,radius+1):
+            x,y=round(cx+dx*step)-bw//2,round(cy+dy*step)-bh//2
+            if x<0 or y<0 or x+bw>image.shape[1] or y+bh>round(config.ARMY_TOP*profile.scale):
+                continue
+            choices.append([x,y,bw,bh])
+    columns=radius*2+1
+    cw,ch=config.BUILDING_TILE_CELL_SIZE
+    sheet=np.full((math.ceil(len(choices)/columns)*ch,columns*cw,3),24,np.uint8)
+    for i,(x,y,w,h) in enumerate(choices):
+        crop=image[y:y+h,x:x+w]
+        ratio=min((cw-12)/w,(ch-40)/h)
+        crop=cv2.resize(crop,None,fx=ratio,fy=ratio,interpolation=cv2.INTER_NEAREST)
+        px,py=i%columns*cw,i//columns*ch
+        sheet[py+35:py+35+crop.shape[0],px+5:px+5+crop.shape[1]]=crop
+        cv2.putText(sheet,str(i+1),(px+5,py+24),0,.65,(255,255,255),1)
+    answer=client.read_json(sheet,
+        'These numbered crops overlap in one real Clash of Clans screenshot. '
+        'Choose the ONE crop that best centers the complete '+record['label']+' building, '
+        'including roof and base, with minimal surrounding buildings. Reject Clan Castle, '
+        'storages and defenses. Return ONLY JSON {"id":1,"label":"'+record['label']+'",'
+        '"level":null}. Report the actual visible level, null if uncertain; '
+        'if no crop contains this building return {"id":null}.')
+    idx=answer.get('id')
+    if idx is None:
+        return None
+    if type(idx) is not int or not 1<=idx<=len(choices) or answer.get('label')!=record['label']:
+        raise ValueError('Invalid numbered crop selection.')
+    x,y,w,h=choices[idx-1]
+    return dict(record,roi=[x,y,w,h],center=[x+w//2,y+h//2],level=answer.get('level'),approved=False)
+
+
 def discover(path, client, classes):
     image = read_image(path)
     profile = ScreenProfile(image.shape[1::-1])
@@ -161,7 +210,7 @@ def discover(path, client, classes):
             'Each small grid cell is numbered. Return the cell at the visual center of that '
             'building (halfway between its highest structure and its base). '
             'AirDefense is upright rockets on a small platform; ignore other defenses. '
-            'Return ONLY JSON {"cell":123,"label":"'+label+'","level":7}. '
+            'Return ONLY JSON {"cell":123,"label":"'+label+'","level":null}. '
             'If this building is absent or ambiguous return {"cell":null}.')
         cell = answer.get('cell')
         if cell is None:
@@ -189,6 +238,7 @@ def main(argv=None):
     parser.add_argument('--limit',type=int)
     parser.add_argument('--workers',type=int,default=2)
     parser.add_argument('--scan-only',action='store_true')
+    parser.add_argument('--refine-tiles',action='store_true',help='Refine proposed centers by choosing numbered actual crops.')
     parser.add_argument('--review-out',type=Path,help='Separate scoped sheet; preserves prior review numbers and image.')
     args=parser.parse_args(argv)
     paths=fixture_paths(args.fixtures)
@@ -199,6 +249,9 @@ def main(argv=None):
     print('Image input verified.',flush=True)
     def work(path):
         result=discover(path,client,args.classes)
+        if args.refine_tiles:
+            refined=[refine_from_tiles(r,client) for r in result['buildings']]
+            result['buildings']=[r for r in refined if r is not None]
         write_json(config.DEBUG_DIR/'building_candidates'/f'{path.stem}_{"_".join(args.classes)}.json',result)
         print(f'{path.name}: TH{result["town_hall_level"]}, {len(result["buildings"])} candidates',flush=True)
         return result

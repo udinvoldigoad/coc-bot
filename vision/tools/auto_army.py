@@ -119,9 +119,10 @@ def validate_unit(result: dict) -> tuple[str, str]:
     return name, kind
 
 
-def save_png(path: Path, image: np.ndarray) -> None:
+def save_png(path: Path, image: np.ndarray, compression: int | None = None) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    ok, encoded = cv2.imencode(".png", image)
+    params=[] if compression is None else [cv2.IMWRITE_PNG_COMPRESSION,compression]
+    ok, encoded = cv2.imencode(".png", image,params)
     if not ok:
         raise OSError("Cannot encode template PNG.")
     path.write_bytes(encoded.tobytes())

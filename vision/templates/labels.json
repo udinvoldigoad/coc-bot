@@ -1062,6 +1062,206 @@
       "building_review_id": 18,
       "threshold": 0.78,
       "sha256": "47c00bdd4b7ee194e62e49c506d03d9652e578e938207dcf7a8ef2a19c693a8b"
+    },
+    {
+      "label": "TownHall",
+      "level": 10,
+      "center": [
+        1245,
+        515
+      ],
+      "roi": [
+        1198,
+        461,
+        94,
+        108
+      ],
+      "source": "tests/fixtures/bases/base_011.png",
+      "source_size": [
+        2400,
+        1080
+      ],
+      "level_origin": "llm_proposal",
+      "approved": false,
+      "name": "building_TownHall_L10_001",
+      "path": "buildings/building_TownHall_L10_001.png",
+      "category": "town_hall",
+      "origin": "auto_buildings",
+      "examples": 1,
+      "threshold": 0.78,
+      "members": [
+        {
+          "source": "tests/fixtures/bases/base_011.png",
+          "roi": [
+            1198,
+            461,
+            94,
+            108
+          ]
+        }
+      ],
+      "sha256": "62748a19175b40395308b67f6c6949f59c96352f92f1abdf8c946ef266cf985d",
+      "building_review_id": 19
+    },
+    {
+      "label": "TownHall",
+      "level": 10,
+      "center": [
+        1165,
+        475
+      ],
+      "roi": [
+        1118,
+        421,
+        94,
+        108
+      ],
+      "source": "tests/fixtures/bases/base_006.png",
+      "source_size": [
+        2400,
+        1080
+      ],
+      "level_origin": "llm_proposal",
+      "approved": false,
+      "name": "building_TownHall_L10_002",
+      "path": "buildings/building_TownHall_L10_002.png",
+      "category": "town_hall",
+      "origin": "auto_buildings",
+      "examples": 1,
+      "threshold": 0.78,
+      "members": [
+        {
+          "source": "tests/fixtures/bases/base_006.png",
+          "roi": [
+            1118,
+            421,
+            94,
+            108
+          ]
+        }
+      ],
+      "sha256": "79514a816d1e517e1f8f43bb17dcefb59406a86db30723dae805f81f30594c0a",
+      "building_review_id": 20
+    },
+    {
+      "label": "TownHall",
+      "level": 11,
+      "center": [
+        1145,
+        505
+      ],
+      "roi": [
+        1098,
+        451,
+        94,
+        108
+      ],
+      "source": "tests/fixtures/bases/base_010.png",
+      "source_size": [
+        2400,
+        1080
+      ],
+      "level_origin": "llm_proposal",
+      "approved": false,
+      "name": "building_TownHall_L11_003",
+      "path": "buildings/building_TownHall_L11_003.png",
+      "category": "town_hall",
+      "origin": "auto_buildings",
+      "examples": 1,
+      "threshold": 0.78,
+      "members": [
+        {
+          "source": "tests/fixtures/bases/base_010.png",
+          "roi": [
+            1098,
+            451,
+            94,
+            108
+          ]
+        }
+      ],
+      "sha256": "7652b9b2a7b2ec064a61a3646bcd24d815c0a64b625e0dff7e4a1edd9eab6945",
+      "building_review_id": 21
+    },
+    {
+      "label": "TownHall",
+      "level": 9,
+      "center": [
+        1145,
+        469
+      ],
+      "roi": [
+        1098,
+        415,
+        94,
+        108
+      ],
+      "source": "tests/fixtures/bases/base_002.png",
+      "source_size": [
+        2400,
+        1080
+      ],
+      "approved": false,
+      "level_origin": "llm_proposal",
+      "name": "building_TownHall_L9_004",
+      "path": "buildings/building_TownHall_L9_004.png",
+      "category": "town_hall",
+      "origin": "auto_buildings",
+      "examples": 1,
+      "threshold": 0.78,
+      "members": [
+        {
+          "source": "tests/fixtures/bases/base_002.png",
+          "roi": [
+            1098,
+            415,
+            94,
+            108
+          ]
+        }
+      ],
+      "sha256": "b3411a13db737f8598f5136e66e0b89ee4abfbc2f783c8b5cd61999668beb97a",
+      "building_review_id": 22
+    },
+    {
+      "label": "TownHall",
+      "level": 9,
+      "center": [
+        1201,
+        501
+      ],
+      "roi": [
+        1154,
+        447,
+        94,
+        108
+      ],
+      "source": "tests/fixtures/bases/base_001.png",
+      "source_size": [
+        2400,
+        1080
+      ],
+      "approved": false,
+      "level_origin": "llm_proposal",
+      "name": "building_TownHall_L9_005",
+      "path": "buildings/building_TownHall_L9_005.png",
+      "category": "town_hall",
+      "origin": "auto_buildings",
+      "examples": 1,
+      "threshold": 0.78,
+      "members": [
+        {
+          "source": "tests/fixtures/bases/base_001.png",
+          "roi": [
+            1154,
+            447,
+            94,
+            108
+          ]
+        }
+      ],
+      "sha256": "47e2eefd49e507634ac471b185715e6c14ff7275512e0af1e6fb1bb676d3f769",
+      "building_review_id": 23
     }
   ],
   "review_image": "labels_review.png",
@@ -1106,6 +1306,22 @@
       ],
       "manifest_file": "building_reviews/manifest_48cd6c1df2c717591c51a2ad334a2bf2e90939e678a52928f9c9315f4058d532.json",
       "manifest_sha256": "48cd6c1df2c717591c51a2ad334a2bf2e90939e678a52928f9c9315f4058d532"
+    },
+    "buildings_review_th.png": {
+      "image": "buildings_review_th.png",
+      "sha256": "a20d24923091b9b75f0d33814c9efec8b665216414c659f980ee08f437e9840a",
+      "truth_sha256": "d8b8d538e040f264fb61357325cb84af0db5d5f062f63c491d836f266454ec88",
+      "approved": false,
+      "truth_file": "building_reviews/truth_d8b8d538e040f264fb61357325cb84af0db5d5f062f63c491d836f266454ec88.json",
+      "record_ids": [
+        19,
+        20,
+        21,
+        22,
+        23
+      ],
+      "manifest_file": "building_reviews/manifest_cdaf51b328cdda8432466eea6b63779feae58e7440bac74715d73897b25e2e06.json",
+      "manifest_sha256": "cdaf51b328cdda8432466eea6b63779feae58e7440bac74715d73897b25e2e06"
     }
   }
 }

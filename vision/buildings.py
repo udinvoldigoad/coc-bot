@@ -40,6 +40,7 @@ def hud_rectangles(profile):
 class BuildingMatcher:
     def __init__(self, directory: Path):
         self.templates = []
+        self.records = []  # Provenance only for templates accepted by all runtime checks.
         path = Path(directory) / config.LABELS_NAME
         catalog = json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
         for record in catalog.get('templates', []):
@@ -58,6 +59,7 @@ class BuildingMatcher:
             if gray.std() < 1:
                 continue
             self.templates.append((record['label'],gray,float(record.get('threshold',config.BUILDING_MATCH_THRESHOLD))))
+            self.records.append(record)
 
     @lru_cache(maxsize=32)
     def _scaled(self, scales: tuple[float,...]):

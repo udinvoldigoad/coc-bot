@@ -83,7 +83,13 @@ Migrasi satu kali `python -m vision.tools.migrate_building_reviews` memverifikas
 identitas dan byte terhadap commit a668ded (#1-12 approved) dan 54ae2f5 (#13-18
 pending), tanpa memberikan approval baru atau mengubah gambar review.
 Pengguna kini telah menyetujui 12 template AD (#1-12), 7 grup high dan 5 low.
-Level angka tetap null. TH belum tersedia. Audit offline:
+Level angka AD tetap null. Lima template TH masih pending pada review terpisah:
+`vision/debug_out/buildings_review_th.png`, nomor #19-23. Usulan LLM: TH9 dua
+(base_001/002), TH10 dua (base_006/011), TH11 satu (base_010). Semua level diberi
+`level_origin=llm_proposal` dan teks proposal pada gambar; pengguna memutuskan
+label/level saat review. Runtime town_hall tetap None sebelum approval TH.
+Review PNG memakai kompresi lossless level 9 (sekitar 1,73 MB).
+Audit AD offline:
 `python -m vision.tools.audit_buildings` menghasilkan `vision/buildings_audit.json`.
 Precision/recall holdout di laporan itu memakai anotasi visual sementara yang
 belum disetujui pengguna; cakupan sumber template juga belum lengkap.
@@ -97,8 +103,11 @@ Review tambahan offline: `vision/debug_out/buildings_review_ad2.png`, nomor
 asli tanpa API dan menolak menimpa review yang sudah ada. Setelah pengguna
 menyetujui gambar tambahan, gunakan `review_labels --buildings --approve --out
 vision/debug_out/buildings_review_ad2.png`; approval anotasi holdout terpisah.
-Audit otomatis mengeluarkan sumber template approved dari holdout; setelah
+Audit AD hanya mengeluarkan sumber template AirDefense approved dan valid dari
+holdout; approval TownHall tidak mengubah sumber atau agregat holdout AD. Setelah
 approval #13-18, base_005/006 tidak boleh diklaim sebagai fixture uji terpisah.
+Snapshot audit memuat `ad_template_sources` dan `holdout_fixture_sources`, serta
+jumlah template AD aktif tersendiri; fixture incomplete tidak masuk agregat.
 Overlay anotasi evaluator permanen: `vision/debug_out/base_005_holdout_review.png`,
 `base_006_holdout_review.png`, `base_007_holdout_review.png` (salinan reviewer).
 
@@ -128,6 +137,9 @@ approval crop tidak membuktikan semua AD telah ditemukan. Precision/recall penuh
 memerlukan anotasi lengkap yang disetujui pengguna, khususnya fixture uji yang
 tidak dipakai sebagai sumber template. Tahap TH sesudah review AD memakai
 `--classes TownHall` (TH9-TH11); entri AD dipertahankan saat tahap itu dijalankan.
+`--refine-tiles` menambahkan pilihan crop asli bernomor di sekitar kandidat
+untuk mengurangi kesalahan koordinat LLM. Kandidat tetap dikonfirmasi ulang;
+level TH di luar 9-11 yang dinyatakan model tidak dimasukkan ke template.
 Jika review AD sudah dikirim, gunakan `--classes TownHall --review-out
 vision/debug_out/buildings_review_th.png` agar gambar AD dan nomor lama tetap.
 Truth review lama dibekukan ke snapshot terpisah sebelum kandidat TH ditambahkan.
