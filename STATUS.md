@@ -1,7 +1,7 @@
 # Status Fase 2 (2026-12-04)
 
 Branch integrasi: `udinvoldigoad/integration`. Belum di-merge ke `main` (merge ke main dilakukan user).
-Tidak ada tap HP oleh agent. Pytest penuh terakhir di integration (8fbaaa4): 476 passed, 1 skipped.
+Tidak ada tap HP oleh agent. Pytest penuh terakhir di integration (3ecf82f, oleh reviewer): 562 passed, 1 failed (budget matching, sedang diperbaiki T15), 1 skipped.
 
 ## Selesai (sudah di-merge ke integration)
 
@@ -58,6 +58,10 @@ Hasil dry-run HP terakhir (user): `time_to_first_action` 12.3 dtk (target < 15),
 | 2026-12-04 | Aktivasi T12 lulus reviewer -> merge (6890a6d): 18 AD + TH9 x2/TH10 x2/TH11 x1 sesuai approval user. Holdout independen AD hanya base_007 (4/4), TH 5/5 semuanya in-sample: belum klaim generalisasi. Timing +0.27 dtk (estimasi 12.6 dtk < 15). Pytest 563 passed, 1 skipped. | Reviewer `debug_out/review_t12/reviewer_report.txt`. |
 | 2026-12-04 | **Keputusan user:** agent REVIEWER diganti dari codex ke **antigravity** (`agy` 1.5.23 via winget `Google.AntigravityCLI`, akun Google AI Ultra). Alasan user: kuota besar dan model berbeda dari koordinator (Claude) dan worker (Codex/Claude). Instruksi tetap REVIEWER.md; agy membaca AGENTS.md. Start: `orca orchestration worker-start --agent antigravity ...`. | Berlaku untuk review berikutnya; review T12 sebelumnya dilakukan codex. |
 | 2026-12-04 | **Usulan user:** worktree khusus reviewer `D:\Orca-Project\Clash-of-Clans-AutoPilot\reviewer` (branch `udinvoldigoad/reviewer`, tampil "reviewer (supervisor)") jadi induk; `integration` jadi child-nya; worktree worker tetap child dari `integration`. Reviewer memeriksa via `git checkout --detach <sha>` di worktree-nya sendiri, tidak commit. Bisa dibalik: `orca worktree set --worktree path:...\integration --no-parent`. | Reviewer tidak lagi berbagi worktree dengan worker; satu sesi reviewer bisa dipakai ulang (keep-open). |
+| 2026-12-04 | Reviewer (agy) audit integration 3ecf82f: pytest 562 passed, **1 failed** (budget matching bangunan 0.4078s < 0.4s), 1 skipped. Ditemukan 2 bug: clone/haste diarahkan ke AD + freeze ke PATH (strategy); detect_army membuang hero/spell di 18/52 fixture (vision). Rencana: `debug_out/review_plan/rencana_reviewer_3ecf82f.md`. | Reviewer, tanpa HP. |
+| 2026-12-04 | Gelombang 1 paralel: T14 spell targeting (strategy/, claude), T15 detect_army + budget + scope TemplateMatcher (vision/, codex), T16 `repairs` di JSON siklus (main.py, codex). Gelombang 2 setelah T14+T15 merge: replay e2e dengan Vision aktif, benchmark bersih. | Urutan task (REVIEWER.md bagian 4). |
+| 2026-12-04 | Dicoret reviewer: kecilkan PNG review di vision/debug_out (terikat SHA-256 manifest approval; ubah byte = approval ulang); baca level spell dari badge (butuh field kontrak + fixture variasi level). LIGHTNING_SPELL_LEVEL = 8 tetap manual. Lembar review baru dikompres sebelum di-hash. | Reviewer. |
+| 2026-12-04 | Pemetaan spell: lightning/freeze ke defense; rage/haste/heal/clone ke jalur pasukan (PATH). Backlog: executor belum break eksplisit pada action end. | Reviewer, sesuai REVIEWER.md bagian 3. |
 | 2026-12-04 | Timing deteksi bangunan: 3 benchmark baru delta median 0.336/0.318/0.454 dtk; estimasi konservatif time_to_first_action 12.75 dtk (< 15). | Reviewer; baseline HP lama 12.3 dtk, belum diukur ulang di HP. |
 | 2026-12-04 | Audit holdout base_005-007 dicatat sebagai provisional (TP 6 / FP 0 / FN 6, recall 50%); precision 100% bukan jaminan produksi. | Anotasi holdout belum disetujui user. |
 
