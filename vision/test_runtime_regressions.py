@@ -1,6 +1,7 @@
 """Runtime regressions using only existing real screenshot fixtures."""
 
 import gc
+import hashlib
 import json
 import weakref
 from collections import Counter
@@ -21,6 +22,13 @@ EXPECTED_ARMY = {
     "clone": 2, "haste": 1, "lightning": 4,
 }
 BASES = sorted((config.FIXTURE_DIR / "bases").glob("*.png"))
+BASES_ZOOMED = sorted((config.FIXTURE_DIR / "bases_zoomed").glob("*.png"))
+# T24: crops from slot 1 (yeti x30) of a live screenshot that stays outside the repo.
+T24_TEMPLATES = {
+    "army_009_yeti": ("troop", "yeti", "army/army_009_yeti.png", (76, 114)),
+    "count_digit_3": ("count_digit", "3", "digits/count_digit_3.png", (27, 21)),
+    "count_digit_0": ("count_digit", "0", "digits/count_digit_0.png", (27, 25)),
+}
 
 
 @pytest.fixture(scope="module")
@@ -40,7 +48,22 @@ def test_army_fixture_coverage_is_present():
 
 @pytest.mark.parametrize("path", BASES, ids=lambda p: p.stem)
 def test_all_real_bases_have_complete_ready_army(path, runtime_vision):
-    assert_army(runtime_vision.detect_army(read_image(path)))
+    army = runtime_vision.detect_army(read_image(path))
+    assert len(army) == 8
+    assert not any(s.name == "yeti" for s in army)
+    assert_army(army)
+
+
+def test_zoomed_fixture_coverage_is_present():
+    assert len(BASES_ZOOMED) == 6
+
+
+@pytest.mark.parametrize("path", BASES_ZOOMED, ids=lambda p: p.stem)
+def test_zoomed_bases_keep_eight_army_slots(path, runtime_vision):
+    army = runtime_vision.detect_army(read_image(path))
+    assert len(army) == 8
+    assert not any(s.name == "yeti" for s in army)
+    assert_army(army)
 
 
 @pytest.mark.parametrize("scale", [1.0, 0.5])
@@ -91,10 +114,27 @@ def test_fallback_still_checks_count_color_and_column_duplicates(monkeypatch):
 
 def test_runtime_matcher_scopes_preserve_building_approval():
     matcher = TemplateMatcher()
-    assert len(matcher.templates) == 24
+    assert len(matcher.templates) == 27
     assert not {"town_hall", "defense"} & {t.category for t in matcher.templates}
     buildings = BuildingMatcher(config.TEMPLATE_DIR)
     assert Counter(r["label"] for r in buildings.records) == {"AirDefense": 18, "TownHall": 5}
+
+
+def test_t24_yeti_and_count_digits_loaded_with_valid_sha256():
+    matcher = TemplateMatcher()
+    loaded = {t.name: t for t in matcher.templates}
+    catalog = json.loads((config.TEMPLATE_DIR / config.LABELS_NAME).read_text(encoding="utf-8"))
+    records = {r["name"]: r for r in catalog["templates"] if "name" in r}
+    assert {t.label for t in matcher.templates if t.category == "count_digit"} == set("0123459")
+    for name, (category, label, path, shape) in T24_TEMPLATES.items():
+        record = records[name]
+        assert record["approved"] is True and record["path"] == path
+        assert record["origin"] == ("auto_army" if category == "troop" else "auto_digits")
+        raw = (config.TEMPLATE_DIR / path).read_bytes()
+        assert hashlib.sha256(raw).hexdigest() == record["sha256"]
+        assert (loaded[name].category, loaded[name].label) == (category, label)
+        assert loaded[name].gray.shape == shape
+        assert path not in matcher.rejected
 
 
 @pytest.mark.parametrize("catalog", [config.MANIFEST_NAME, config.LABELS_NAME])
