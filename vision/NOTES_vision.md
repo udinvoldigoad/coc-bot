@@ -1,5 +1,31 @@
 # Catatan integrasi
 
+Status aktivasi terbaru (jawaban pengguna diteruskan koordinator): anotasi AD
+P1-P4 base_005/006/007 disetujui lengkap dan terikat manifest evaluasi tersendiri;
+AD #13-18 approved dengan level angka null; TH #19=10 #20=10 #21=11 #22=9 #23=9
+approved dengan level_origin=user. Total runtime 18 AD + 5 TH; label TH keluar
+sebagai TownHall9/10/11 untuk pembacaan level oleh strategy. Kontrak tidak diubah.
+Persetujuan tiap lembar memverifikasi manifest/gambar/truth/identitas; bukti
+review awal tidak ditimpa. Status dan waktu dalam catatan lebih bawah adalah
+riwayat tahap sebelumnya, bukan katalog aktif sekarang.
+
+Audit baru: holdout independen base_007 TP4 FP0 FN0 (P/R=1, satu base saja),
+in-sample lengkap base_005/006 TP8 FP0 FN0; source base_001..004 cocok 12/12
+kandidat tetapi ada 1 deteksi belum berlabel, sehingga bukan FP terkonfirmasi.
+TH tepat label dan posisi 5/5, seluruhnya sumber template (tidak independen).
+Usulan saja: anotasi AD lengkap dan TH level/pusat pada base_008/009/012 yang
+sudah tersedia, tanpa menambah template dari gambar itu sebelum evaluasi holdout.
+
+Matching empat thread menjaga hasil identik dengan serial (regresi tiga fixture)
+dan mempertahankan target matching <0.4s untuk katalog baru. Satu snapshot paired
+3 putaran x 5 sampel: median analyze_base before=0.7399s after=0.9987s delta=0.2588s;
+matcher=0.2641s. Baseline adalah instance sama tanpa building matcher, constructor
+tidak dihitung. Semua angka berasal dari satu run audit baru, tanpa mencampur
+pengukuran sebelumnya dan tanpa mengklaim latency HP atau p95.
+Pytest penuh katalog aktif: 563 passed, 1 skipped (202.94s), dengan
+OPENBLAS_NUM_THREADS=1 dan OMP_NUM_THREADS=1. Tidak ada LLM, ADB, atau tap HP
+pada aktivasi, evaluasi, dan pengukuran ini.
+
 - Perubahan hanya di vision/. Kontrak core/contracts.py tidak diubah.
 - from vision import Vision menyediakan output kontrak asli. Runtime tidak
   memakai API LLM; 9Router hanya untuk persiapan template offline.

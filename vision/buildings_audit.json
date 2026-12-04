@@ -1,6 +1,6 @@
 {
   "center_tolerance_reference_px": 30,
-  "approved_template_count": 12,
+  "approved_template_count": 23,
   "fixtures": [
     {
       "source": "base_001.png",
@@ -186,131 +186,88 @@
     },
     {
       "source": "base_005.png",
-      "template_source": false,
+      "template_source": true,
       "complete": true,
-      "user_approved": false,
+      "user_approved": true,
       "unmatched_detection_meaning": "false positive",
-      "false_negatives": [
-        {
-          "center": [
-            1198,
-            307
-          ],
-          "best_local_candidate": {
-            "score": 0.6275371313095093,
-            "threshold": 0.78,
-            "scaled_template_index": 12,
-            "bbox": [
-              1177,
-              271,
-              42,
-              52
-            ]
-          }
-        },
-        {
-          "center": [
-            949,
-            496
-          ],
-          "best_local_candidate": {
-            "score": 0.7333067655563354,
-            "threshold": 0.78,
-            "scaled_template_index": 27,
-            "bbox": [
-              926,
-              476,
-              42,
-              52
-            ]
-          }
-        },
-        {
-          "center": [
-            1450,
-            492
-          ],
-          "best_local_candidate": {
-            "score": 0.4988009035587311,
-            "threshold": 0.78,
-            "scaled_template_index": 12,
-            "bbox": [
-              1437,
-              462,
-              42,
-              52
-            ]
-          }
-        },
-        {
-          "center": [
-            1198,
-            679
-          ],
-          "best_local_candidate": {
-            "score": 0.5644148588180542,
-            "threshold": 0.78,
-            "scaled_template_index": 18,
-            "bbox": [
-              1175,
-              635,
-              42,
-              52
-            ]
-          }
-        }
-      ],
-      "tp": 0,
+      "false_negatives": [],
+      "tp": 4,
       "fp": 0,
-      "fn": 4,
-      "detections": []
+      "fn": 0,
+      "detections": [
+        {
+          "label": "AirDefense",
+          "bbox": {
+            "x": 1170,
+            "y": 642,
+            "w": 58,
+            "h": 74
+          },
+          "confidence": 0.9442968964576721
+        },
+        {
+          "label": "AirDefense",
+          "bbox": {
+            "x": 922,
+            "y": 462,
+            "w": 54,
+            "h": 70
+          },
+          "confidence": 0.9379931688308716
+        },
+        {
+          "label": "AirDefense",
+          "bbox": {
+            "x": 1424,
+            "y": 456,
+            "w": 54,
+            "h": 70
+          },
+          "confidence": 0.8758276104927063
+        },
+        {
+          "label": "AirDefense",
+          "bbox": {
+            "x": 1170,
+            "y": 274,
+            "w": 56,
+            "h": 70
+          },
+          "confidence": 0.8698087930679321
+        }
+      ]
     },
     {
       "source": "base_006.png",
-      "template_source": false,
+      "template_source": true,
       "complete": true,
-      "user_approved": false,
+      "user_approved": true,
       "unmatched_detection_meaning": "false positive",
-      "false_negatives": [
+      "false_negatives": [],
+      "tp": 4,
+      "fp": 0,
+      "fn": 0,
+      "detections": [
         {
-          "center": [
-            1199,
-            332
-          ],
-          "best_local_candidate": {
-            "score": 0.4714439809322357,
-            "threshold": 0.78,
-            "scaled_template_index": 24,
-            "bbox": [
-              1178,
-              296,
-              42,
-              52
-            ]
-          }
+          "label": "AirDefense",
+          "bbox": {
+            "x": 1170,
+            "y": 298,
+            "w": 58,
+            "h": 70
+          },
+          "confidence": 0.9415910243988037
         },
         {
-          "center": [
-            1158,
-            640
-          ],
-          "best_local_candidate": {
-            "score": 0.47970354557037354,
-            "threshold": 0.78,
-            "scaled_template_index": 23,
-            "bbox": [
-              1129,
-              586,
-              50,
-              64
-            ]
-          }
-        }
-      ],
-      "tp": 2,
-      "fp": 0,
-      "fn": 2,
-      "detections": [
+          "label": "AirDefense",
+          "bbox": {
+            "x": 1130,
+            "y": 604,
+            "w": 56,
+            "h": 70
+          },
+          "confidence": 0.9401322603225708
+        },
         {
           "label": "AirDefense",
           "bbox": {
@@ -337,7 +294,7 @@
       "source": "base_007.png",
       "template_source": false,
       "complete": true,
-      "user_approved": false,
+      "user_approved": true,
       "unmatched_detection_meaning": "false positive",
       "false_negatives": [],
       "tp": 4,
@@ -394,9 +351,20 @@
       "unmatched_detection_meaning": "unmatched proposal; incomplete truth cannot establish a false positive",
       "false_negatives": [],
       "tp": 0,
-      "fp": 0,
+      "fp": 1,
       "fn": 0,
-      "detections": []
+      "detections": [
+        {
+          "label": "AirDefense",
+          "bbox": {
+            "x": 1268,
+            "y": 594,
+            "w": 58,
+            "h": 74
+          },
+          "confidence": 0.7814968228340149
+        }
+      ]
     },
     {
       "source": "base_009.png",
@@ -439,7 +407,7 @@
       "unmatched_detection_meaning": "unmatched proposal; incomplete truth cannot establish a false positive",
       "false_negatives": [],
       "tp": 0,
-      "fp": 3,
+      "fp": 4,
       "fn": 0,
       "detections": [
         {
@@ -461,6 +429,16 @@
             "h": 58
           },
           "confidence": 0.8760076761245728
+        },
+        {
+          "label": "AirDefense",
+          "bbox": {
+            "x": 1382,
+            "y": 524,
+            "w": 64,
+            "h": 82
+          },
+          "confidence": 0.8696367144584656
         },
         {
           "label": "AirDefense",
@@ -535,9 +513,29 @@
       "unmatched_detection_meaning": "unmatched proposal; incomplete truth cannot establish a false positive",
       "false_negatives": [],
       "tp": 0,
-      "fp": 1,
+      "fp": 4,
       "fn": 0,
       "detections": [
+        {
+          "label": "AirDefense",
+          "bbox": {
+            "x": 1332,
+            "y": 634,
+            "w": 58,
+            "h": 74
+          },
+          "confidence": 0.9047974944114685
+        },
+        {
+          "label": "AirDefense",
+          "bbox": {
+            "x": 1008,
+            "y": 634,
+            "w": 58,
+            "h": 74
+          },
+          "confidence": 0.9033597707748413
+        },
         {
           "label": "AirDefense",
           "bbox": {
@@ -547,39 +545,240 @@
             "h": 58
           },
           "confidence": 0.9012415409088135
+        },
+        {
+          "label": "AirDefense",
+          "bbox": {
+            "x": 1008,
+            "y": 208,
+            "w": 58,
+            "h": 74
+          },
+          "confidence": 0.7897686958312988
         }
       ]
     }
   ],
-  "approved_ad_template_count": 12,
+  "approved_ad_template_count": 18,
   "ad_template_sources": [
     "base_001.png",
     "base_002.png",
     "base_003.png",
-    "base_004.png"
+    "base_004.png",
+    "base_005.png",
+    "base_006.png"
   ],
   "holdout_fixture_sources": [
-    "base_005.png",
-    "base_006.png",
     "base_007.png"
   ],
-  "holdout_provisional": {
-    "tp": 6,
+  "holdout": {
+    "tp": 4,
     "fp": 0,
-    "fn": 6,
+    "fn": 0,
     "precision": 1.0,
-    "recall": 0.5,
-    "status": "provisional visual annotations; NOT user-approved ground truth"
+    "recall": 1.0,
+    "fixture_sources": [
+      "base_007.png"
+    ],
+    "status": "user-approved complete annotations"
+  },
+  "in_sample_complete": {
+    "tp": 8,
+    "fp": 0,
+    "fn": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "fixture_sources": [
+      "base_005.png",
+      "base_006.png"
+    ],
+    "status": "user-approved complete annotations"
+  },
+  "in_sample_candidates": {
+    "fixture_sources": [
+      "base_001.png",
+      "base_002.png",
+      "base_003.png",
+      "base_004.png"
+    ],
+    "matched": 12,
+    "missed": 0,
+    "unmatched_detections": 1,
+    "status": "approved candidates only; unmatched detections are not confirmed false positives"
+  },
+  "town_hall": {
+    "fixtures": [
+      {
+        "source": "base_001.png",
+        "expected_label": "TownHall9",
+        "template_source": true,
+        "detection": {
+          "label": "TownHall9",
+          "bbox": {
+            "x": 1155,
+            "y": 446,
+            "w": 94,
+            "h": 108
+          },
+          "confidence": 0.8861708641052246
+        },
+        "position_correct": true,
+        "correct": true
+      },
+      {
+        "source": "base_002.png",
+        "expected_label": "TownHall9",
+        "template_source": true,
+        "detection": {
+          "label": "TownHall9",
+          "bbox": {
+            "x": 1097,
+            "y": 416,
+            "w": 94,
+            "h": 108
+          },
+          "confidence": 0.8878796696662903
+        },
+        "position_correct": true,
+        "correct": true
+      },
+      {
+        "source": "base_006.png",
+        "expected_label": "TownHall10",
+        "template_source": true,
+        "detection": {
+          "label": "TownHall10",
+          "bbox": {
+            "x": 1118,
+            "y": 420,
+            "w": 94,
+            "h": 108
+          },
+          "confidence": 0.9393956661224365
+        },
+        "position_correct": true,
+        "correct": true
+      },
+      {
+        "source": "base_010.png",
+        "expected_label": "TownHall11",
+        "template_source": true,
+        "detection": {
+          "label": "TownHall11",
+          "bbox": {
+            "x": 1098,
+            "y": 452,
+            "w": 94,
+            "h": 108
+          },
+          "confidence": 0.9403820037841797
+        },
+        "position_correct": true,
+        "correct": true
+      },
+      {
+        "source": "base_011.png",
+        "expected_label": "TownHall10",
+        "template_source": true,
+        "detection": {
+          "label": "TownHall10",
+          "bbox": {
+            "x": 1199,
+            "y": 462,
+            "w": 94,
+            "h": 108
+          },
+          "confidence": 0.8897348642349243
+        },
+        "position_correct": true,
+        "correct": true
+      }
+    ],
+    "total": 5,
+    "correct": 5,
+    "accuracy": 1.0,
+    "independent_fixtures": []
   },
   "timing_seconds": {
-    "before": 0.8240777999999409,
-    "after": 1.1454214000004868,
-    "delta": 0.32134360000054585,
-    "matcher": 0.3718586000004507
+    "before": 0.7399091000006592,
+    "after": 0.9987100999987888,
+    "delta": 0.25880099999812956,
+    "matcher": 0.26405960000010964,
+    "rounds": [
+      {
+        "samples": {
+          "before": [
+            0.8565431999995781,
+            0.7277023999995436,
+            0.7399091000006592,
+            0.7134777999999642,
+            0.7695540000004257
+          ],
+          "after": [
+            0.952694600000541,
+            1.0722117999994225,
+            0.9990149000004749,
+            1.0252110000001267,
+            1.0112701000016386
+          ]
+        },
+        "before": 0.7399091000006592,
+        "after": 1.0112701000016386,
+        "delta": 0.2713610000009794
+      },
+      {
+        "samples": {
+          "before": [
+            0.8010547999983828,
+            0.7403973000000406,
+            0.7972074999997858,
+            0.6539934000011272,
+            0.752782900000966
+          ],
+          "after": [
+            1.0286869000010483,
+            1.0642774999996618,
+            0.9789157999985036,
+            0.9530728000008821,
+            0.9516934999992372
+          ]
+        },
+        "before": 0.752782900000966,
+        "after": 0.9789157999985036,
+        "delta": 0.2261328999975376
+      },
+      {
+        "samples": {
+          "before": [
+            0.8533931999991182,
+            0.6983693000001949,
+            0.6507687999983318,
+            0.703775100000712,
+            0.6917904000001727
+          ],
+          "after": [
+            0.9093941999999515,
+            0.9987100999987888,
+            0.8999691999997594,
+            0.9129575999995723,
+            1.0806486000001314
+          ]
+        },
+        "before": 0.6983693000001949,
+        "after": 0.9129575999995723,
+        "delta": 0.21458829999937734
+      }
+    ],
+    "method": "paired alternating order, one warmup per mode; same run only",
+    "before_mode": "same Vision with building matcher disabled",
+    "after_mode": "all currently approved building templates enabled",
+    "active_templates": 23
   },
   "limitations": [
-    "Source annotations are approved candidates, not an exhaustive census.",
-    "Holdout annotations are agent visual audit only; user validation pending.",
-    "Town Hall templates are available as pending proposals; runtime TH accuracy is not measured."
-  ]
+    "One remaining independent AD fixture is too small for a broad generalization claim.",
+    "Complete in-sample AD fixtures and TH template-source fixtures are training data, not independent validation.",
+    "Other AD source annotations are approved candidates, not an exhaustive census.",
+    "User TH labels are evaluated only where explicitly confirmed; unlabelled fixtures have no TH accuracy score."
+  ],
+  "proposed_next_annotations": "Annotate all visible AD and TH level/center in existing base_008, base_009 and base_012; do not create templates from them before held-out evaluation."
 }

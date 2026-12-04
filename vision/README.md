@@ -81,24 +81,28 @@ lembar lama tetap ditolak setelah render scoped baru mengubah proposal global.
 Manifest yang hilang atau rusak ditolak; approve tidak membuat atau memigrasikannya.
 Migrasi satu kali `python -m vision.tools.migrate_building_reviews` memverifikasi
 identitas dan byte terhadap commit a668ded (#1-12 approved) dan 54ae2f5 (#13-18
-pending), tanpa memberikan approval baru atau mengubah gambar review.
-Pengguna kini telah menyetujui 12 template AD (#1-12), 7 grup high dan 5 low.
-Level angka AD tetap null. Lima template TH masih pending pada review terpisah:
-`vision/debug_out/buildings_review_th.png`, nomor #19-23. Usulan LLM: TH9 dua
-(base_001/002), TH10 dua (base_006/011), TH11 satu (base_010). Semua level diberi
-`level_origin=llm_proposal` dan teks proposal pada gambar; pengguna memutuskan
-label/level saat review. Runtime town_hall tetap None sebelum approval TH.
+pending), tanpa memberikan approval baru atau mengubah gambar review. Ini alat
+migrasi historis, bukan untuk dijalankan ulang setelah aktivasi berikutnya.
+Pengguna kini menyetujui seluruh 23 template: 18 AD (#1-18, level angka null)
+dan 5 TH (#19-23). Level TH dikonfirmasi pengguna: #19=10, #20=10, #21=11,
+#22=9, #23=9, dengan `level_origin=user` yang ikut ditandatangani saat approval.
+Runtime mengeluarkan Detection berlabel TownHall9/10/11 agar strategy dapat
+membaca level dari akhiran label tanpa perubahan core/contracts.py.
+Gambar review TH tetap mempertahankan teks proposal asli sebagai bukti review;
+keputusan pengguna tersimpan pada katalog dan metadata review per lembar.
 Review PNG memakai kompresi lossless level 9 (sekitar 1,73 MB).
 Audit AD offline:
 `python -m vision.tools.audit_buildings` menghasilkan `vision/buildings_audit.json`.
-Precision/recall holdout di laporan itu memakai anotasi visual sementara yang
-belum disetujui pengguna; cakupan sumber template juga belum lengkap.
+Anotasi AD lengkap base_005/006/007 kini disetujui pengguna secara terpisah dari
+template. Holdout independen tinggal base_007 (4 AD); base_005/006 termasuk
+in-sample. Snapshot memisahkan holdout, in_sample_complete, dan kandidat sumber
+yang tidak exhaustif; akurasi TH pada lima sumber template bukan bukti generalisasi.
 Laporan menyimpan best local correlation per FN; skor ini diagnostik, tidak
-menjadi detection atau alasan menurunkan threshold. base_005 coverage nol
-tetap menjadi regresi eksplisit sampai kandidat baru disetujui.
+menjadi detection atau alasan menurunkan threshold. Regresi base_005 mengikuti
+status approval katalog, disertai uji paralel-versus-serial yang hasilnya identik.
 
 Review tambahan offline: `vision/debug_out/buildings_review_ad2.png`, nomor
-#13-18 dari FN base_005/006, semuanya pending. Tool
+#13-18 dari FN base_005/006, kini approved. Tool
 `python -m vision.tools.manual_building_candidates` memakai crop manual fixture
 asli tanpa API dan menolak menimpa review yang sudah ada. Setelah pengguna
 menyetujui gambar tambahan, gunakan `review_labels --buildings --approve --out
@@ -110,6 +114,10 @@ Snapshot audit memuat `ad_template_sources` dan `holdout_fixture_sources`, serta
 jumlah template AD aktif tersendiri; fixture incomplete tidak masuk agregat.
 Overlay anotasi evaluator permanen: `vision/debug_out/base_005_holdout_review.png`,
 `base_006_holdout_review.png`, `base_007_holdout_review.png` (salinan reviewer).
+Approval evaluasi menggunakan `review_labels --prepare-holdout-review` untuk
+mengikat tiga overlay dan anotasi ke manifest, kemudian `--approve-holdout`
+hanya setelah konfirmasi pengguna; ini tidak mengaktifkan template. Audit
+memverifikasi manifest tersebut sebelum memakai anotasi yang berstatus approved.
 
 ## Persiapan bangunan (Air Defense dahulu)
 
@@ -145,9 +153,14 @@ vision/debug_out/buildings_review_th.png` agar gambar AD dan nomor lama tetap.
 Truth review lama dibekukan ke snapshot terpisah sebelum kandidat TH ditambahkan.
 Approval masing-masing gambar hanya mengaktifkan template dalam gambar tersebut;
 untuk TH gunakan `review_labels --buildings --approve --out
-vision/debug_out/buildings_review_th.png` setelah pengguna menyetujuinya.
+vision/debug_out/buildings_review_th.png --level 19=10 --level 20=10 --level 21=11
+--level 22=9 --level 23=9` sesuai jawaban pengguna pada aktivasi ini.
 Runtime memakai grayscale downsample, ScreenProfile.template_scales(), NMS,
-diamond dari core_center boundary, dan pengecualian seluruh area HUD.
+diamond dari core_center boundary, dan pengecualian seluruh area HUD. Matching
+per template memakai empat thread OpenCV dengan urutan NMS sama seperti serial;
+threshold tetap 0.78. Benchmark snapshot memakai tiga putaran paired, lima sampel
+per mode, baseline building matcher nonaktif versus katalog aktif (constructor
+tidak dihitung); raw samples dan median ada di buildings_audit.json.
 
 ```powershell
 & 'D:\Poject-2026\Clash-of-Clans-AutoPilot\.venv\Scripts\python.exe' -m vision.tools.debug_overlay tests/fixtures/bases
