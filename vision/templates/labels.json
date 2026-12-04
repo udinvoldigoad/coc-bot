@@ -179,6 +179,27 @@
       "sha256": "855050f3461a00ff59016bbb1c83c6132bd51bcfdab56d572e9802a5c02ccb2e"
     },
     {
+      "name": "army_009_yeti",
+      "label": "yeti",
+      "category": "troop",
+      "approved": true,
+      "origin": "auto_army",
+      "path": "army/army_009_yeti.png",
+      "source": "debug_out/user_uploads/yeti_source_001.png",
+      "source_size": [
+        2400,
+        1080
+      ],
+      "roi": [
+        432,
+        940,
+        114,
+        76
+      ],
+      "examples": 1,
+      "sha256": "26bbadabf87502e2f1419cd430f1e6ad8905bf581e2997c66b9f1e598caad5a7"
+    },
+    {
       "name": "pekka",
       "category": "troop",
       "label": "pekka",
@@ -198,6 +219,27 @@
       "origin": "manual",
       "review_id": 7,
       "sha256": "261c9be35661fdc20a3e5e1f7701f133d3d5856bcac044f983c4c684e017647f"
+    },
+    {
+      "label": "0",
+      "category": "count_digit",
+      "approved": true,
+      "origin": "auto_digits",
+      "source": "debug_out/user_uploads/yeti_source_001.png",
+      "source_size": [
+        2400,
+        1080
+      ],
+      "roi": [
+        519,
+        903,
+        25,
+        27
+      ],
+      "resource": "count",
+      "name": "count_digit_0",
+      "path": "digits/count_digit_0.png",
+      "sha256": "5b491a43d97a6fb1fb871e50b5d770e87c8eb34d807b2b0ec05fe5ff0d52d21a"
     },
     {
       "label": "1",
@@ -242,6 +284,27 @@
       "path": "digits/count_digit_2.png",
       "review_id": 12,
       "sha256": "f27490bb2528cd836276029888bc1bf03d5bb5af498572d5057f24ce7d3c1c06"
+    },
+    {
+      "label": "3",
+      "category": "count_digit",
+      "approved": true,
+      "origin": "auto_digits",
+      "source": "debug_out/user_uploads/yeti_source_001.png",
+      "source_size": [
+        2400,
+        1080
+      ],
+      "roi": [
+        501,
+        903,
+        21,
+        27
+      ],
+      "resource": "count",
+      "name": "count_digit_3",
+      "path": "digits/count_digit_3.png",
+      "sha256": "74f4f158e15bce6f0e48ab56e86953615e55d95ffb20b5a9c456418ab1234b85"
     },
     {
       "label": "4",
