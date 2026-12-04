@@ -29,7 +29,7 @@ Hasil dry-run HP terakhir (user): `time_to_first_action` 12.3 dtk (target < 15),
    `base_005_holdout_review.png`, `base_006_holdout_review.png`, `base_007_holdout_review.png` (anotasi P1-P4 untuk evaluasi)
    dan `buildings_review_ad2.png` (crop template #13-18, approved=false). AD #1-12 sudah disetujui user dan aktif.
    Setujui/koreksi anotasi dan template secara terpisah; #13-18 baru aktif setelah approve.
-2. **Review Town Hall TH9-TH11**: BELUM dibuat, menunggu 9Router (localhost:20128) dinyalakan.
+2. **Review Town Hall TH9-TH11**: `vision\debug_out\buildings_review_th.png` (#19=TH10, #20=TH10, #21=TH11, #22=TH9, #23=TH9 usulan LLM), approved=false.
 3. **Verifikasi live angka lightning** (3 zap per AD untuk L8) -> lalu set `LIGHTNING_AD_VERIFIED_LIVE = True`.
 4. **Fixture layar hasil battle**: jalankan `--live --live-wait-fixed` sekali untuk mengumpulkan screenshot
    ke `tests/fixtures/results/`, lalu crop ikon tombol kembali ke desa (lihat `vision/templates/result/README.md`).
@@ -57,6 +57,7 @@ Hasil dry-run HP terakhir (user): `time_to_first_action` 12.3 dtk (target < 15),
 | 2026-12-04 | Review ulang T12 (54ae2f5): P2 diterima; P1 lanjutan (approve lembar review lama bisa mengaktifkan PNG baru) dikirim balik ke worker. Migrasi approval #1-12 sah tanpa approval ulang; #13-18 tetap pending. | Reviewer; laporan `debug_out/review_t12/reviewer_report_2.txt`. |
 | 2026-12-04 | Review ke-3 T12 lulus -> merge ke integration (c646c95). #13-18 dan anotasi holdout tetap pending user. Pytest integration 557 passed, 1 skipped. | Reviewer debug_out/review_t12/reviewer_report_3.txt. |
 | 2026-12-04 | Review T12 bagian TH (15d5cc5): approval TH aman (#19-23 pending, manifest valid, crop bebas teks/HUD); bug audit AD (source_names belum difilter AirDefense, approve TH membuang base_006 dari holdout) dikirim balik ke worker. Belum merge. | Reviewer `debug_out/review_t12/reviewer_report_th.txt`. |
+| 2026-12-04 | Review ulang audit AD (d9d46c1) lulus -> merge kandidat TH + perbaikan audit ke integration (0337534). TH #19-23 dan AD #13-18 tetap nonaktif sampai user approve. Pytest integration 559 passed, 1 skipped. | Reviewer `debug_out/review_t12/reviewer_report_auditfix.txt`. |
 | 2026-12-04 | Timing deteksi bangunan: 3 benchmark baru delta median 0.336/0.318/0.454 dtk; estimasi konservatif time_to_first_action 12.75 dtk (< 15). | Reviewer; baseline HP lama 12.3 dtk, belum diukur ulang di HP. |
 | 2026-12-04 | Audit holdout base_005-007 dicatat sebagai provisional (TP 6 / FP 0 / FN 6, recall 50%); precision 100% bukan jaminan produksi. | Anotasi holdout belum disetujui user. |
 
