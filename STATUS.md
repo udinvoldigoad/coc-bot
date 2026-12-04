@@ -1,7 +1,7 @@
 # Status Fase 2 (2026-12-04)
 
 Branch integrasi: `udinvoldigoad/integration`. Belum di-merge ke `main` (merge ke main dilakukan user).
-Tidak ada tap HP oleh agent. Pytest penuh terakhir: lihat log keputusan (reviewer per branch); integration penuh dijalankan setelah gelombang 3 di-merge.
+Tidak ada tap HP oleh agent. Pytest penuh terakhir di integration (09e9b13, setelah gelombang 3): 742 passed, 0 skipped, 0 failed.
 
 ## Selesai (sudah di-merge ke integration)
 
@@ -75,6 +75,8 @@ Hasil dry-run HP terakhir (user): `time_to_first_action` 12.3 dtk (target < 15),
 | 2026-12-05 | User kirim screenshot layar hasil menang asli (1600x720, SHA-256 B75B3CCE...6A06) ke sesi reviewer, disalin ke debug_out/user_uploads/. User izinkan sampai 3 worker antigravity. Gelombang 3 paralel (antigravity, claude-opus-5-5-high): T21 aktifkan ResultScreenDetector dari ikon abu-abu bebas teks (bukan tombol teks Ke Beranda), anchor bottom-center; T20 optimasi oversized_landmark; T22 executor break pada end. --live tetap keputusan user. | Permintaan user + reviewer agy. |
 | 2026-12-05 | T22 (2b14121) lulus reviewer agy -> merge: execute(), _tap_points(), _validate_units() berhenti di end pertama; end tidak tap/sleep. Pytest reviewer 723 passed, 1 skipped. Test budget matching < 0.4 dtk sempat gagal saat 3 worker paralel (beban CPU); batas dipertahankan, verifikasi final serial. | Reviewer agy. |
 | 2026-12-05 | T21 (5eaadbc) lulus reviewer agy -> merge: ResultScreenDetector aktif (ikon abu-abu bebas teks, threshold 0.80, anchor bottom_center, geser +-150 px ref tetap lolos, 0/58 FP, positif in-sample 0.99/0.97). Akibat: gerbang penolak --live terbuka (tetap wajib ketik ya, tidak tap Ke Beranda, timeout 240 dtk aman). Belum diuji layar kalah / PNG 2400x1080 / bahasa lain. Usulan kontrak anchor tengah di ScreenProfile dicatat, tidak diubah. Pytest reviewer 732 passed. | Reviewer agy; info ke user. |
+| 2026-12-05 | T20 (5074e1d) lulus reviewer agy -> merge (09e9b13): oversized_landmark coarse-to-fine + pool 8 thread; 0 mismatch vs exhaustive di 174 frame; analyze_base offline PC ~1.37 -> 0.35 dtk, time_to_first_action ~1.68 -> 0.65 dtk. Gelombang 3 selesai; pytest integration 742 passed. | Reviewer agy. |
+| 2026-12-05 | User minta merge ke main + push ke origin. Trailer atribusi AI di 6 commit STATUS (00abb60..9585d4f) dibersihkan dulu atas pilihan user (pesan commit ditulis ulang, isi file sama), lalu main di-fast-forward ke integration. | Keputusan user. |
 | 2026-12-04 | Timing deteksi bangunan: 3 benchmark baru delta median 0.336/0.318/0.454 dtk; estimasi konservatif time_to_first_action 12.75 dtk (< 15). | Reviewer; baseline HP lama 12.3 dtk, belum diukur ulang di HP. |
 | 2026-12-04 | Audit holdout base_005-007 dicatat sebagai provisional (TP 6 / FP 0 / FN 6, recall 50%); precision 100% bukan jaminan produksi. | Anotasi holdout belum disetujui user. |
 
