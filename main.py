@@ -267,6 +267,7 @@ def run_once(device, vision, strategy, executor, *, dry_run=True,
             "timing": timings, "loot": asdict(base.loot) if base else None,
             "action_count": len(result.plan.actions) if result.plan else 0,
             "fallback_reason": getattr(strategy, "last_fallback_reason", None) if result.plan else None,
+            "repairs": list(getattr(strategy, "last_repairs", ())) if result.plan else [],
             "error": error,
         }
         summary_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")

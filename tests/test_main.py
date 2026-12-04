@@ -19,6 +19,90 @@ def strategy(llm=fake_llm):
     return LLMStrategy(llm=llm, total_timeout_s=3, llm_factory=forbidden_factory)
 
 
+def mixed_llm(messages, timeout_s):
+    payload = json.loads(fake_llm(messages, timeout_s))
+    payload["actions"].append({
+        **payload["actions"][0], "unit": "unavailable_test_unit",
+    })
+    return json.dumps(payload)
+
+
+@pytest.mark.parametrize("llm, repair_count", [(mixed_llm, 1), (fake_llm, 0)])
+def test_summary_records_llm_repairs_without_fallback(llm, repair_count, tmp_path):
+    planner = strategy(llm)
+    device = ReplayDevice()
+    result = app.run_once(device, FakeVision(), planner, FakeExecutor(), debug_out=tmp_path)
+    summary = json.loads(result.summary_path.read_text())
+    assert result.status == "completed"
+    assert summary["repairs"] == planner.last_repairs
+    assert len(summary["repairs"]) == repair_count
+    assert all(isinstance(reason, str) for reason in summary["repairs"])
+    if repair_count:
+        assert "unavailable_test_unit" in summary["repairs"][0]
+    assert summary["fallback_reason"] is None
+    assert device.taps == device.swipes == []
+
+
+@pytest.mark.parametrize("status", ["skipped", "zoom_required", "error"])
+def test_early_stop_summary_ignores_stale_repairs(status, tmp_path):
+    planner = strategy(mixed_llm)
+    base = sample_base()
+    vision = FakeVision(base)
+    planner.plan_attack(base, vision.army)
+    assert planner.last_repairs
+    if status == "skipped":
+        base.loot = Loot()
+    elif status == "zoom_required":
+        base.zoom_ok = False
+    else:
+        vision.analyze_base = Mock(side_effect=ValueError("broken analysis"))
+    device, executor = ReplayDevice(), FakeExecutor()
+    if status == "error":
+        with pytest.raises(ValueError, match="broken analysis"):
+            app.run_once(device, vision, planner, executor, debug_out=tmp_path)
+        summary_path = next(tmp_path.glob("cycle_*.json"))
+    else:
+        result = app.run_once(device, vision, planner, executor, debug_out=tmp_path)
+        assert result.plan is None
+        summary_path = result.summary_path
+    summary = json.loads(summary_path.read_text())
+    assert summary["status"] == status
+    assert summary["repairs"] == []
+    assert planner.last_repairs  # The summary must gate stale strategy state itself.
+    assert not executor.executed
+    assert device.taps == device.swipes == []
+
+
+def test_summary_supports_strategy_without_last_repairs(tmp_path):
+    planner = FakeStrategy()
+    assert not hasattr(planner, "last_repairs")
+    result = app.run_once(ReplayDevice(), FakeVision(), planner, FakeExecutor(), debug_out=tmp_path)
+    assert result.status == "completed"
+    assert json.loads(result.summary_path.read_text())["repairs"] == []
+
+
+def test_loop_does_not_leak_repairs_into_skipped_cycle(tmp_path, monkeypatch):
+    planner = strategy(mixed_llm)
+    skipped = sample_base()
+    skipped.loot = Loot()
+    device, executor = ReplayDevice(), FakeExecutor()
+    pipeline = app.Pipeline(device, FakeVision([sample_base(), skipped]), planner, executor)
+    build = Mock(return_value=pipeline)
+    monkeypatch.setattr(app, "build_pipeline", build)
+    monkeypatch.setattr(app.config, "LOOP_DELAY_S", 0)
+    assert app.main(["--loop", "--debug-out", str(tmp_path)], max_cycles=2) == 0
+    build.assert_called_once()
+    summaries = [json.loads(path.read_text()) for path in tmp_path.glob("cycle_*.json")]
+    assert len(summaries) == 2
+    by_status = {summary["status"]: summary for summary in summaries}
+    assert len(by_status["completed"]["repairs"]) == 1
+    assert by_status["completed"]["fallback_reason"] is None
+    assert by_status["skipped"]["repairs"] == []
+    assert len(planner.last_repairs) == 1
+    assert len(executor.executed) == 1
+    assert device.taps == device.swipes == []
+
+
 def assert_raw_artifacts(result, output, status, zoom_ok=None):
     from pathlib import Path
     import cv2
