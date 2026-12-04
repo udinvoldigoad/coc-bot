@@ -2,6 +2,8 @@
 
 from pathlib import Path
 
+from core.contracts import Corner
+
 PACKAGE_DIR = Path(__file__).resolve().parent
 TEMPLATE_DIR = PACKAGE_DIR / "templates"
 FIXTURE_DIR = PACKAGE_DIR.parent / "tests" / "fixtures"
@@ -104,3 +106,9 @@ COUNT_DIGIT_HEIGHT_FRACTION = 0.90
 REVIEW_COLUMNS = 5
 REVIEW_CELL_SIZE = (240, 185)
 REVIEW_HEADER_HEIGHT = 95
+
+# Provisional result-screen calibration; confirm against real result fixtures.
+RESULT_TEMPLATE_DIR = TEMPLATE_DIR / "result"
+RESULT_ICON_TEMPLATE = "return_home_icon.png"
+RESULT_MATCH_THRESHOLD = 0.90
+RESULT_SEARCH_REGION_REF = ((850, 750, 1550, 1080), Corner.BOTTOM_LEFT)
