@@ -10,12 +10,20 @@ dari wikitext halaman (diambil lewat MediaWiki API halaman yang sama), akses 202
 
 Level AD maksimum per TH diturunkan dari kolom "Town Hall Level Required" halaman Air
 Defense (level tertinggi yang syarat TH-nya <= TH itu): TH9 -> 7, TH10 -> 8, TH11 -> 9.
+
+Katalog unit Home Village (UnitInfo, lookup_unit, ...) ada di strategy/catalog.py dan
+di-re-export dari sini (sumber + tanggal akses di docstring catalog.py).
 """
 
 from __future__ import annotations
 
 import math
 import re
+
+from .catalog import (CATALOG_ACCESSED, CATALOG_SOURCE, CATALOG_VERIFIED_LIVE, CLAN_CASTLE,  # noqa: F401
+                      DARK_TROOPS, ELIXIR_TROOPS, EVENT_TROOPS, HERO_PETS, HEROES, SIEGE_MACHINES,
+                      SPELLS, SUPER_TROOPS, TROOPS, UNITS, UnitInfo, deploy_wave, is_defense_spell,
+                      is_path_spell, lookup_unit, normalize_name)
 
 SOURCE_ACCESSED = "2026-12-04"
 LIGHTNING_SOURCE = "https://clashofclans.fandom.com/wiki/Lightning_Spell"

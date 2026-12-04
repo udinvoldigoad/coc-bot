@@ -69,6 +69,9 @@ RULE_SPELL_DELAY_MS = 3000       # spell setelah troop mulai jalan
 RULE_ABILITY_DELAY_MS = 6000     # hero ability setelah hero di-deploy
 # Spell yang diarahkan ke titik jalur (PATH) di rule-based; sisanya ke defense terdekat jalur.
 RULE_PATH_SPELL_INDEX: dict[str, int] = {"rage": 2, "haste": 1, "heal": 2, "clone": 2}
+# Spell PATH dari katalog (strategy/catalog.py, spell_target="path") yang tidak ada di
+# RULE_PATH_SPELL_INDEX (jump/invisibility/recall): titik jalur ini.
+RULE_CATALOG_PATH_INDEX = 1
 
 # ---------- Safe-zone mask HUD (T11) ----------
 

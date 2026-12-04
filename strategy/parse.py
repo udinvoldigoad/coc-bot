@@ -14,7 +14,7 @@ LLM tidak pernah memberi koordinat. Ia memakai id:
   (spawn_id itu sendiri, atau titik tengah sisi).
 - spell  : `target` = "TH" | "CORE" | "D<i>" (indeks base.defenses) | "PATH<n>"
            (titik n/PATH_SEGMENTS di jalur spawn sisi serang -> core, khusus spell
-           di config.PATH_TARGET_SPELLS)
+           di config.PATH_TARGET_SPELLS + spell katalog spell_target="path")
 Koordinat dipetakan di sini.
 
 Maksimal config.LLM_MAX_ACTIONS action dari LLM (tanpa "end"); sisanya dipotong.
@@ -45,6 +45,7 @@ from typing import Any
 from core.contracts import Action, ArmySlot, BaseAnalysis, Point, SpawnPoint
 
 from . import config
+from .catalog import is_path_spell
 from .geometry import (SIDE_ABBR, centroid, core_target, main_side, parse_side, path_point,
                        side_spawns_sorted, spread_deploy, spread_targets)
 from .hud import SafeZone
@@ -372,8 +373,8 @@ def _check_target(target: Any, unit: str, base: BaseAnalysis) -> str | None:
         n = int(m.group(1))
         if not 1 <= n < config.PATH_SEGMENTS:
             return f"target {target} tidak valid, pakai PATH1..PATH{config.PATH_SEGMENTS - 1}"
-        if unit not in config.PATH_TARGET_SPELLS:
-            return f"target PATH hanya untuk {sorted(config.PATH_TARGET_SPELLS)}, bukan {unit!r}"
+        if not is_path_spell(unit):
+            return f"target PATH hanya untuk spell jalur {sorted(config.PATH_TARGET_SPELLS)}, bukan {unit!r}"
         return None
     return f"target {target!r} tidak dikenal (TH, CORE, D<i>, PATH<n>)"
 

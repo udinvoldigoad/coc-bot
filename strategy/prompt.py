@@ -5,6 +5,12 @@ unit yang tidak ready), JSON tanpa spasi, sisi disingkat (TL/TR/BL/BR), koordina
 Spawn point dikirim SATU per sisi (titik tengah sisi) sebagai gambaran letak sisi:
 LLM cukup memilih `side`; parser yang menyebar troop ke spawn point bersebelahan.
 Baris `spawns` tetap [id, side, x, y] supaya format lama (spawn_id) masih bisa dipakai.
+
+Katalog unit (strategy/catalog.py): HANYA troop peran tank (tank/tank_damage) yang ada di
+army dikirim sebagai `tank`: [unit, ...] (+ tips "troop di tank dulu"), bukan seluruh
+katalog; nama unit lain sudah cukup jelas bagi LLM (hemat token). Spell PATH/defense
+mengikuti config + metadata katalog (jump/invisibility/recall -> PATH; earthquake/poison/...
+-> defense); aturan lightning/freeze -> defense dan rage/haste/heal/clone -> PATH tetap.
 """
 
 from __future__ import annotations
@@ -14,6 +20,7 @@ import json
 from core.contracts import ArmySlot, BaseAnalysis, Side, SpawnPoint
 
 from . import config
+from .catalog import deploy_wave, is_defense_spell, is_path_spell
 from .geometry import SIDE_ABBR, core_target, side_spawns_sorted
 
 _PATH_MAX = config.PATH_SEGMENTS - 1
@@ -30,7 +37,7 @@ Aturan:
 - Maks {max_actions} action. Tanpa note. reasoning 1 kalimat pendek.
 Format:
 {example}
-Tips: 1 sisi (utamakan weak), troop utama dulu, hero sesudahnya{tips}."""
+Tips: 1 sisi (utamakan weak), {first}, hero sesudahnya{tips}."""
 
 
 def spell_targets(base: BaseAnalysis, army: list[ArmySlot]) -> tuple[list[str], list[str]]:
@@ -50,8 +57,14 @@ def spell_targets(base: BaseAnalysis, army: list[ArmySlot]) -> tuple[list[str], 
         targets.append("D0")
     elif n > 1:
         targets.append(f"D0..D{n - 1}")
-    path_spells = sorted({s.name for s in _ready(army) if s.kind == "spell"} & config.PATH_TARGET_SPELLS)
+    path_spells = sorted(s.name for s in _ready(army) if s.kind == "spell" and is_path_spell(s.name))
     return targets, path_spells if has_core else []
+
+
+def tank_units(army: list[ArmySlot]) -> list[str]:
+    """Troop ready di army dengan peran tank/tank_damage di katalog (urutan army), mis.
+    ["pekka", "yeti"]. Unit yang tidak dikenal katalog dilewati."""
+    return list(dict.fromkeys(s.name for s in _ready(army) if s.kind == "troop" and deploy_wave(s.name) == 0))
 
 
 def _ready(army: list[ArmySlot]) -> list[ArmySlot]:
@@ -86,15 +99,17 @@ def build_system_prompt(base: BaseAnalysis, army: list[ArmySlot], spawns: list[S
     if has_spell and all_targets:
         tips = ", spell rusak ke def dekat jalur" if base.defenses else ""
         tips += f", {'/'.join(path_spells)} di PATH" if path_spells else ""
-        frz = sorted({s.name for s in ready if s.kind == "spell"} & config.DEFENSE_TARGET_SPELLS)
+        frz = sorted({s.name for s in ready if s.kind == "spell" and is_defense_spell(s.name)}
+                     - config.LIGHTNING_UNITS)
         if frz and base.defenses:
             tips += f", {'/'.join(frz)} ke defense (D<i>)"
         ads = [f"D{i}" for i, d in enumerate(base.defenses) if d.label == config.AIR_DEFENSE_LABEL]
         zap = sorted({s.name for s in ready if s.kind == "spell"} & config.LIGHTNING_UNITS)
         if ads and zap:
             tips += f", {'/'.join(zap)} ke AD ({'/'.join(ads)})"
+    first = "troop di tank dulu" if tank_units(army) else "troop utama dulu"
     return _HEAD.format(sides="|".join(sides), spell_rule=spell_rule, max_actions=config.LLM_MAX_ACTIONS,
-                        example=example, tips=tips)
+                        example=example, tips=tips, first=first)
 
 
 def _side_rep(spawns: list[SpawnPoint]) -> list[SpawnPoint]:
@@ -119,6 +134,9 @@ def build_payload(base: BaseAnalysis, army: list[ArmySlot], spawns: list[SpawnPo
         payload["def"] = [[f"D{i}", d.label, *d.bbox.center] for i, d in enumerate(base.defenses)]
     payload["spawns"] = [[sp.id, SIDE_ABBR[sp.side], *sp.pos] for sp in _side_rep(spawns)]
     payload["army"] = [[s.name, s.kind, s.count] for s in _ready(army)]
+    tanks = tank_units(army)
+    if tanks:
+        payload["tank"] = tanks  # troop tank (katalog): deploy di gelombang awal
     if base.hidden_bottom:
         payload["hidden_bottom"] = 1  # sisi B* bisa tidak lengkap (tertutup bar troop)
     return payload
