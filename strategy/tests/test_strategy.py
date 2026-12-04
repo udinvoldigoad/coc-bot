@@ -53,7 +53,8 @@ GOOD = plan_json([
 def hermetic_env(monkeypatch):
     """Jangan baca .env asli; env LLM dikosongkan."""
     monkeypatch.setattr(config, "ENV_FILES", ())
-    for k in (config.ENV_BASE_URL, config.ENV_API_KEY, config.ENV_MODEL, config.ENV_TIMEOUT):
+    for k in (config.ENV_BASE_URL, config.ENV_API_KEY, config.ENV_MODEL, config.ENV_TIMEOUT,
+              config.ENV_REASONING_EFFORT):
         monkeypatch.delenv(k, raising=False)
 
 
@@ -88,8 +89,12 @@ def test_valid_llm_plan_maps_ids_to_coordinates(base, army):
     assert plan.reasoning == "tes"
     by_id = {sp.id: sp.pos for sp in base.spawn_points}
     deploys = [a for a in plan.actions if a.type == "deploy"]
-    assert deploys[0] == Action(0, "deploy", "valkyrie", by_id[4], 6)
-    assert {a.pos for a in deploys} <= set(by_id.values())
+    # spawn_id tunggal (format lama) disebar di sisinya: BL hanya 2 spawn -> titik sintetis
+    valk = [a for a in deploys if a.unit == "valkyrie"]
+    assert len(valk) == 10  # 2 deploy x 5 titik
+    assert len({a.pos for a in valk}) == 5
+    assert sum(a.count for a in deploys if a.unit == "valkyrie") == 12
+    assert {a.pos for a in deploys if a.unit in ("wall_wrecker", "barbarian_king")} <= set(by_id.values())
 
     rage = next(a for a in plan.actions if a.unit == "rage")
     origin = ((by_id[4][0] + by_id[5][0]) // 2, (by_id[4][1] + by_id[5][1]) // 2)
@@ -118,8 +123,9 @@ def test_actions_sorted_by_t_ms(base, army):
         {"t_ms": 0, "type": "deploy", "unit": "wizard", "spawn_id": 1, "count": 2},
     ])
     plan = parse_plan(text, base, army, base.spawn_points)
-    assert [a.t_ms for a in plan.actions] == [0, 3000, 3000]
-    assert plan.actions[1].pos == base.town_hall.bbox.center
+    # wizard count 2 disebar ke 2 spawn TL (jeda SPREAD_STEP_MS)
+    assert [a.t_ms for a in plan.actions] == [0, config.SPREAD_STEP_MS, 3000, 3000]
+    assert plan.actions[2].pos == base.town_hall.bbox.center
     BattlePlan(plan.actions)  # tidak menurun
 
 
@@ -261,9 +267,16 @@ def test_client_timeout_follows_strategy_timeout(fake_openai, base, army):
     assert client.kwargs["max_retries"] == 0
     assert 0 < client.request_timeouts[0] <= 17
     assert client.requests[0]["model"] == "combo-x"
-    assert client.requests[0]["max_tokens"] == config.LLM_MAX_TOKENS == 800
+    assert client.requests[0]["max_tokens"] == config.LLM_MAX_TOKENS == 600
     assert "response_format" not in client.requests[0]
+    assert "reasoning_effort" not in client.requests[0]  # default: tidak dikirim
     assert strat.last_fallback_reason is None and plan.reasoning == "tes"
+
+
+def test_reasoning_effort_env_opt_in(fake_openai, base, army, monkeypatch):
+    monkeypatch.setenv(config.ENV_REASONING_EFFORT, "low")
+    LLMStrategy().plan_attack(base, army)
+    assert fake_openai.instances[0].requests[0]["reasoning_effort"] == "low"
 
 
 def test_logs_attempt_time_and_tokens(fake_openai, base, army, caplog):
@@ -394,7 +407,11 @@ def test_rule_based_attacks_from_weak_side(base, army):
     plan = rule_based_plan(base, army)
     weak = {sp.pos for sp in base.spawn_points_on(base.weak_side)}
     deploys = [a for a in plan.actions if a.type == "deploy"]
-    assert deploys and all(a.pos in weak for a in deploys)
+    singles = [a for a in deploys if a.unit not in ("valkyrie", "wizard")]
+    assert singles and all(a.pos in weak for a in singles)
+    # troop: titik sintetis di garis BL (x antara ujung kiri & kanan sisi, turun ke kanan)
+    troops = [a for a in deploys if a.unit == "valkyrie"]
+    assert len(troops) == 5 and all(abs(a.pos[0] - 775) < 200 for a in troops)
     assert "BOTTOM_LEFT" in plan.reasoning
 
 
@@ -455,12 +472,13 @@ def test_prompt_only_sends_used_fields(base, army):
     msgs = build_messages(base, army, base.spawn_points)
     user = msgs[1]["content"]
     payload = json.loads(user)
-    assert set(payload) == {"weak_side", "th", "core", "defenses", "spawns", "army", "cols", "hidden_bottom"}
+    assert set(payload) == {"weak", "th", "core", "def", "spawns", "army", "hidden_bottom"}
     assert "archer_queen" not in user  # tidak ready
     assert "confidence" not in user and "loot" not in user and "slot_pos" not in user
     assert ": " not in user  # JSON tanpa spasi
     assert f"maks {config.NOTE_MAX_WORDS} kata" in msgs[0]["content"]
-    assert "reasoning maks 2 kalimat" in msgs[0]["content"]
+    assert "reasoning 1 kalimat" in msgs[0]["content"]
+    assert f"Maks {config.LLM_MAX_ACTIONS} action" in msgs[0]["content"]
 
 
 def test_note_and_reasoning_shortened(base, army):
@@ -470,8 +488,8 @@ def test_note_and_reasoning_shortened(base, army):
         reasoning="Kalimat satu. Kalimat dua! Kalimat tiga? Empat.",
     )
     plan = parse_plan(text, base, army, base.spawn_points)
-    assert plan.actions[0].note == "satu dua tiga empat lima enam"
-    assert plan.reasoning == "Kalimat satu. Kalimat dua!"
+    assert plan.actions[0].note == "satu dua tiga empat"
+    assert plan.reasoning == "Kalimat satu."
 
 
 def test_llm_end_dropped_single_end_appended(base, army):

@@ -70,6 +70,8 @@ def make_openai_llm(timeout_s: float = config.LLM_TOTAL_TIMEOUT_S) -> LLMCall:
     from openai import OpenAI
 
     client = OpenAI(base_url=base_url, api_key=api_key, max_retries=0, timeout=timeout_s)
+    effort = os.environ.get(config.ENV_REASONING_EFFORT, "").strip()
+    extra = {"reasoning_effort": effort} if effort else {}
 
     def call(messages: list[dict], timeout: float) -> LLMResponse:
         resp = client.with_options(timeout=min(timeout, timeout_s)).chat.completions.create(
@@ -77,6 +79,7 @@ def make_openai_llm(timeout_s: float = config.LLM_TOTAL_TIMEOUT_S) -> LLMCall:
             messages=messages,  # type: ignore[arg-type]
             temperature=config.LLM_TEMPERATURE,
             max_tokens=config.LLM_MAX_TOKENS,
+            **extra,
         )
         text = (resp.choices[0].message.content or "") if resp.choices else ""
         usage = resp.usage
