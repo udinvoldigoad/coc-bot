@@ -97,15 +97,12 @@ def test_real_vision_spell_pipeline(analyzed_fixture, llm, tmp_path, monkeypatch
         assert "th" not in json.loads(user["content"])
 
     lightning = [a for a in plan.actions if a.type == "spell" and a.unit == "lightning"]
-    assert lightning, plan.actions
+    assert len(lightning) == 1, lightning
     primary = lightning[0]
-    assert primary.count == 3
-    assert primary.note == "lightning ke AD"
-    for action in lightning:
-        if action.note == "lightning ke AD":
-            assert action.count == 3
-            assert any(_inside(action.pos, ad.bbox) for ad in ads), action
-            assert action.pos != base.core_center, action
+    assert primary.count == 4
+    assert primary.note == "lightning ke AD (+1 cadangan)"
+    assert any(_inside(primary.pos, ad.bbox) for ad in ads), primary
+    assert primary.pos != base.core_center, primary
 
     if llm is garbage_llm:
         spells = {a.unit: a for a in plan.actions if a.type == "spell"}

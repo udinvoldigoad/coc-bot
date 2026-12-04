@@ -8,8 +8,9 @@
 - Troop disebar ke spawn point bersebelahan di sisi itu (sama seperti parser LLM:
   geometry.spread_targets, termasuk titik sintetis kalau spawn di sisi itu kurang); hero/siege/clan_castle 1 titik di tengah sisi.
 - Spell: rage/haste/heal/clone ke titik jalur (PATH, config.RULE_PATH_SPELL_INDEX), spell
-  PATH lain dari katalog (jump/invisibility/recall) ke PATH config.RULE_CATALOG_PATH_INDEX,
-  sisanya ke defense terdekat jalur spawn -> core (kalau tidak ada defense: ke core).
+  PATH lain dari katalog (jump/invisibility/recall) serta spell tak dikenal di luar katalog
+  (`unknown_spell_*`, dll) ke PATH config.RULE_CATALOG_PATH_INDEX, sisanya ke defense
+  terdekat jalur spawn -> core (kalau tidak ada defense: ke core).
 - Semua titik lolos safe-zone HUD (strategy/hud.py); note deterministik (strategy/notes.py);
   lightning ke Air Defense kalau terdeteksi.
 - Diakhiri Action "end": executor berhenti mengirim aksi, BUKAN tombol Akhiri Serangan.
@@ -22,7 +23,7 @@ from collections import Counter
 from core.contracts import Action, ArmySlot, BaseAnalysis, BattlePlan, Point, Side, SpawnPoint
 
 from . import config
-from .catalog import deploy_wave, is_path_spell
+from .catalog import deploy_wave, is_path_spell, lookup_unit
 from .geometry import (centroid, core_target, defenses_by_path_distance, path_point, side_spawns_sorted,
                        spread_targets, usable_spawn_points)
 from .hud import SafeZone
@@ -87,7 +88,7 @@ def rule_based_plan(base: BaseAnalysis, army: list[ArmySlot], reason: str = "") 
         d_idx = 0
         for slot in (s for s in usable if s.kind == "spell"):
             path_n = config.RULE_PATH_SPELL_INDEX.get(slot.name)
-            if path_n is None and is_path_spell(slot.name):
+            if path_n is None and (is_path_spell(slot.name) or lookup_unit(slot.name) is None):
                 path_n = config.RULE_CATALOG_PATH_INDEX
             if path_n is not None:
                 pos, note = path_point(origin, core, path_n), spell_note(slot.name, f"PATH{path_n}")
