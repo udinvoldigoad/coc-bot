@@ -86,6 +86,9 @@ def build_system_prompt(base: BaseAnalysis, army: list[ArmySlot], spawns: list[S
     if has_spell and all_targets:
         tips = ", spell rusak ke def dekat jalur" if base.defenses else ""
         tips += f", {'/'.join(path_spells)} di PATH" if path_spells else ""
+        frz = sorted({s.name for s in ready if s.kind == "spell"} & config.DEFENSE_TARGET_SPELLS)
+        if frz and base.defenses:
+            tips += f", {'/'.join(frz)} ke defense (D<i>)"
         ads = [f"D{i}" for i, d in enumerate(base.defenses) if d.label == config.AIR_DEFENSE_LABEL]
         zap = sorted({s.name for s in ready if s.kind == "spell"} & config.LIGHTNING_UNITS)
         if ads and zap:
