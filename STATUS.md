@@ -1,7 +1,7 @@
 # Status Fase 2 (2026-12-04)
 
 Branch integrasi: `udinvoldigoad/integration`. Belum di-merge ke `main` (merge ke main dilakukan user).
-Tidak ada tap HP oleh agent. Pytest penuh terakhir di integration (3ecf82f, oleh reviewer): 562 passed, 1 failed (budget matching, sedang diperbaiki T15), 1 skipped.
+Tidak ada tap HP oleh agent. Pytest penuh terakhir di integration (41cdb9e): 643 passed, 1 skipped, 0 failed.
 
 ## Selesai (sudah di-merge ke integration)
 
@@ -64,6 +64,8 @@ Hasil dry-run HP terakhir (user): `time_to_first_action` 12.3 dtk (target < 15),
 | 2026-12-04 | Pemetaan spell: lightning/freeze ke defense; rage/haste/heal/clone ke jalur pasukan (PATH). Backlog: executor belum break eksplisit pada action end. | Reviewer, sesuai REVIEWER.md bagian 3. |
 | 2026-12-04 | T14 (afb4a6d) lulus reviewer agy -> merge ke integration: freeze ke defense, rage/haste/heal/clone ke PATH; strategy/tests 157 passed; pytest penuh 575 passed, 1 failed (budget vision, T15), 1 skipped. Minor non-blocker: docstring strategy/rules.py:8 masih sebut rage/heal. | Reviewer agy. |
 | 2026-12-04 | T16 (f4991b6) lulus reviewer agy -> merge: field `repairs` (list[str]) di JSON siklus, tidak bocor antar siklus/early stop; tests/test_main.py 39 passed. Minor: last_repairs=None eksplisit bisa TypeError (aman untuk LLMStrategy). | Reviewer agy. |
+| 2026-12-04 | T15 (52b03e9) lulus reviewer agy -> merge (41cdb9e): detect_army 52/52 fixture 8 slot; TemplateMatcher 24 template; BuildingMatcher 23 (18 AD + 5 TH, approval utuh); thread pool persisten, budget matching median 0.218 dtk max 0.317 (batas 0.4 tetap). Pytest integration 643 passed, 1 skipped, 0 failed. | Reviewer agy. |
+| 2026-12-04 | Gelombang 1 selesai. **Gelombang 2 (replay e2e dengan Vision aktif, benchmark bersih) BELUM dimulai** atas permintaan user (istirahat setelah integration selesai). Rincian: `debug_out/review_plan/rencana_reviewer_3ecf82f.md` Task 4 dan 5. | Permintaan user. |
 | 2026-12-04 | Timing deteksi bangunan: 3 benchmark baru delta median 0.336/0.318/0.454 dtk; estimasi konservatif time_to_first_action 12.75 dtk (< 15). | Reviewer; baseline HP lama 12.3 dtk, belum diukur ulang di HP. |
 | 2026-12-04 | Audit holdout base_005-007 dicatat sebagai provisional (TP 6 / FP 0 / FN 6, recall 50%); precision 100% bukan jaminan produksi. | Anotasi holdout belum disetujui user. |
 
