@@ -1,5 +1,30 @@
 # Catatan integrasi
 
+## T21: ResultScreenDetector aktif (kalibrasi 1 sampel)
+
+- Template `vision/templates/result/return_home_icon.png` = crop tombol ikon abu-abu
+  bebas teks di kanan tombol hijau "Ke Beranda" dari SATU screenshot asli user
+  `tests/fixtures/results/result_victory_001.jpg` (menang 3 bintang, JPEG 1600x720,
+  20:9, scale 2/3), dinormalisasi x1.5 ke skala referensi. Tombol hijau berisi teks
+  sehingga tidak dipakai. Asal crop (bbox, hash) ada di README template.
+- `RESULT_SEARCH_REGION_REF` sekarang dijangkar bottom-center (x relatif ke tengah
+  layar, y dari tepi bawah) memakai `bottom_center` yang sama dengan army bar,
+  bukan `Corner.BOTTOM_LEFT` lagi. Threshold 0.80.
+- Skor TM_CCOEFF_NORMED: positif 0.9946 (asli 1600x720, in-sample), 0.9703 (resize
+  2400x1080); crop simetris 16:9 memberi skor sama. Negatif tertinggi 0.2387
+  (bases/base_041.png); 0/52 bases dan 0/6 bases_zoomed positif palsu. Margin
+  positif terendah ke threshold 0.17, negatif tertinggi ke threshold 0.56.
+- Keterbatasan jujur: hanya 1 sampel menang JPEG 1600x720, dan skor positif adalah
+  in-sample (template diambil dari gambar yang sama). Belum ada sampel kalah,
+  tangkapan lossless 2400x1080, device 16:9 sungguhan, atau bahasa game lain. Uji
+  16:9 hanya aproksimasi crop tepi kiri/kanan dan mengasumsikan dialog hasil
+  terpusat. Crop asimetris (dialog bergeser) memberi skor 0.20 = tidak terdeteksi.
+- Usulan kontrak (tidak diubah): `Corner` di core/contracts.py belum punya anchor
+  tengah (BOTTOM_CENTER/TOP_CENTER). Saat ini vision menyusunnya dari dua sudut
+  bawah lewat `vision.tools.auto_army.bottom_center`; usul tambah anchor tengah di
+  `ScreenProfile.to_screen` agar tidak ada helper anchor di luar kontrak.
+- `--live` tidak diaktifkan/diuji di T21; tidak ada ADB, tap HP, atau LLM.
+
 Status aktivasi terbaru (jawaban pengguna diteruskan koordinator): anotasi AD
 P1-P4 base_005/006/007 disetujui lengkap dan terikat manifest evaluasi tersendiri;
 AD #13-18 approved dengan level angka null; TH #19=10 #20=10 #21=11 #22=9 #23=9

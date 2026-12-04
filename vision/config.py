@@ -148,8 +148,12 @@ BUILDING_HUD_MASKS = (
     ((0, 875, 2400, 1080), 'BOTTOM_FULL'),
 )
 
-# Provisional result-screen calibration; confirm against real result fixtures.
+# Result-screen calibration from ONE real victory JPEG (1600x720); see
+# vision/templates/result/README.md. Not yet checked on defeat, lossless or 16:9.
 RESULT_TEMPLATE_DIR = TEMPLATE_DIR / "result"
 RESULT_ICON_TEMPLATE = "return_home_icon.png"
-RESULT_MATCH_THRESHOLD = 0.90
-RESULT_SEARCH_REGION_REF = ((850, 750, 1550, 1080), Corner.BOTTOM_LEFT)
+RESULT_MATCH_THRESHOLD = 0.80
+# Reference bounds (x0, y0, x1, y1) around the text-free gray icon button
+# (ref center ~(1481, 932)). Anchored bottom-center like the army bar: x is measured
+# from the screen center, y from the bottom edge (vision.tools.auto_army.bottom_center).
+RESULT_SEARCH_REGION_REF = (1250, 780, 1720, 1080)
