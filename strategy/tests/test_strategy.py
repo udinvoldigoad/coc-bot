@@ -134,7 +134,9 @@ def test_actions_sorted_by_t_ms(base, army):
     plan = parse_plan(text, base, army, base.spawn_points)
     # wizard count 2 disebar ke 2 spawn TL (jeda SPREAD_STEP_MS)
     assert [a.t_ms for a in plan.actions] == [0, config.SPREAD_STEP_MS, 3000, 3000]
-    assert plan.actions[2].pos == base.defenses[0].bbox.center  # lightning -> AirDefense, bukan TH
+    # 1 lightning < zap yang dibutuhkan untuk 1 AD (3): tetap ke TH
+    assert plan.actions[2].pos == base.town_hall.bbox.center
+    assert plan.actions[2].note.startswith("lightning bukan ke AD")
     BattlePlan(plan.actions)  # tidak menurun
 
 

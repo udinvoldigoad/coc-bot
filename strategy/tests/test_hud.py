@@ -238,25 +238,7 @@ def _with_lightning(b, army, target="TH", count=None):
     ]), b, army, usable_spawn_points(b, army)).actions
 
 
-def test_lightning_overridden_to_nearest_ad_then_next():
-    b = sample_base()
-    near, far = _ad(900, 330), _ad(1500, 700)  # TL deploy -> AD kiri-atas paling dekat
-    wt = Detection("WizardTower", BBox(1270, 570, 60, 60), 0.8)
-    b = dataclasses.replace(b, defenses=[wt, far, near])
-    army = _lightning_army(5)
-    acts = _with_lightning(b, army, target="TH")
-    zaps = [a for a in acts if a.unit == "lightning"]
-    assert [(a.pos, a.count) for a in zaps] == [(near.bbox.center, config.LIGHTNING_PER_AD),
-                                                 (far.bbox.center, 5 - config.LIGHTNING_PER_AD)]
-    assert all(a.note == "lightning ke AD" for a in zaps)
-    assert zaps[0].t_ms == 2500 and zaps[1].t_ms > zaps[0].t_ms
-
-
-def test_lightning_extra_zaps_stack_on_first_ad():
-    b = dataclasses.replace(sample_base(), defenses=[_ad(900, 330)])
-    acts = _with_lightning(b, _lightning_army(5))
-    zaps = [a for a in acts if a.unit == "lightning"]
-    assert [(a.pos, a.count) for a in zaps] == [((900, 330), 5)]
+# alokasi zap per AD (data wiki) diuji di test_lightning_ad.py
 
 
 def test_no_ad_keeps_llm_target():

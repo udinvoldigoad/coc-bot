@@ -64,3 +64,17 @@ Mask HUD (`strategy/hud.py`, konstanta `config.HUD_MASK_REF`), rect ref 2400x108
   sisa ke AD berikutnya). Lightning TIDAK ditambahkan kalau LLM tidak memakainya
   (tests/test_main.py mengandalkan plan LLM palsu tanpa spell). Tanpa AD: perilaku lama.
 - Tidak ada perubahan kontrak.
+
+## T13: zap per AD dari data wiki
+
+- `strategy/game_data.py`: damage Lightning Spell L1-14 dan HP + syarat TH Air Defense
+  L1-17, dikutip dari wiki fandom (Lightning_Spell, Air_Defense; akses 2026-12-04).
+  Level AD maks per TH diturunkan dari kolom "Town Hall Level Required": TH9=7, TH10=8, TH11=9.
+- Zap per AD = ceil(HP AD / damage lightning `LIGHTNING_SPELL_LEVEL`=8). L8 (480):
+  TH9 1100 -> 3, TH10 1210 -> 3, TH11 1300 -> 3. TH tidak terdeteksi / level tidak
+  diketahui -> TH11 (`LIGHTNING_ASSUMED_TH`). Level TH opsional: argumen `th_level` atau
+  angka di label TH (mis. "TownHall10") bila vision nanti menyediakannya; kontrak tidak berubah.
+- Lightning < zap 1 AD: tidak ke AD (target lain + note alasan). Sisa yang tidak cukup
+  untuk AD berikutnya -> target lain + note.
+- `LIGHTNING_AD_VERIFIED_LIVE = False`: log warning satu kali saat dipakai, sampai user konfirmasi.
+- Usulan vision: baca badge level Lightning Spell dari slot army dan level TH musuh.
