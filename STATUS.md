@@ -1,7 +1,7 @@
 # Status Fase 2 (2026-12-04)
 
 Branch integrasi: `udinvoldigoad/integration`. Belum di-merge ke `main` (merge ke main dilakukan user).
-Tidak ada tap HP oleh agent. Pytest penuh terakhir: T18 di atas 67edb8b 649 passed, 1 skipped, 0 failed (reviewer); T17 7c81d72 646 passed, 1 skipped.
+Tidak ada tap HP oleh agent. Pytest penuh terakhir di integration (0b5243a, T17+T18): 652 passed, 1 skipped, 0 failed.
 
 ## Selesai (sudah di-merge ke integration)
 
