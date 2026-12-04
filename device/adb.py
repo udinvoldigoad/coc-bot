@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 import logging
+import math
 import re
 import struct
 import subprocess
+import time
+from typing import Any, Callable
 
 import cv2
 import numpy as np
@@ -16,7 +19,44 @@ from .config import (
     SCREENCAP_PNG_ARGS,
     SCREENCAP_RAW_ARGS,
     SCREENCAP_RGBA_8888,
+    ZOOM_OUT_END_MARGIN,
+    ZOOM_OUT_REPEATS,
+    ZOOM_OUT_SAFE_Y,
+    ZOOM_OUT_SETTLE_S,
+    ZOOM_OUT_START_MARGIN,
+    ZOOM_OUT_STEPS,
 )
+
+Point = tuple[int, int]
+ZOOM_OUT_MANUAL_MESSAGE = "zoom out otomatis gagal; silakan zoom out manual di game"
+
+
+def pinch_in_points(width: int, height: int) -> tuple[Point, Point, Point, Point]:
+    """Return (p1_start, p2_start, p1_end, p2_end) for a 2-finger pinch-in.
+
+    Coordinates are fractions of the current screen size, mirrored around the
+    centre, and clamped into the safe battlefield band (below the top HUD and
+    above the troop bar) so no finger lands on UI.
+    """
+    if width <= 0 or height <= 0:
+        raise ValueError(f"invalid screen size {(width, height)}")
+    top, bottom = ZOOM_OUT_SAFE_Y
+    y_min = math.floor(top * height) + 1
+    y_max = math.ceil(bottom * height) - 1
+
+    def point(fx: float, fy: float) -> Point:
+        x = min(max(int(round(fx * width)), 0), width - 1)
+        y = min(max(int(round(fy * height)), y_min), y_max)
+        return x, y
+
+    sx, sy = ZOOM_OUT_START_MARGIN
+    ex, ey = ZOOM_OUT_END_MARGIN
+    return (
+        point(sx, sy),
+        point(1 - sx, 1 - sy),
+        point(ex, ey),
+        point(1 - ex, 1 - ey),
+    )
 
 logger = logging.getLogger(__name__)
 
@@ -24,9 +64,17 @@ logger = logging.getLogger(__name__)
 class ADBDevice:
     """Device implementation backed by the Android Debug Bridge."""
 
-    def __init__(self, serial: str | None = None, adb_path: str = "adb") -> None:
+    def __init__(
+        self,
+        serial: str | None = None,
+        adb_path: str = "adb",
+        u2_connect: Callable[[str | None], Any] | None = None,
+    ) -> None:
         self.serial = serial
         self.adb_path = adb_path
+        # Multi-touch backend factory; uiautomator2 is imported lazily in zoom_out().
+        self._u2_connect = u2_connect
+        self._u2_device: Any | None = None
         self._last_screen_size: tuple[int, int] | None = None
         self._wm_size: tuple[int, int] | None = None
 
@@ -146,7 +194,47 @@ class ADBDevice:
             return height, width
         return width, height
 
+    def _multi_touch_client(self) -> Any:
+        if self._u2_device is not None:
+            return self._u2_device
+        connect = self._u2_connect
+        if connect is None:
+            try:
+                import uiautomator2
+            except ImportError as exc:
+                logger.warning("uiautomator2 tidak terpasang; %s", ZOOM_OUT_MANUAL_MESSAGE)
+                raise NotImplementedError(
+                    f"uiautomator2 tidak terpasang; {ZOOM_OUT_MANUAL_MESSAGE}"
+                ) from exc
+            connect = uiautomator2.connect
+        try:
+            self._u2_device = connect(self.serial)
+        except Exception as exc:
+            logger.warning("Koneksi uiautomator2 gagal (%s); %s", exc, ZOOM_OUT_MANUAL_MESSAGE)
+            raise RuntimeError(
+                f"Koneksi uiautomator2 gagal: {exc}; {ZOOM_OUT_MANUAL_MESSAGE}"
+            ) from exc
+        return self._u2_device
+
     def zoom_out(self) -> None:
-        message = "Zoom out belum diimplementasikan; silakan zoom out secara manual di game."
-        logger.warning(message)
-        raise NotImplementedError(message)
+        """Zoom the game camera out with a real 2-finger pinch-in (non-root).
+
+        Uses uiautomator2 `UiObject.gesture(start1, start2, end1, end2, steps)`
+        (verified on uiautomator2 3.9.0). Never falls back to a 1-finger swipe,
+        which would pan the camera instead of zooming out.
+        """
+        client = self._multi_touch_client()
+        width, height = self.screen_size()
+        p1_start, p2_start, p1_end, p2_end = pinch_in_points(width, height)
+        logger.debug(
+            "Pinch-in zoom out %sx: %s,%s -> %s,%s",
+            ZOOM_OUT_REPEATS, p1_start, p2_start, p1_end, p2_end,
+        )
+        try:
+            for _ in range(ZOOM_OUT_REPEATS):
+                client().gesture(p1_start, p2_start, p1_end, p2_end, steps=ZOOM_OUT_STEPS)
+        except Exception as exc:
+            self._u2_device = None  # drop a possibly stale connection
+            logger.warning("Gesture pinch-in gagal (%s); %s", exc, ZOOM_OUT_MANUAL_MESSAGE)
+            raise RuntimeError(f"Gesture pinch-in gagal: {exc}; {ZOOM_OUT_MANUAL_MESSAGE}") from exc
+        time.sleep(ZOOM_OUT_SETTLE_S)
