@@ -18,18 +18,15 @@ Tidak ada tap HP oleh agent. Pytest penuh terakhir di integration (8fbaaa4): 476
 | T9 | Prompt hanya tawarkan target yang ada; repair action invalid (bukan retry) | f86608b |
 | T10 | `--report-timing` hanya menghitung tahap yang dijalankan | a020901 |
 | T11 | Safe-zone mask HUD (timer, loot, resource, Akhiri Serangan+boost, Berikutnya, bar army); note deterministik; lightning ke AD | d72a09d, a1ea5e3 |
-| T12 | Deteksi Air Defense dari 12 template yang disetujui user (approval terikat manifest per lembar review, tidak bisa di-bypass); audit holdout provisional TP6/FP0/FN6; +0.33 dtk analyze_base | 549716a (merge c646c95) |
+| T12 | Deteksi Air Defense (18 template) + Town Hall TH9-TH11 (5 template, label TownHall<level>) yang disetujui user (approval terikat manifest per lembar review, tidak bisa di-bypass); audit holdout provisional TP6/FP0/FN6; +0.33 dtk analyze_base | 549716a (merge c646c95) |
 | T13 | Zap per AD dari data wiki (strategy/game_data.py); Lightning L8 -> 3 zap untuk TH9-TH11; `LIGHTNING_AD_VERIFIED_LIVE = False` | 10a12b6, 8fbaaa4 |
 
 Hasil dry-run HP terakhir (user): `time_to_first_action` 12.3 dtk (target < 15), plan_attack 9.7 dtk.
 
 ## Menunggu review / keputusan user
 
-1. **Cek visual T12 (AD tambahan)** — gambar ada di integration `vision\debug_out\`:
-   `base_005_holdout_review.png`, `base_006_holdout_review.png`, `base_007_holdout_review.png` (anotasi P1-P4 untuk evaluasi)
-   dan `buildings_review_ad2.png` (crop template #13-18, approved=false). AD #1-12 sudah disetujui user dan aktif.
-   Setujui/koreksi anotasi dan template secara terpisah; #13-18 baru aktif setelah approve.
-2. **Review Town Hall TH9-TH11**: `vision\debug_out\buildings_review_th.png` (#19=TH10, #20=TH10, #21=TH11, #22=TH9, #23=TH9 usulan LLM), approved=false.
+1. **Anotasi evaluasi independen (usulan reviewer)**: `debug_out\review_t12\base_008_annotation_proposal.png`, `base_009_...`, `base_012_...` (P1-P4 = AD, T1 = TH10 usulan). Hanya untuk evaluasi, bukan template. Default: pending.
+2. **Trailer atribusi di 6 commit STATUS** (00abb60..9585d4f) melanggar AGENTS.md; belum di-push. Perlu keputusan user: biarkan atau rewrite history sebelum merge ke main.
 3. **Verifikasi live angka lightning** (3 zap per AD untuk L8) -> lalu set `LIGHTNING_AD_VERIFIED_LIVE = True`.
 4. **Fixture layar hasil battle**: jalankan `--live --live-wait-fixed` sekali untuk mengumpulkan screenshot
    ke `tests/fixtures/results/`, lalu crop ikon tombol kembali ke desa (lihat `vision/templates/result/README.md`).
@@ -58,6 +55,7 @@ Hasil dry-run HP terakhir (user): `time_to_first_action` 12.3 dtk (target < 15),
 | 2026-12-04 | Review ke-3 T12 lulus -> merge ke integration (c646c95). #13-18 dan anotasi holdout tetap pending user. Pytest integration 557 passed, 1 skipped. | Reviewer debug_out/review_t12/reviewer_report_3.txt. |
 | 2026-12-04 | Review T12 bagian TH (15d5cc5): approval TH aman (#19-23 pending, manifest valid, crop bebas teks/HUD); bug audit AD (source_names belum difilter AirDefense, approve TH membuang base_006 dari holdout) dikirim balik ke worker. Belum merge. | Reviewer `debug_out/review_t12/reviewer_report_th.txt`. |
 | 2026-12-04 | Review ulang audit AD (d9d46c1) lulus -> merge kandidat TH + perbaikan audit ke integration (0337534). TH #19-23 dan AD #13-18 tetap nonaktif sampai user approve. Pytest integration 559 passed, 1 skipped. | Reviewer `debug_out/review_t12/reviewer_report_auditfix.txt`. |
+| 2026-12-04 | Aktivasi T12 lulus reviewer -> merge (6890a6d): 18 AD + TH9 x2/TH10 x2/TH11 x1 sesuai approval user. Holdout independen AD hanya base_007 (4/4), TH 5/5 semuanya in-sample: belum klaim generalisasi. Timing +0.27 dtk (estimasi 12.6 dtk < 15). Pytest 563 passed, 1 skipped. | Reviewer `debug_out/review_t12/reviewer_report.txt`. |
 | 2026-12-04 | Timing deteksi bangunan: 3 benchmark baru delta median 0.336/0.318/0.454 dtk; estimasi konservatif time_to_first_action 12.75 dtk (< 15). | Reviewer; baseline HP lama 12.3 dtk, belum diukur ulang di HP. |
 | 2026-12-04 | Audit holdout base_005-007 dicatat sebagai provisional (TP 6 / FP 0 / FN 6, recall 50%); precision 100% bukan jaminan produksi. | Anotasi holdout belum disetujui user. |
 
