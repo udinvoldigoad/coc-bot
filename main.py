@@ -17,6 +17,34 @@ from executor.loot_filter import loot_ok, skip_base
 from executor.state_machine import BattleStateMachine, BotState, wait_for_result
 
 logger = logging.getLogger(__name__)
+LIVE_DETECTOR_REQUIRED = "detektor layar hasil belum aktif, tambahkan fixture results/"
+
+
+def make_result_detector():
+    from vision.result_screen import ResultScreenDetector
+    return ResultScreenDetector()
+
+
+def save_result_frame(device, directory):
+    """Save a real device frame exclusively, never replacing an existing PNG."""
+    import cv2
+
+    directory = Path(directory).resolve()
+    directory.mkdir(parents=True, exist_ok=True)
+    success, encoded = cv2.imencode(".png", device.screenshot())
+    if not success:
+        raise OSError("Could not encode result screenshot")
+    stem = datetime.now().strftime("result_%Y%m%d_%H%M%S")
+    index = 0
+    while True:
+        path = directory / f"{stem}{'_' + str(index) if index else ''}.png"
+        try:
+            with path.open("xb") as stream:
+                stream.write(encoded.tobytes())
+            logger.info("Screenshot hasil tersimpan: %s", path)
+            return path
+        except FileExistsError:
+            index += 1
 
 
 @dataclass
@@ -37,12 +65,15 @@ class Pipeline:
 
 
 def run_once(device, vision, strategy, executor, *, dry_run=True,
-             debug_out=config.DEBUG_OUT, result_detector=None) -> RunResult:
+             debug_out=config.DEBUG_OUT, result_detector=None, live_wait_fixed=False,
+             clock=time.monotonic, sleep=time.sleep, results_dir=None) -> RunResult:
     """Inspect one base and always write a report, including early stops.
 
     Rejected loot ends this cycle after one proposed/actual skip. The next
     loop cycle checks orientation and zoom again before considering a base.
     """
+    if live_wait_fixed and dry_run:
+        raise ValueError("live-wait-fixed wajib dipakai bersama --live")
     started = time.perf_counter()
     timestamp = datetime.now(timezone.utc).isoformat()
     output = Path(debug_out)
@@ -53,6 +84,10 @@ def run_once(device, vision, strategy, executor, *, dry_run=True,
     result = RunResult("error", 1, summary_path)
     base = None
     error = None
+    battle_start = None
+    wait_duration = 0.0
+    result_screenshots = []
+    mode = "live-wait-fixed" if live_wait_fixed else ("dry-run" if dry_run else "live")
 
     def timed(stage, operation):
         start = time.perf_counter()
@@ -63,6 +98,15 @@ def run_once(device, vision, strategy, executor, *, dry_run=True,
             logger.info("stage=%s duration_s=%.4f", stage, timings[stage])
 
     try:
+        if not dry_run and not live_wait_fixed:
+            result_detector = result_detector if result_detector is not None else make_result_detector()
+            if not result_detector.available:
+                print(LIVE_DETECTOR_REQUIRED)
+                result.status = "detector_unavailable"
+                return result
+        if live_wait_fixed:
+            logger.info("Mode live-wait-fixed: tidak akan tap setelah action terakhir; "
+                        "tunggu 185s; screenshot ke tests/fixtures/results/")
         width, height = timed("screen_size", device.screen_size)
         if height > width:
             print("Buka Clash of Clans dulu")
@@ -87,18 +131,27 @@ def run_once(device, vision, strategy, executor, *, dry_run=True,
         army = timed("detect_army", lambda: vision.detect_army(image))
         result.plan = timed("plan_attack", lambda: strategy.plan_attack(base, army))
         machine.transition(BotState.ATTACKING, "battle plan ready")
-        timed("execute", lambda: executor.execute(result.plan, army, device, dry_run=dry_run))
+
+        def execute_plan():
+            nonlocal battle_start
+            battle_start = clock()
+            executor.execute(result.plan, army, device, dry_run=dry_run)
+
+        timed("execute", execute_plan)
         if dry_run:
             logger.info("Dry-run: lewati menunggu layar hasil")
             machine.transition(BotState.HOME, "dry-run complete; result wait skipped")
+        elif live_wait_fixed:
+            wait_started = clock()
+            deadline = battle_start + config.LIVE_WAIT_FIXED_S
+            while (remaining := deadline - clock()) > 0:
+                sleep(remaining)
+            wait_duration = clock() - wait_started
+            result_screenshots.append(str(save_result_frame(
+                device, results_dir if results_dir is not None else config.RESULTS_FIXTURE_DIR)))
+            machine.transition(BotState.HOME, "live-wait-fixed: selesai menunggu 185s, tanpa tap")
         else:
-            if result_detector is None:
-                from vision.result_screen import ResultScreenDetector
-                result_detector = ResultScreenDetector()
-            if not result_detector.available:
-                logger.warning("Detector hasil belum tersedia; timeout tanpa menunggu")
-                machine.transition(BotState.HOME, "timeout: result detector unavailable")
-            elif wait_for_result(device, result_detector, config.RESULT_TIMEOUT_S, config.RESULT_POLL_S):
+            if wait_for_result(device, result_detector, config.RESULT_TIMEOUT_S, config.RESULT_POLL_S):
                 machine.transition(BotState.RESULT, "result screen detected")
                 machine.transition(BotState.HOME, "result observed; no navigation action sent")
             else:
@@ -114,6 +167,9 @@ def run_once(device, vision, strategy, executor, *, dry_run=True,
         timings["total"] = time.perf_counter() - started
         summary = {
             "timestamp": timestamp, "dry_run": dry_run, "status": result.status,
+            "mode": mode, "battle_start": battle_start,
+            "battle_start_clock": "monotonic seconds",
+            "wait_duration_s": wait_duration, "result_screenshots": result_screenshots,
             "state": machine.state.value,
             "state_history": [BotState.SCOUTING.value] + [event.current.value for event in machine.history],
             "state_events": [asdict(event) for event in machine.history],
@@ -134,7 +190,6 @@ def build_pipeline(args) -> Pipeline:
     from strategy import LLMStrategy
     from strategy.llm import make_openai_llm, resolve_timeout
     from vision import Vision
-    from vision.result_screen import ResultScreenDetector
 
     timeout = resolve_timeout()
     client = None
@@ -153,7 +208,7 @@ def build_pipeline(args) -> Pipeline:
     return Pipeline(ADBDevice(serial=args.serial), Vision(),
                     LLMStrategy(llm=client, total_timeout_s=timeout, llm_factory=cached_factory),
                     Executor(debug_out=args.debug_out),
-                    ResultScreenDetector() if args.live else None)
+                    getattr(args, "result_detector", None))
 
 
 def make_parser():
@@ -162,14 +217,32 @@ def make_parser():
     mode.add_argument("--once", action="store_true", help="satu siklus (default)")
     mode.add_argument("--loop", action="store_true", help="ulang sampai Ctrl+C")
     parser.add_argument("--live", action="store_true", help='aksi device; wajib ketik persis "ya"')
+    parser.add_argument("--live-wait-fixed", action="store_true",
+                        help="bersama --live: satu siklus, tunggu 185s lalu simpan screenshot hasil")
     parser.add_argument("--serial", help="ADB device serial")
     parser.add_argument("--debug-out", default=config.DEBUG_OUT, help="direktori overlay dan JSON")
     return parser
 
 
-def main(argv=None, *, input_fn=input, max_cycles=None) -> int:
-    args = make_parser().parse_args(argv)
+def main(argv=None, *, input_fn=input, max_cycles=None, result_detector_factory=None) -> int:
+    parser = make_parser()
+    args = parser.parse_args(argv)
+    if args.live_wait_fixed and not args.live:
+        parser.error("--live-wait-fixed wajib dipakai bersama --live")
+    if args.live_wait_fixed and args.loop:
+        parser.error("--live-wait-fixed hanya satu siklus; tidak boleh bersama --loop")
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+    args.result_detector = None
+    if args.live and not args.live_wait_fixed:
+        try:
+            args.result_detector = (result_detector_factory or make_result_detector)()
+        except Exception:
+            logger.exception("Gagal memuat detektor layar hasil")
+            print(LIVE_DETECTOR_REQUIRED)
+            return 1
+        if not args.result_detector.available:
+            print(LIVE_DETECTOR_REQUIRED)
+            return 1
     if args.live:
         try:
             confirmed = input_fn('Mode live mengirim aksi ke HP. Ketik persis "ya": ') == "ya"
@@ -184,7 +257,8 @@ def main(argv=None, *, input_fn=input, max_cycles=None) -> int:
         while max_cycles is None or cycles < max_cycles:
             result = run_once(pipeline.device, pipeline.vision, pipeline.strategy, pipeline.executor,
                               dry_run=not args.live, debug_out=args.debug_out,
-                              result_detector=pipeline.result_detector)
+                              result_detector=pipeline.result_detector,
+                              live_wait_fixed=args.live_wait_fixed)
             cycles += 1
             if result.exit_code or not args.loop:
                 return result.exit_code
