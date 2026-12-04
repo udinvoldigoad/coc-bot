@@ -10,7 +10,7 @@ import pytest
 from core.contracts import BattlePlan, Detection, BBox, Side, SpawnPoint
 from core.fakes import sample_army, sample_base
 from strategy import LLMStrategy, config, rule_based_plan
-from strategy.geometry import side_spawns_sorted, split_count, spread_window
+from strategy.geometry import deploy_box, edge_slope, side_spawns_sorted, split_count, spread_window
 from strategy.parse import PlanError, parse_plan
 from strategy.prompt import SYSTEM_PROMPT, build_messages
 
@@ -106,14 +106,68 @@ def test_small_count_no_zero_points(base, army):
     assert_adjacent_on_bl(w)
 
 
-def test_side_with_few_spawns_uses_what_exists(base, army):
-    acts = parse([
-        {"t_ms": 0, "type": "deploy", "unit": "valkyrie", "side": "TR", "count": 12},
-        {"t_ms": 0, "type": "deploy", "unit": "wizard", "side": "TL", "count": 8},
-    ], base, army)
-    v, w = deploys_of(acts, "valkyrie"), deploys_of(acts, "wizard")
-    assert sorted(a.pos for a in v) == [(1550, 200), (1700, 300)] and sum(a.count for a in v) == 12
-    assert [(a.pos, a.count) for a in w] == [((850, 200), 8)]
+def assert_line(acts, base, army, side, total):
+    """3-5 titik, total count benar, dalam layar di atas bar army, urut x, sepanjang tepi sisi."""
+    assert 3 <= len(acts) <= config.SPREAD_MAX_POINTS
+    assert sum(a.count for a in acts) == total and all(a.count >= 1 for a in acts)
+    x0, y0, x1, y1 = deploy_box(base, army)
+    w, h = base.screen_size
+    assert all(0 <= a.pos[0] < w and 0 <= a.pos[1] < h for a in acts)
+    assert all(x0 - 1 <= a.pos[0] <= x1 + 1 and y0 - 1 <= a.pos[1] <= y1 + 1 for a in acts)
+    xs = [a.pos[0] for a in acts]
+    assert xs == sorted(xs) and len(set(a.pos for a in acts)) == len(acts)
+    ys = [a.pos[1] for a in acts]
+    sign = -1 if side in (Side.TOP_LEFT, Side.BOTTOM_RIGHT) else 1
+    assert all(sign * (b - a) >= 0 for a, b in zip(ys, ys[1:])), ys  # arah tepi sisi
+    assert [a.t_ms for a in acts] == sorted(a.t_ms for a in acts)
+
+
+def test_side_with_two_spawns_interpolates(army):
+    b = dataclasses.replace(sample_base(), spawn_points=[
+        SpawnPoint(0, (1450, 150), Side.TOP_RIGHT), SpawnPoint(1, (1850, 450), Side.TOP_RIGHT)])
+    acts = parse([{"t_ms": 0, "type": "deploy", "unit": "valkyrie", "side": "TR", "count": 12}], b, army)
+    v = deploys_of(acts, "valkyrie")
+    assert_line(v, b, army, Side.TOP_RIGHT, 12)
+    assert len(v) == 5
+    assert v[0].pos == (1450, 150) and v[-1].pos == (1850, 450)  # ujung = spawn asli
+    assert [a.pos for a in v][2] == (1650, 300)  # midpoint
+    for a in v:  # semua di segmen antar spawn
+        assert abs((a.pos[1] - 150) - (a.pos[0] - 1450) * 0.75) <= 2
+
+
+def test_two_close_spawns_line_extended(base, army):
+    # TR: (1550,200)-(1700,300) terlalu pendek untuk 5 titik -> diperpanjang searah segmen
+    v = deploys_of(parse([{"t_ms": 0, "type": "deploy", "unit": "valkyrie", "side": "TR", "count": 12}],
+                         base, army), "valkyrie")
+    assert_line(v, base, army, Side.TOP_RIGHT, 12)
+    for a in v:
+        assert abs((a.pos[1] - 200) - (a.pos[0] - 1550) * 100 / 150) <= 2
+
+
+def test_side_with_one_spawn_offsets_along_edge(base, army):
+    acts = parse([{"t_ms": 0, "type": "deploy", "unit": "wizard", "side": "TL", "count": 8}], base, army)
+    w = deploys_of(acts, "wizard")
+    assert_line(w, base, army, Side.TOP_LEFT, 8)
+    assert (850, 200) in [a.pos for a in w]  # garis lewat spawn asli
+
+
+@pytest.mark.parametrize("count, n", [(3, 3), (4, 4), (5, 5), (9, 5)])
+def test_point_count_is_min_max_and_count(count, n, base, army):
+    acts = parse([{"t_ms": 0, "type": "deploy", "unit": "valkyrie", "side": "TL", "count": count}], base, army)
+    assert len(deploys_of(acts, "valkyrie")) == n
+
+
+def test_one_spawn_near_screen_edge_clamped(army):
+    b = dataclasses.replace(sample_base(), hidden_bottom=True,
+                            spawn_points=[SpawnPoint(0, (40, 860), Side.BOTTOM_LEFT)])
+    acts = parse([{"t_ms": 0, "type": "deploy", "unit": "valkyrie", "spawn_id": 0, "count": 12}], b, army)
+    assert_line(deploys_of(acts, "valkyrie"), b, army, Side.BOTTOM_LEFT, 12)
+
+
+def test_slope_from_other_sides(base):
+    # TR (2 spawn) slope 100/150 -> TL pakai -0.667, bukan konstanta
+    assert edge_slope(Side.TOP_LEFT, base.spawn_points) == pytest.approx(-100 / 150)
+    assert edge_slope(Side.TOP_LEFT, []) == -config.SPREAD_EDGE_SLOPE
 
 
 def test_hero_siege_cc_single_point(base, army):
@@ -134,7 +188,13 @@ def test_hero_siege_cc_single_point(base, army):
 def test_spawn_ids_explicit(base, army):
     acts = parse([{"t_ms": 0, "type": "deploy", "unit": "valkyrie", "spawn_ids": [0, 5, 1], "count": 7}], base, army)
     v = deploys_of(acts, "valkyrie")
-    assert [(a.pos, a.count) for a in v] == [(_BL[3], 3), (_BL[4], 2), (_BL[5], 2)]
+    assert_line(v, base, army, Side.BOTTOM_LEFT, 7)
+    assert len(v) == 5
+
+
+def test_spawn_ids_enough_points_used_exactly(base, army):
+    acts = parse([{"t_ms": 0, "type": "deploy", "unit": "wizard", "spawn_ids": [0, 5, 1], "count": 3}], base, army)
+    assert [(a.pos, a.count) for a in deploys_of(acts, "wizard")] == [(_BL[3], 1), (_BL[4], 1), (_BL[5], 1)]
 
 
 @pytest.mark.parametrize("action, msg", [
@@ -215,8 +275,9 @@ def test_rule_based_also_spreads(base, army):
 def test_rule_based_few_spawns_side(army):
     b = dataclasses.replace(sample_base(), hidden_bottom=False)  # BL: 2 spawn
     plan = rule_based_plan(b, army)
-    v = deploys_of(plan.actions, "valkyrie")
-    assert len(v) == 2 and sum(a.count for a in v) == 12
+    for unit, total in (("valkyrie", 12), ("wizard", 8)):
+        assert_line(deploys_of(plan.actions, unit), b, army, Side.BOTTOM_LEFT, total)
+    assert len(deploys_of(plan.actions, "barbarian_king")) == 1
 
 
 # ---------- ukuran prompt ----------
@@ -237,3 +298,45 @@ def test_prompt_size_bounded(army):
     payload = json.loads(build_messages(big, army, big.spawn_points)[1]["content"])
     assert len(payload["spawns"]) == 4  # 1 per sisi, tidak membengkak dengan jumlah spawn
     assert len(json.dumps(payload, separators=(",", ":"))) < 1300
+
+
+# ---------- Vision asli pada fixture ----------
+
+_FIXTURES = ["base_001.png", "base_003.png", "base_008.png"]  # sisi dengan 1-2 spawn
+
+
+@pytest.fixture(scope="module")
+def real_bases():
+    cv2 = pytest.importorskip("cv2")
+    from pathlib import Path
+
+    from vision import Vision
+
+    root = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "bases"
+    v = Vision()
+    out = []
+    for name in _FIXTURES:
+        img = cv2.imread(str(root / name))
+        assert img is not None, name
+        out.append((name, v.analyze_base(img), v.detect_army(img)))
+    return out
+
+
+def test_real_fixture_troops_spread_to_3_points(real_bases):
+    from strategy.geometry import usable_spawn_points
+
+    checked = 0
+    for name, b, a in real_bases:
+        spawns = usable_spawn_points(b, a)
+        troops = [s for s in a if s.ready and s.kind == "troop" and s.count >= 3]
+        assert troops, name
+        unit = troops[0]
+        for side in {sp.side for sp in spawns}:
+            raw = [{"t_ms": 0, "type": "deploy", "unit": unit.name, "side": side.value, "count": unit.count}]
+            acts = parse_plan(plan_json(raw), b, a, spawns).actions
+            assert_line(deploys_of(acts, unit.name), b, a, side, unit.count)
+            checked += 1
+        plan = rule_based_plan(b, a)
+        for s in troops:
+            assert len(deploys_of(plan.actions, s.name)) >= config.SPREAD_MIN_POINTS, (name, s.name)
+    assert checked >= 6

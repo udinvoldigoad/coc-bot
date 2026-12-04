@@ -33,6 +33,13 @@ REASONING_MAX_SENTENCES = 1
 # Troop dibagi ke beberapa spawn point berjejer di satu sisi (urut sepanjang sisi).
 SPREAD_MAX_POINTS = 5          # maksimal titik per deploy (target 3-5; kurang kalau spawn/count sedikit)
 SPREAD_STEP_MS = 150           # jeda antartitik dalam satu deploy tersebar
+SPREAD_MIN_POINTS = 3          # troop count >= 3 wajib minimal 3 titik (pakai titik sintetis kalau spawn kurang)
+# Titik sintetis (spawn di sisi kurang): berjejer di garis tepi sisi itu.
+SPREAD_GAP_REF = 70            # jarak antartitik (px di referensi tinggi 1080, diskalakan tinggi layar)
+SPREAD_EDGE_SLOPE = 0.75       # |dy/dx| tepi belah ketupat kalau tidak bisa diturunkan dari spawn lain
+SPREAD_SLOPE_RANGE = (0.4, 1.1)  # slope dari spawn lain di luar rentang ini dianggap noise
+SPREAD_SCREEN_MARGIN_REF = 30  # jarak minimal titik sintetis dari tepi layar (px referensi)
+SPREAD_BOTTOM_MARGIN_REF = 200 # batas bawah kalau posisi bar army tidak diketahui (px referensi dari bawah)
 # Kind yang selalu 1 titik (unit tunggal).
 SINGLE_POINT_KINDS: frozenset[str] = frozenset({"hero", "siege", "clan_castle"})
 

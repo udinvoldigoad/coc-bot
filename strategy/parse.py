@@ -9,7 +9,8 @@ LLM tidak pernah memberi koordinat. Ia memakai id:
   Troop (kind bukan hero/siege/clan_castle) disebar: `count` dibagi ke maksimal
   config.SPREAD_MAX_POINTS spawn point berjejer di sisi itu (urut sepanjang sisi),
   satu Action per titik dengan jeda config.SPREAD_STEP_MS. Kurang spawn -> pakai yang
-  ada; titik tidak pernah dapat count 0. Hero/siege/clan_castle selalu 1 titik
+  ada lalu tambah titik sintetis berjejer di garis sisi (geometry.spread_targets) supaya
+  count >= 3 selalu dapat >= 3 titik; titik tidak pernah dapat count 0. Hero/siege/clan_castle selalu 1 titik
   (spawn_id itu sendiri, atau titik tengah sisi).
 - spell  : `target` = "TH" | "CORE" | "D<i>" (indeks base.defenses) | "PATH<n>"
            (titik n/PATH_SEGMENTS di jalur spawn sisi serang -> core, khusus spell
@@ -35,7 +36,7 @@ from core.contracts import Action, ArmySlot, BaseAnalysis, Point, SpawnPoint
 
 from . import config
 from .geometry import (SIDE_ABBR, centroid, core_target, main_side, parse_side, path_point,
-                       side_spawns_sorted, spread_deploy, spread_window)
+                       side_spawns_sorted, spread_deploy, spread_targets)
 
 log = logging.getLogger(__name__)
 
@@ -184,7 +185,7 @@ def parse_plan(
             continue
 
         if typ == "deploy":
-            pts, err = _resolve_deploy(raw, slot, count, spawns, usable, all_ids)
+            pts, err = _resolve_deploy(raw, slot, count, spawns, usable, all_ids, base, army)
             if err:
                 errors.append(f"{where}: {err}")
                 continue
@@ -274,6 +275,8 @@ def _resolve_deploy(
     spawns: list[SpawnPoint],
     usable: dict[int, SpawnPoint],
     all_ids: set[int],
+    base: BaseAnalysis,
+    army: list[ArmySlot],
 ) -> tuple[list[tuple[SpawnPoint, int]] | None, str | None]:
     """Titik deploy + count per titik. Prioritas: spawn_ids, spawn_id (format lama), side."""
     single = slot.kind in config.SINGLE_POINT_KINDS
@@ -291,6 +294,9 @@ def _resolve_deploy(
             if usable[sid] not in pts:  # type: ignore[index]
                 pts.append(usable[sid])  # type: ignore[index]
         pts = pts[:1] if single else pts[: config.SPREAD_MAX_POINTS]
+        if not single and len({sp.side for sp in pts}) == 1:
+            # satu sisi: urut sepanjang sisi, tambah titik sintetis kalau kurang
+            return spread_targets(side_spawns_sorted(pts, pts[0].side), count, base, army), None
         return spread_deploy(pts, count), None
 
     if "side" not in raw or raw.get("spawn_id") is not None:
@@ -302,7 +308,7 @@ def _resolve_deploy(
         if single:
             return [(anchor, count)], None
         ordered = side_spawns_sorted(spawns, anchor.side)
-        return spread_deploy(spread_window(ordered, count, anchor), count), None
+        return spread_targets(ordered, count, base, army, anchor), None
 
     side = parse_side(raw.get("side"))
     if side is None:
@@ -313,7 +319,7 @@ def _resolve_deploy(
         return None, f"side {SIDE_ABBR[side]} tidak punya spawn point, pilih dari {have}"
     if single:
         return [(ordered[len(ordered) // 2], count)], None
-    return spread_deploy(spread_window(ordered, count), count), None
+    return spread_targets(ordered, count, base, army), None
 
 
 def _check_target(target: Any, unit: str, base: BaseAnalysis) -> str | None:

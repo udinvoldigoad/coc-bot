@@ -28,3 +28,15 @@ Usulan opsional: fake_llm boleh memakai `"side": spawn[1]` untuk menguji format 
 
 Env opsional `LLM_REASONING_EFFORT` (mis. `low`): dikirim sebagai `reasoning_effort`
 kalau diisi. Belum diuji ke 9Router asli; default tidak dikirim.
+
+### Revisi: wajib 3-5 titik
+
+Jumlah titik troop = min(SPREAD_MAX_POINTS, count), jadi count >= 3 selalu >= 3 titik.
+Kalau spawn di sisi itu kurang, `geometry.spread_targets` menambah titik sintetis
+(SpawnPoint id=-1) berjejer di garis sisi:
+- >= 2 spawn: titik berjarak sama di polyline spawn (ujung = spawn asli); kalau polyline
+  < (k-1)*SPREAD_GAP_REF (diskalakan tinggi layar), garis diperpanjang searah segmen.
+- 1 spawn: garis lewat spawn itu, slope = median slope sisi lain yang punya >= 2 spawn
+  (tanda cocok, rentang SPREAD_SLOPE_RANGE), else SPREAD_EDGE_SLOPE 0.75.
+- Semua titik digeser/dirapatkan di dalam `deploy_box`: margin layar dan di atas bar army
+  (troop_bar_top; kalau army kosong pakai SPREAD_BOTTOM_MARGIN_REF).

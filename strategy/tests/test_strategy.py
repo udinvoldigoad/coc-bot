@@ -89,11 +89,12 @@ def test_valid_llm_plan_maps_ids_to_coordinates(base, army):
     assert plan.reasoning == "tes"
     by_id = {sp.id: sp.pos for sp in base.spawn_points}
     deploys = [a for a in plan.actions if a.type == "deploy"]
-    # spawn_id tunggal (format lama) disebar ke tetangga sisinya: BL punya spawn 4 & 5
-    assert deploys[0] == Action(0, "deploy", "valkyrie", by_id[4], 3)
-    assert deploys[1] == Action(0, "deploy", "valkyrie", by_id[4], 3)
+    # spawn_id tunggal (format lama) disebar di sisinya: BL hanya 2 spawn -> titik sintetis
+    valk = [a for a in deploys if a.unit == "valkyrie"]
+    assert len(valk) == 10  # 2 deploy x 5 titik
+    assert len({a.pos for a in valk}) == 5
     assert sum(a.count for a in deploys if a.unit == "valkyrie") == 12
-    assert {a.pos for a in deploys} <= set(by_id.values())
+    assert {a.pos for a in deploys if a.unit in ("wall_wrecker", "barbarian_king")} <= set(by_id.values())
 
     rage = next(a for a in plan.actions if a.unit == "rage")
     origin = ((by_id[4][0] + by_id[5][0]) // 2, (by_id[4][1] + by_id[5][1]) // 2)
@@ -406,7 +407,11 @@ def test_rule_based_attacks_from_weak_side(base, army):
     plan = rule_based_plan(base, army)
     weak = {sp.pos for sp in base.spawn_points_on(base.weak_side)}
     deploys = [a for a in plan.actions if a.type == "deploy"]
-    assert deploys and all(a.pos in weak for a in deploys)
+    singles = [a for a in deploys if a.unit not in ("valkyrie", "wizard")]
+    assert singles and all(a.pos in weak for a in singles)
+    # troop: titik sintetis di garis BL (x antara ujung kiri & kanan sisi, turun ke kanan)
+    troops = [a for a in deploys if a.unit == "valkyrie"]
+    assert len(troops) == 5 and all(abs(a.pos[0] - 775) < 200 for a in troops)
     assert "BOTTOM_LEFT" in plan.reasoning
 
 

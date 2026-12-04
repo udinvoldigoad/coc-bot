@@ -4,7 +4,7 @@
   dengan spawn point terbanyak).
 - Siege + troop utama dulu, lalu clan castle, lalu hero; hero ability belakangan.
 - Troop disebar ke spawn point bersebelahan di sisi itu (sama seperti parser LLM:
-  geometry.spread_window/spread_deploy); hero/siege/clan_castle 1 titik di tengah sisi.
+  geometry.spread_targets, termasuk titik sintetis kalau spawn di sisi itu kurang); hero/siege/clan_castle 1 titik di tengah sisi.
 - Spell: rage/heal ke titik jalur (PATH), sisanya ke defense terdekat jalur
   spawn -> core (kalau tidak ada defense: ke core).
 - Diakhiri Action "end": executor berhenti mengirim aksi, BUKAN tombol Akhiri Serangan.
@@ -18,7 +18,7 @@ from core.contracts import Action, ArmySlot, BaseAnalysis, BattlePlan, Point, Si
 
 from . import config
 from .geometry import (centroid, core_target, defenses_by_path_distance, path_point, side_spawns_sorted,
-                       spread_deploy, spread_window, usable_spawn_points)
+                       spread_targets, usable_spawn_points)
 
 _DEPLOY_ORDER = ("siege", "troop", "clan_castle")
 
@@ -48,7 +48,7 @@ def rule_based_plan(base: BaseAnalysis, army: list[ArmySlot], reason: str = "") 
     for kind in _DEPLOY_ORDER:
         for slot in (s for s in usable if s.kind == kind):
             if kind not in config.SINGLE_POINT_KINDS:
-                pts = spread_deploy(spread_window(side_spawns, slot.count), slot.count)
+                pts = spread_targets(side_spawns, slot.count, base, army)
                 for j, (sp, n) in enumerate(pts):
                     actions.append(Action(t + j * config.SPREAD_STEP_MS, "deploy", slot.name, sp.pos, n,
                                           f"troop {side.value}"))
