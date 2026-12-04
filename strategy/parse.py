@@ -1,11 +1,23 @@
 """Parse + validasi jawaban LLM menjadi list[Action].
 
 LLM tidak pernah memberi koordinat. Ia memakai id:
-- deploy : `spawn_id` (id dari spawn point yang boleh dipakai)
+- deploy : salah satu dari
+    `side`      "TL"|"TR"|"BL"|"BR" (atau nama Side lengkap)  -> format utama
+    `spawn_ids` [id, ...]  -> titik persis yang dipilih LLM (maks SPREAD_MAX_POINTS)
+    `spawn_id`  id tunggal -> format lama, tetap diterima; dipakai sebagai PUSAT
+                jendela spawn point bersebelahan di sisi spawn itu
+  Troop (kind bukan hero/siege/clan_castle) disebar: `count` dibagi ke maksimal
+  config.SPREAD_MAX_POINTS spawn point berjejer di sisi itu (urut sepanjang sisi),
+  satu Action per titik dengan jeda config.SPREAD_STEP_MS. Kurang spawn -> pakai yang
+  ada; titik tidak pernah dapat count 0. Hero/siege/clan_castle selalu 1 titik
+  (spawn_id itu sendiri, atau titik tengah sisi).
 - spell  : `target` = "TH" | "CORE" | "D<i>" (indeks base.defenses) | "PATH<n>"
            (titik n/PATH_SEGMENTS di jalur spawn sisi serang -> core, khusus spell
            di config.PATH_TARGET_SPELLS)
 Koordinat dipetakan di sini.
+
+Maksimal config.LLM_MAX_ACTIONS action dari LLM (tanpa "end"); sisanya dipotong.
+Batas ini dihitung SEBELUM ekspansi penyebaran. Note dipotong ke config.NOTE_MAX_WORDS kata.
 
 Action "end" dari LLM dibuang; parser menambah satu "end" di akhir plan. "end" artinya
 executor berhenti mengirim aksi, BUKAN menekan tombol Akhiri Serangan.
@@ -14,6 +26,7 @@ executor berhenti mengirim aksi, BUKAN menekan tombol Akhiri Serangan.
 from __future__ import annotations
 
 import json
+import logging
 import re
 from dataclasses import dataclass
 from typing import Any
@@ -21,11 +34,13 @@ from typing import Any
 from core.contracts import Action, ArmySlot, BaseAnalysis, Point, SpawnPoint
 
 from . import config
-from .geometry import centroid, core_target, main_side, path_point
+from .geometry import (SIDE_ABBR, centroid, core_target, main_side, parse_side, path_point,
+                       side_spawns_sorted, spread_deploy, spread_window)
+
+log = logging.getLogger(__name__)
 
 ACTION_TYPES = ("deploy", "spell", "hero_ability", "wait", "end")
-NOTE_MAX_LEN = 80
-REASONING_MAX_SENTENCES = 2
+NOTE_MAX_LEN = 40
 
 _THINK_RE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
 _DEF_RE = re.compile(r"^D(\d+)$")
@@ -97,6 +112,11 @@ def parse_plan(
     if not isinstance(data, dict) or not isinstance(data.get("actions"), list):
         raise PlanError(['JSON harus objek {"reasoning": str, "actions": [...]}'])
 
+    raw_actions = [r for r in data["actions"] if not (isinstance(r, dict) and r.get("type") == "end")]
+    if len(raw_actions) > config.LLM_MAX_ACTIONS:
+        log.info("LLM memberi %d action, dipotong ke %d", len(raw_actions), config.LLM_MAX_ACTIONS)
+        raw_actions = raw_actions[: config.LLM_MAX_ACTIONS]
+
     reasoning = data.get("reasoning", "")
     reasoning = _short_reasoning(reasoning if isinstance(reasoning, str) else str(reasoning))
 
@@ -110,8 +130,10 @@ def parse_plan(
     used: dict[str, int] = {}
     # (t_ms, indeks asli, raw dict) untuk action yang lolos validasi per-item
     items: list[tuple[int, int, dict[str, Any]]] = []
+    # indeks action deploy -> [(spawn point, count)] hasil penyebaran
+    deploy_pts: dict[int, list[tuple[SpawnPoint, int]]] = {}
 
-    for i, raw in enumerate(data["actions"]):
+    for i, raw in enumerate(raw_actions):
         where = f"actions[{i}]"
         if not isinstance(raw, dict):
             errors.append(f"{where}: harus objek")
@@ -162,13 +184,11 @@ def parse_plan(
             continue
 
         if typ == "deploy":
-            sid = _as_int(raw.get("spawn_id"))
-            if sid is None or sid not in usable:
-                if sid in all_ids:
-                    errors.append(f"{where}: spawn_id {sid} tertutup bar troop (hidden_bottom), pilih lain")
-                else:
-                    errors.append(f"{where}: spawn_id {raw.get('spawn_id')!r} tidak ada, pilih dari {sorted(usable)}")
+            pts, err = _resolve_deploy(raw, slot, count, spawns, usable, all_ids)
+            if err:
+                errors.append(f"{where}: {err}")
                 continue
+            deploy_pts[i] = pts  # type: ignore[assignment]
         else:
             target = raw.get("target")
             err = _check_target(target, unit, base)
@@ -177,7 +197,7 @@ def parse_plan(
                 continue
         items.append((t, i, raw))
 
-    deploy_spawns = [usable[_as_int(r["spawn_id"])] for _, _, r in items if r["type"] == "deploy"]  # type: ignore[index]
+    deploy_spawns = [sp for pts in deploy_pts.values() for sp, _ in pts]
     if not errors and not deploy_spawns:
         errors.append("plan wajib punya minimal satu deploy")
 
@@ -202,25 +222,28 @@ def parse_plan(
     if errors:
         raise PlanError(errors)
 
-    actions: list[Action] = []
-    for t, i, r in sorted(items, key=lambda x: (x[0], x[1])):
+    # (t_ms, indeks asli, indeks titik, Action); sort stabil -> t_ms tidak menurun
+    keyed: list[tuple[int, int, int, Action]] = []
+    for t, i, r in items:
         typ = r["type"]
         note = _short_note(r.get("note", ""))
         if typ == "wait":
-            actions.append(Action(t, "wait", note=note))
+            keyed.append((t, i, 0, Action(t, "wait", note=note)))
         elif typ == "hero_ability":
-            actions.append(Action(t, "hero_ability", r["unit"], note=note))
+            keyed.append((t, i, 0, Action(t, "hero_ability", r["unit"], note=note)))
         elif typ == "deploy":
-            sp = usable[_as_int(r["spawn_id"])]  # type: ignore[index]
-            actions.append(Action(t, "deploy", r["unit"], sp.pos, _as_int(r.get("count", 1)) or 1, note))
+            for j, (sp, n) in enumerate(deploy_pts[i]):
+                tj = t + j * config.SPREAD_STEP_MS
+                keyed.append((tj, i, j, Action(tj, "deploy", r["unit"], sp.pos, n, note)))
         else:
             pos = _resolve_target(r["target"], base, path_origin, core)
             if pos is None:
                 errors.append(f"actions[{i}]: target {r['target']!r} tidak bisa dihitung (core/spawn tidak diketahui)")
                 continue
-            actions.append(Action(t, "spell", r["unit"], pos, _as_int(r.get("count", 1)) or 1, note))
+            keyed.append((t, i, 0, Action(t, "spell", r["unit"], pos, _as_int(r.get("count", 1)) or 1, note)))
     if errors:
         raise PlanError(errors)
+    actions = [a for *_, a in sorted(keyed, key=lambda x: x[:3])]
 
     end_t = actions[-1].t_ms if actions else 0
     actions.append(Action(end_t, "end"))
@@ -233,7 +256,64 @@ def _short_note(note: Any) -> str:
 
 
 def _short_reasoning(text: str) -> str:
-    return " ".join(_SENTENCE_END_RE.split(text.strip())[:REASONING_MAX_SENTENCES])
+    return " ".join(_SENTENCE_END_RE.split(text.strip())[: config.REASONING_MAX_SENTENCES])
+
+
+def _spawn_error(sid: int | None, raw_id: Any, usable: dict[int, SpawnPoint], all_ids: set[int]) -> str | None:
+    if sid is not None and sid in usable:
+        return None
+    if sid in all_ids:
+        return f"spawn_id {sid} tertutup bar troop (hidden_bottom), pilih lain"
+    return f"spawn_id {raw_id!r} tidak ada, pilih dari {sorted(usable)}"
+
+
+def _resolve_deploy(
+    raw: dict[str, Any],
+    slot: ArmySlot,
+    count: int,
+    spawns: list[SpawnPoint],
+    usable: dict[int, SpawnPoint],
+    all_ids: set[int],
+) -> tuple[list[tuple[SpawnPoint, int]] | None, str | None]:
+    """Titik deploy + count per titik. Prioritas: spawn_ids, spawn_id (format lama), side."""
+    single = slot.kind in config.SINGLE_POINT_KINDS
+
+    if raw.get("spawn_ids") is not None:
+        ids = raw["spawn_ids"]
+        if not isinstance(ids, list) or not ids:
+            return None, "spawn_ids wajib list id yang tidak kosong"
+        pts: list[SpawnPoint] = []
+        for v in ids:
+            sid = _as_int(v)
+            err = _spawn_error(sid, v, usable, all_ids)
+            if err:
+                return None, err
+            if usable[sid] not in pts:  # type: ignore[index]
+                pts.append(usable[sid])  # type: ignore[index]
+        pts = pts[:1] if single else pts[: config.SPREAD_MAX_POINTS]
+        return spread_deploy(pts, count), None
+
+    if "side" not in raw or raw.get("spawn_id") is not None:
+        sid = _as_int(raw.get("spawn_id"))
+        err = _spawn_error(sid, raw.get("spawn_id"), usable, all_ids)
+        if err:
+            return None, err
+        anchor = usable[sid]  # type: ignore[index]
+        if single:
+            return [(anchor, count)], None
+        ordered = side_spawns_sorted(spawns, anchor.side)
+        return spread_deploy(spread_window(ordered, count, anchor), count), None
+
+    side = parse_side(raw.get("side"))
+    if side is None:
+        return None, f"side {raw.get('side')!r} tidak dikenal, pilih TL/TR/BL/BR"
+    ordered = side_spawns_sorted(spawns, side)
+    if not ordered:
+        have = sorted({SIDE_ABBR[sp.side] for sp in spawns})
+        return None, f"side {SIDE_ABBR[side]} tidak punya spawn point, pilih dari {have}"
+    if single:
+        return [(ordered[len(ordered) // 2], count)], None
+    return spread_deploy(spread_window(ordered, count), count), None
 
 
 def _check_target(target: Any, unit: str, base: BaseAnalysis) -> str | None:

@@ -10,6 +10,8 @@ ENV_BASE_URL = "LLM_BASE_URL"
 ENV_API_KEY = "LLM_API_KEY"
 ENV_MODEL = "LLM_MODEL"
 ENV_TIMEOUT = "LLM_TIMEOUT_S"   # override LLM_TOTAL_TIMEOUT_S (detik)
+# Opsional: "minimal"/"low"/... dikirim sebagai reasoning_effort (hanya kalau diisi; tidak semua model mendukung).
+ENV_REASONING_EFFORT = "LLM_REASONING_EFFORT"
 
 # Worktree tidak punya .env: baca dari repo utama kalau ada, lalu .env lokal (kalau ada).
 ENV_FILES: tuple[Path, ...] = (
@@ -21,9 +23,18 @@ LLM_TOTAL_TIMEOUT_S = 25.0     # total semua percobaan (timer scouting ~30 dtk);
 LLM_MIN_ATTEMPT_S = 1.0        # sisa waktu di bawah ini: jangan coba lagi
 LLM_RETRIES_ON_INVALID = 1     # retry kalau JSON/plan tidak valid
 LLM_TEMPERATURE = 0.2
-LLM_MAX_TOKENS = 800          # batasi output supaya cepat
+LLM_MAX_TOKENS = 600           # 12 action ringkas ~300 token + cadangan untuk model yang "berpikir" (diukur: 381 out)
+LLM_MAX_ACTIONS = 12           # action dari LLM (sebelum ekspansi penyebaran); sisanya dipotong
+NOTE_MAX_WORDS = 4
+REASONING_MAX_SENTENCES = 1
 
-NOTE_MAX_WORDS = 6
+# ---------- Deploy tersebar ----------
+
+# Troop dibagi ke beberapa spawn point berjejer di satu sisi (urut sepanjang sisi).
+SPREAD_MAX_POINTS = 5          # maksimal titik per deploy (target 3-5; kurang kalau spawn/count sedikit)
+SPREAD_STEP_MS = 150           # jeda antartitik dalam satu deploy tersebar
+# Kind yang selalu 1 titik (unit tunggal).
+SINGLE_POINT_KINDS: frozenset[str] = frozenset({"hero", "siege", "clan_castle"})
 
 # ---------- Target spell ----------
 
