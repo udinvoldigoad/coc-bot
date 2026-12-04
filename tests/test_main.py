@@ -410,7 +410,7 @@ def test_timing_report_excludes_legacy_unrun_zeroes_by_status(tmp_path, capsys):
     assert "completed=2 skipped=2 zoom_required=2" in text
     assert "portrait=1" in text and "detector_unavailable=1" in text
     rows = {parts[0]: parts[1:] for line in text.splitlines() if (parts := line.split())}
-    assert "screen_size" not in rows
+    assert rows["screen_size"] == ["1", "2.000000", "2.000000"]
     assert rows["screenshot"] == ["7", "6.000000", "6.000000"]
     assert rows["analyze_base"] == ["6", "7.000000", "7.000000"]
     assert rows["loot"] == ["4", "7.500000", "8.000000"]
@@ -419,3 +419,20 @@ def test_timing_report_excludes_legacy_unrun_zeroes_by_status(tmp_path, capsys):
         assert rows[stage] == ["2", f"{mean:.6f}", f"{mean:.6f}"]
     assert rows["raw_write"] == ["5", "15.600000", "20.000000"]
     assert rows["total"] == ["6", "18.000000", "22.000000"]
+
+
+@pytest.mark.parametrize("status", ["completed", "portrait"])
+def test_timing_report_keeps_positive_screen_size_before_t8(status, tmp_path, capsys):
+    # Before T8, screen_size captured a full screenshot before orientation checks.
+    (tmp_path / "cycle_before_t8.json").write_text(json.dumps({
+        "status": status, "timing": {"screen_size": 2.3}}))
+    (tmp_path / "cycle_t8.json").write_text(json.dumps({
+        "status": status, "screen_size_source": "screenshot",
+        "timing": {"screen_size": 0.0}}))
+    (tmp_path / "cycle_current.json").write_text(json.dumps({
+        "status": status, "screen_size_source": "screenshot",
+        "timing": {"screen_size": None}}))
+    assert app.timing_report(tmp_path) == 3
+    rows = {parts[0]: parts[1:] for line in capsys.readouterr().out.splitlines()
+            if (parts := line.split())}
+    assert rows["screen_size"] == ["1", "2.300000", "2.300000"]

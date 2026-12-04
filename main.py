@@ -69,7 +69,8 @@ class Pipeline:
 def timing_report(directory):
     """Report reached stages, using stop statuses for old zero-filled JSON.
 
-    screen_size was never a separate operation and is excluded in every version.
+    Positive screen_size timings preserve measurements from before T8; zero/null
+    values represent runs that derive the size from the screenshot instead.
     Raw writing and total still run after early stops (except raw writing when
     the detector is unavailable, before any device access).
     """
@@ -88,7 +89,7 @@ def timing_report(directory):
         cycles += 1
         status = summary.get("status", "unknown")
         statuses[status] = statuses.get(status, 0) + 1
-        unrun = {"screen_size"}
+        unrun = set()
         if status in config.TIMING_STOP_AFTER:
             stop = config.TIMING_STOP_AFTER[status]
             stages = config.TIMING_PIPELINE_STAGES
@@ -97,6 +98,8 @@ def timing_report(directory):
                 unrun.add("raw_write")
         for stage, value in timing.items():
             if stage not in unrun and type(value) in (int, float) and math.isfinite(value) and value >= 0:
+                if stage == "screen_size" and value == 0:
+                    continue
                 samples.setdefault(stage, []).append(value)
     print(f"Timing report: {cycles} cycles in {Path(directory)} (seconds)")
     print("Cycle statuses: " + " ".join(f"{status}={count}" for status, count in statuses.items()))
