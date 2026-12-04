@@ -278,7 +278,7 @@ def test_client_timeout_follows_strategy_timeout(fake_openai, base, army):
     assert client.kwargs["max_retries"] == 0
     assert 0 < client.request_timeouts[0] <= 17
     assert client.requests[0]["model"] == "combo-x"
-    assert client.requests[0]["max_tokens"] == config.LLM_MAX_TOKENS == 600
+    assert client.requests[0]["max_tokens"] == config.LLM_MAX_TOKENS == 900
     assert "response_format" not in client.requests[0]
     assert "reasoning_effort" not in client.requests[0]  # default: tidak dikirim
     assert strat.last_fallback_reason is None and plan.reasoning == "tes"

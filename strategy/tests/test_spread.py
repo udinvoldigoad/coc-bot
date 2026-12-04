@@ -235,12 +235,12 @@ def test_old_spawn_id_count_one_stays_on_spawn(base, army):
 
 # ---------- batas output ----------
 
-def test_actions_capped_at_12_before_expansion(base, army):
+def test_actions_capped_at_max_before_expansion(base, army):
     raw = [{"t_ms": 0, "type": "deploy", "unit": "valkyrie", "side": "BL", "count": 12},
            {"t_ms": 10, "type": "end"}]
-    raw += [{"t_ms": 100 * i, "type": "wait"} for i in range(1, 15)]
+    raw += [{"t_ms": 100 * i, "type": "wait"} for i in range(1, config.LLM_MAX_ACTIONS + 3)]
     acts = parse(raw, base, army)
-    assert len(deploys_of(acts, "valkyrie")) == 5  # ekspansi tidak dihitung ke 12
+    assert len(deploys_of(acts, "valkyrie")) == 5  # ekspansi tidak dihitung ke batas
     assert len([a for a in acts if a.type == "wait"]) == config.LLM_MAX_ACTIONS - 1
     assert acts[-1].type == "end" and [a.type for a in acts].count("end") == 1
 

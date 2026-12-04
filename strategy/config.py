@@ -25,8 +25,8 @@ LLM_TOTAL_TIMEOUT_S = 25.0     # total semua percobaan (timer scouting ~30 dtk);
 LLM_MIN_ATTEMPT_S = 1.0        # sisa waktu di bawah ini: jangan coba lagi
 LLM_RETRIES_ON_INVALID = 1     # retry kalau JSON/plan tidak valid
 LLM_TEMPERATURE = 0.2
-LLM_MAX_TOKENS = 600           # 12 action ringkas ~300 token + cadangan untuk model yang "berpikir" (diukur: 381 out)
-LLM_MAX_ACTIONS = 12           # action dari LLM (sebelum ekspansi penyebaran); sisanya dipotong
+LLM_MAX_TOKENS = 900           # 18 action ringkas ~450 token + cadangan untuk model yang "berpikir" (diukur 12 action: 381 out)
+LLM_MAX_ACTIONS = 18           # action dari LLM (sebelum ekspansi); cukup 14 slot army + 4 hero_ability; sisanya dipotong
 NOTE_MAX_WORDS = 4            # (tidak dipakai lagi: note diisi kode, lihat strategy/notes.py)
 REASONING_MAX_SENTENCES = 1
 

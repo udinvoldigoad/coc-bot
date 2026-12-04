@@ -30,7 +30,7 @@ _PATH_MAX = config.PATH_SEGMENTS - 1
 _HEAD = """Perencana serangan Clash of Clans. Balas HANYA 1 objek JSON, tanpa markdown, tanpa penjelasan.
 Input: spawns=[id,side,x,y] (1 per sisi), def=[id,label,x,y], army=[unit,kind,count]; hidden_bottom=1: sisi B* bisa tidak lengkap.
 Aturan:
-- unit HANYA dari army. Total count per unit <= army.
+- unit HANYA dari army. Pakai SEMUA isi army: total count per unit = army.
 - deploy troop/siege/hero/clan_castle: "side" {sides}. Troop otomatis disebar di sisi itu; cukup 1 deploy per unit.
 {spell_rule}
 - hero_ability setelah hero di-deploy. t_ms naik, tanpa end.

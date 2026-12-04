@@ -108,6 +108,8 @@ def test_live_2_prompt_compact_and_safe():
     assert "PATH1..PATH2" in spell_line
     assert "clone/haste/unknown_spell_1" in spell_line
     assert len(msgs_11) == 2
+    assert "Pakai SEMUA isi army: total count per unit = army" in sys_11
+    assert f"Maks {config.LLM_MAX_ACTIONS} action" in sys_11 and config.LLM_MAX_ACTIONS >= 13
 
 
 def test_live_2_rule_based_all_units_deployed_no_hud():
@@ -149,7 +151,7 @@ def test_live_2_parse_and_llm_zero_repairs_no_hud():
     base = _base_with_two_ads("TownHall10")
     army = _army(DECK_LIVE_2)
     side = base.weak_side.value  # BL -> terdekat ke AD (900, 330)
-    # 11 unit + 1 hero_ability = 12 action (= config.LLM_MAX_ACTIONS)
+    # live_3c: 11 slot (termasuk unknown_cc_1 + unknown_spell_1) + 2 hero_ability = 13 action
     raw_actions = [
         {"t_ms": 0, "type": "deploy", "unit": "yeti", "side": side, "count": 30},
         {"t_ms": 600, "type": "deploy", "unit": "pekka", "side": side, "count": 2},
@@ -163,7 +165,9 @@ def test_live_2_parse_and_llm_zero_repairs_no_hud():
         {"t_ms": 5000, "type": "spell", "unit": "clone", "target": "PATH2", "count": 2},
         {"t_ms": 5500, "type": "spell", "unit": "unknown_spell_1", "target": "PATH1", "count": 1},
         {"t_ms": 8000, "type": "hero_ability", "unit": "barbarian_king"},
+        {"t_ms": 8500, "type": "hero_ability", "unit": "archer_queen"},
     ]
+    assert len(raw_actions) == 13 <= config.LLM_MAX_ACTIONS  # 0 terpotong
     text = json.dumps({"reasoning": "Serang sisi lemah dengan tank dan spell jalur.", "actions": raw_actions})
     strat = LLMStrategy(llm=lambda m, t: text)
     plan = strat.plan_attack(base, army)
@@ -176,6 +180,9 @@ def test_live_2_parse_and_llm_zero_repairs_no_hud():
         typ = "spell" if kind == "spell" else "deploy"
         acts = [a for a in plan.actions if a.type == typ and a.unit == name]
         assert sum(a.count for a in acts) == count, name
+
+    abilities = [a.unit for a in plan.actions if a.type == "hero_ability"]
+    assert sorted(abilities) == ["archer_queen", "barbarian_king"]
 
     (unk_sp,) = [a for a in plan.actions if a.type == "spell" and a.unit == "unknown_spell_1"]
     assert unk_sp.note == "unknown_spell_1 ke PATH1"
