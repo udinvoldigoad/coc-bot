@@ -6,7 +6,10 @@ fabricated spawn point. Bottom occlusion is independent of zoom validity.
 
 from __future__ import annotations
 
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from functools import lru_cache
+import math
+import threading
 
 import cv2
 import numpy as np
@@ -24,28 +27,126 @@ def _landmark_template(path, scale: float) -> np.ndarray:
     return cv2.resize(image, size, interpolation=cv2.INTER_AREA)
 
 
+_POOL: ThreadPoolExecutor | None = None
+_POOL_LOCK = threading.Lock()
+
+
+def _match_pool() -> ThreadPoolExecutor:
+    """One lazily created, bounded pool reused for the whole process.
+
+    It is a module global, so it is never collected while matches run and never
+    multiplied per call; concurrent.futures joins its idle workers at exit.
+    """
+    global _POOL
+    with _POOL_LOCK:
+        if _POOL is None:
+            _POOL = ThreadPoolExecutor(max_workers=max(1, config.ZOOM_MATCH_WORKERS),
+                                       thread_name_prefix="zoom-landmark")
+        return _POOL
+
+
+def _fits(template: np.ndarray, view: np.ndarray) -> bool:
+    return all(a <= b for a, b in zip(template.shape[:2], view.shape[:2]))
+
+
+def _best(view: np.ndarray, template: np.ndarray) -> float:
+    return float(cv2.minMaxLoc(cv2.matchTemplate(view, template, cv2.TM_CCOEFF_NORMED))[1])
+
+
+def _match_landmark(fine: np.ndarray, coarse: np.ndarray, path, threshold: float,
+                    scale: float, exhaustive: bool = False):
+    """Return (coarse_max, fine_max) for one landmark scale.
+
+    fine_max is the exact full-resolution TM_CCOEFF_NORMED maximum over the
+    re-scored region; None means the coarse pass ruled this scale out.
+    coarse_max is None when the template was matched at full resolution only.
+    """
+    template = _landmark_template(path, scale)
+    if not _fits(template, fine):
+        return None, None
+    factor = config.ZOOM_COARSE_FACTOR
+    small = _landmark_template(path, scale * factor)
+    if min(small.shape[:2]) < config.ZOOM_COARSE_MIN_TEMPLATE or not _fits(small, coarse):
+        return None, _best(fine, template)
+    scores = cv2.matchTemplate(coarse, small, cv2.TM_CCOEFF_NORMED)
+    coarse_max = float(cv2.minMaxLoc(scores)[1])
+    if exhaustive:
+        return coarse_max, _best(fine, template)
+    peaks = (scores >= threshold - config.ZOOM_COARSE_GATE_OFFSET).astype(np.uint8)
+    if not peaks.any():
+        return coarse_max, None
+    count, _, stats, _ = cv2.connectedComponentsWithStats(peaks, connectivity=8)
+    if count - 1 > config.ZOOM_COARSE_MAX_ROIS:
+        return coarse_max, _best(fine, template)
+    # Coarse top-left (x, y) covers fine top-left x / factor; the fine score at
+    # a position depends only on the window under the template, so an ROI
+    # crop gives the same scores as the full view at those positions.
+    th, tw = template.shape[:2]
+    max_x, max_y = fine.shape[1] - tw, fine.shape[0] - th
+    pad = config.ZOOM_COARSE_ROI_PAD
+    best = -1.0
+    for x, y, w, h, _ in stats[1:]:
+        x0 = max(0, math.floor((x - pad) / factor))
+        y0 = max(0, math.floor((y - pad) / factor))
+        x1 = min(max_x, math.ceil((x + w - 1 + pad) / factor))
+        y1 = min(max_y, math.ceil((y + h - 1 + pad) / factor))
+        if x1 < x0 or y1 < y0:
+            continue
+        best = max(best, _best(fine[y0:y1 + th, x0:x1 + tw], template))
+    return coarse_max, best
+
+
+def _landmark_jobs(image: np.ndarray, profile: ScreenProfile, army_top: int):
+    left, top, right, _ = profile.insets
+    view = image[top:army_top, left:image.shape[1] - right]
+    sample = config.ZOOM_MATCH_DOWNSAMPLE
+    # Both pyramid levels are resized once per frame and shared by all jobs.
+    fine = cv2.resize(view, None, fx=sample, fy=sample, interpolation=cv2.INTER_AREA)
+    factor = config.ZOOM_COARSE_FACTOR
+    coarse = cv2.resize(fine, None, fx=factor, fy=factor, interpolation=cv2.INTER_AREA)
+    scales = sorted({ui * camera * sample for ui in profile.template_scales()
+                     for camera in config.ZOOM_CAMERA_MAGNIFICATIONS})
+    # Largest (most expensive) scales first so the pool tail stays short.
+    return fine, coarse, [(path, threshold, scale) for scale in reversed(scales)
+                          for path, threshold in config.ZOOM_LANDMARKS]
+
+
+def landmark_scores(image: np.ndarray, profile: ScreenProfile, army_top: int,
+                    exhaustive: bool = False) -> dict:
+    """Diagnostics: {(template_name, scale): (coarse_max, fine_max)}."""
+    fine, coarse, jobs = _landmark_jobs(image, profile, army_top)
+    futures = {(path.stem, scale): _match_pool().submit(_match_landmark, fine, coarse,
+                                                         path, threshold, scale, exhaustive)
+               for path, threshold, scale in jobs}
+    return {key: future.result() for key, future in futures.items()}
+
+
 def oversized_landmark(image: np.ndarray, profile: ScreenProfile, army_top: int) -> bool:
     """Reject a close camera using text-free world icons, even after a pan.
 
     These crops only provide negative zoom evidence, not building detections.
     Missing/unrecognized building variants leave the geometric check in charge.
     Device scaling always comes from the supplied ScreenProfile.
+    Coarse-to-fine: the decision always uses the full-resolution score; the
+    coarse pass only skips scales with no plausible peak. Returns on the first
+    firing scale and cancels the jobs that have not started yet.
     """
-    left, top, right, _ = profile.insets
-    view = image[top:army_top, left:image.shape[1] - right]
-    sample = config.ZOOM_MATCH_DOWNSAMPLE
-    view = cv2.resize(view, None, fx=sample, fy=sample, interpolation=cv2.INTER_AREA)
-    scales = sorted({ui * camera * sample for ui in profile.template_scales()
-                     for camera in config.ZOOM_CAMERA_MAGNIFICATIONS})
-    for path, threshold in config.ZOOM_LANDMARKS:
-        for scale in scales:
-            template = _landmark_template(path, scale)
-            if any(a > b for a, b in zip(template.shape[:2], view.shape[:2])):
-                continue
-            scores = cv2.matchTemplate(view, template, cv2.TM_CCOEFF_NORMED)
-            if cv2.minMaxLoc(scores)[1] >= threshold:
-                return True
-    return False
+    fine, coarse, jobs = _landmark_jobs(image, profile, army_top)
+    pool = _match_pool()
+    pending = {pool.submit(_match_landmark, fine, coarse, path, threshold, scale): threshold
+               for path, threshold, scale in jobs}
+    try:
+        remaining = set(pending)
+        while remaining:
+            done, remaining = wait(remaining, return_when=FIRST_COMPLETED)
+            for future in done:
+                _, score = future.result()
+                if score is not None and score >= pending[future]:
+                    return True
+        return False
+    finally:
+        for future in pending:
+            future.cancel()
 
 
 def zoom_from_upper_edges(fits: dict[Side, tuple[float, float]], profile: ScreenProfile) -> bool:

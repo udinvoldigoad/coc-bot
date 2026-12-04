@@ -1,11 +1,13 @@
 """Calibration guards use real frames; algebra tests contain no fake imagery."""
 
+import threading
+
 import cv2
 import pytest
 
-from core.contracts import ScreenProfile, Side
+from core.contracts import Corner, ScreenProfile, Side
 from vision import config
-from vision.boundary import analyze_boundary, zoom_from_upper_edges
+from vision.boundary import analyze_boundary, landmark_scores, oversized_landmark, zoom_from_upper_edges
 from vision.tools.crop_templates import read_image
 
 
@@ -52,3 +54,50 @@ def test_resized_zoomed_frame_rejects_internal_edge_fits(name):
     zoom_ok, hidden, _, _ = analyze_boundary(reduced, ScreenProfile((1200, 540)))
     assert not zoom_ok
     assert hidden
+
+
+def _reduced(name):
+    image = read_image(config.FIXTURE_DIR / name)
+    image = cv2.resize(image, (1200, 540), interpolation=cv2.INTER_AREA)
+    profile = ScreenProfile((1200, 540))
+    _, army_top = profile.to_screen((0, config.ARMY_TOP), Corner.BOTTOM_LEFT)
+    return image, profile, army_top
+
+
+# Closest calibration cases: zoom_005@1200 has the lowest coarse score of a
+# firing scale; base_001@1200 has the highest non-firing mortar score.
+@pytest.mark.parametrize("name", ["bases_zoomed/zoom_005.png", "bases_zoomed/zoom_003.png",
+                                  "bases/base_001.png"])
+def test_coarse_to_fine_matches_exhaustive_full_resolution(name):
+    image, profile, army_top = _reduced(name)
+    exhaustive = landmark_scores(image, profile, army_top, exhaustive=True)
+    cascade = landmark_scores(image, profile, army_top)
+    thresholds = {path.stem: threshold for path, threshold in config.ZOOM_LANDMARKS}
+    fires = False
+    for key, (_, full) in exhaustive.items():
+        if full is None:
+            continue
+        fine = cascade[key][1]
+        if full >= thresholds[key[0]]:
+            fires = True
+            # A firing scale is never skipped, and its ROI keeps the true peak.
+            assert fine == pytest.approx(full, abs=1e-4), key
+        elif fine is not None:
+            assert fine <= full + 1e-4, key
+    assert oversized_landmark(image, profile, army_top) is fires
+    assert fires is name.startswith("bases_zoomed")
+
+
+def _landmark_workers():
+    return [t for t in threading.enumerate() if t.name.startswith("zoom-landmark")]
+
+
+def test_landmark_pool_is_persistent_and_bounded():
+    image, profile, army_top = _reduced("bases/base_001.png")
+    oversized_landmark(image, profile, army_top)
+    others = threading.active_count() - len(_landmark_workers())
+    for _ in range(5):
+        assert not oversized_landmark(image, profile, army_top)
+    workers = _landmark_workers()
+    assert threading.active_count() - len(workers) == others
+    assert 0 < len(workers) <= config.ZOOM_MATCH_WORKERS
