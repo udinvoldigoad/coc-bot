@@ -3,10 +3,13 @@
 - Serang dari weak_side (kalau tidak ada spawn point yang bisa dipakai di sana: sisi
   dengan spawn point terbanyak).
 - Siege + troop utama dulu, lalu clan castle, lalu hero; hero ability belakangan.
+  Di antara troop: peran tank dari katalog (strategy/catalog.py, mis. yeti/pekka/golem)
+  di gelombang awal, sisanya menyusul (urutan army dipertahankan).
 - Troop disebar ke spawn point bersebelahan di sisi itu (sama seperti parser LLM:
   geometry.spread_targets, termasuk titik sintetis kalau spawn di sisi itu kurang); hero/siege/clan_castle 1 titik di tengah sisi.
-- Spell: rage/heal ke titik jalur (PATH), sisanya ke defense terdekat jalur
-  spawn -> core (kalau tidak ada defense: ke core).
+- Spell: rage/haste/heal/clone ke titik jalur (PATH, config.RULE_PATH_SPELL_INDEX), spell
+  PATH lain dari katalog (jump/invisibility/recall) ke PATH config.RULE_CATALOG_PATH_INDEX,
+  sisanya ke defense terdekat jalur spawn -> core (kalau tidak ada defense: ke core).
 - Semua titik lolos safe-zone HUD (strategy/hud.py); note deterministik (strategy/notes.py);
   lightning ke Air Defense kalau terdeteksi.
 - Diakhiri Action "end": executor berhenti mengirim aksi, BUKAN tombol Akhiri Serangan.
@@ -19,6 +22,7 @@ from collections import Counter
 from core.contracts import Action, ArmySlot, BaseAnalysis, BattlePlan, Point, Side, SpawnPoint
 
 from . import config
+from .catalog import deploy_wave, is_path_spell
 from .geometry import (centroid, core_target, defenses_by_path_distance, path_point, side_spawns_sorted,
                        spread_targets, usable_spawn_points)
 from .hud import SafeZone
@@ -52,7 +56,10 @@ def rule_based_plan(base: BaseAnalysis, army: list[ArmySlot], reason: str = "") 
     actions: list[Action] = []
     t = 0
     for kind in _DEPLOY_ORDER:
-        for slot in (s for s in usable if s.kind == kind):
+        group = [s for s in usable if s.kind == kind]
+        if kind == "troop":
+            group.sort(key=lambda s: deploy_wave(s.name))  # stabil: tank dulu, sisanya urutan army
+        for slot in group:
             if kind not in config.SINGLE_POINT_KINDS:
                 pts = zone.safe_pairs(spread_targets(side_spawns, slot.count, base, army), slot.name)
                 notes = deploy_notes(slot.name, side, [n for _, n in pts])
@@ -80,6 +87,8 @@ def rule_based_plan(base: BaseAnalysis, army: list[ArmySlot], reason: str = "") 
         d_idx = 0
         for slot in (s for s in usable if s.kind == "spell"):
             path_n = config.RULE_PATH_SPELL_INDEX.get(slot.name)
+            if path_n is None and is_path_spell(slot.name):
+                path_n = config.RULE_CATALOG_PATH_INDEX
             if path_n is not None:
                 pos, note = path_point(origin, core, path_n), spell_note(slot.name, f"PATH{path_n}")
             elif defenses:

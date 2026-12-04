@@ -78,3 +78,24 @@ Mask HUD (`strategy/hud.py`, konstanta `config.HUD_MASK_REF`), rect ref 2400x108
   untuk AD berikutnya -> target lain + note.
 - `LIGHTNING_AD_VERIFIED_LIVE = False`: log warning satu kali saat dipakai, sampai user konfirmasi.
 - Usulan vision: baca badge level Lightning Spell dari slot army dan level TH musuh.
+
+## T25: katalog unit Home Village + integrasi
+
+- `strategy/catalog.py` (di-re-export dari `game_data.py`): `UnitInfo` frozen (name, kind,
+  role, movement, target_preference, spell_target, deployable, housing_space, aliases +
+  category, note) dan `lookup_unit(name)` (tahan kapital/spasi/tanda hubung/titik/alias,
+  akhiran `_spell`). Isi: troop Elixir 18 (termasuk yeti, troop Elixir permanen TH12),
+  Dark 12, Super 16, event 7; spell 16; hero 5; siege 8; pet 12 (deployable=False);
+  clan_castle 1. API lightning/AD di game_data tidak berubah.
+- Sumber: Clash of Clans Wiki (fandom) + ringkasan pencarian web untuk unit baru, akses
+  2026-12-05. BELUM DIVERIFIKASI DI LIVE (`CATALOG_VERIFIED_LIVE=False`); angka yang lebih
+  ragu ditandai di `note`. Totem Spell, Super Yeti, Sky Wagon sengaja tidak dimasukkan.
+- Rule-based: di antara troop, peran tank/tank_damage (yeti, pekka, golem, ...) di
+  gelombang awal; urutan army dipertahankan untuk sisanya. Troop tetap disebar 3-5 titik.
+- Spell: aturan config tetap (lightning/freeze -> defense, rage/haste/heal/clone -> PATH).
+  Spell katalog `path` (jump/invisibility/recall) -> PATH `RULE_CATALOG_PATH_INDEX`=1 dan
+  boleh target PATH di parser/prompt; spell katalog `defense` (earthquake/poison/...) masuk
+  tips "ke defense". Spell spell_target None (revive, ice_block) = perilaku lama.
+- Prompt: hanya `"tank":[...]` (troop tank di army) + tips "troop di tank dulu"; tidak ada
+  katalog penuh. Panjang (system+user, sample_base): deck sekarang 1379 -> 1398,
+  deck+yeti 1399 -> 1425 karakter.
