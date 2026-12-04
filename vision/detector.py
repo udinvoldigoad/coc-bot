@@ -1,7 +1,8 @@
 """OpenCV implementation of core.contracts.Vision.
 
-Unknown icons are omitted; unreadable counts yield count=0, ready=False.
-This conservative behavior avoids inventing deployable units from missing crops.
+Layer 1 matches approved icon templates; Layer 2 discovers uncovered filled army
+cards in a language-free way when digit templates are available. Unreadable
+counts yield count=0, ready=False.
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ import numpy as np
 
 from core.contracts import ArmySlot, BaseAnalysis, BBox, Corner, Detection, Loot, ScreenProfile
 from vision import config
+from vision.army_generic import detect_generic_slots
 from vision.boundary import analyze_boundary
 from vision.buildings import BuildingMatcher
 from vision.matching import TemplateMatcher, nms, overlap
@@ -45,6 +47,14 @@ class Vision:
     def _army_region(profile: ScreenProfile) -> BBox:
         left, top = bottom_center(profile, config.ARMY_LEFT, config.ARMY_TOP)
         right, bottom = bottom_center(profile, profile.reference_size[0] - config.ARMY_RIGHT_MARGIN, config.ARMY_BOTTOM)
+        return BBox(left, top, max(1, right - left), max(1, bottom - top))
+
+    @staticmethod
+    def _army_icon_region(profile: ScreenProfile) -> BBox:
+        left, top = bottom_center(profile, config.ARMY_LEFT, config.ARMY_ICON_SEARCH_TOP)
+        right, bottom = bottom_center(
+            profile, profile.reference_size[0] - config.ARMY_RIGHT_MARGIN, config.ARMY_ICON_SEARCH_BOTTOM
+        )
         return BBox(left, top, max(1, right - left), max(1, bottom - top))
 
     def _number(self, image: np.ndarray, profile: ScreenProfile, region: BBox, category: str) -> int | None:
@@ -100,6 +110,16 @@ class Vision:
                 return None
         return int("".join(d.label for d in digits))
 
+    def _read_count(self, image: np.ndarray, profile: ScreenProfile, count_region: BBox) -> int | None:
+        count = self._number(image, profile, count_region, "count_digit")
+        if count is None and self.matcher.has_category("loot_digit"):
+            count = self._number(image, profile, count_region, "loot_digit")
+        return count
+
+    def _has_flexible_digits(self) -> bool:
+        labels = {t.label for t in self.matcher.templates if t.category in {"count_digit", "loot_digit"}}
+        return len(labels) >= config.FLEX_MIN_DIGIT_LABELS
+
     def _cards(self, image: np.ndarray, profile: ScreenProfile, region: BBox) -> list[BBox]:
         x, y = max(0, region.x), max(0, region.y)
         view = image[y:min(image.shape[0], region.y + region.h), x:min(image.shape[1], region.x + region.w)]
@@ -125,7 +145,7 @@ class Vision:
             return []
         region = self._army_region(profile)
         cards = self._cards(img, profile, region)
-        found = self.matcher.find(img, profile, categories, region)
+        found = self.matcher.find(img, profile, categories, self._army_icon_region(profile))
         slots: list[ArmySlot] = []
         used: list[BBox] = []
         for template, detection in found:
@@ -144,7 +164,10 @@ class Vision:
             # Header height is anchored to the bar, independent of cropped icon
             # or a partial card contour (common for hero crowns and spell art).
             count_region = BBox(card.x, region.y, card.w, max(1, round(config.ARMY_COUNT_HEIGHT * profile.scale)))
-            count = 1 if template.category == "hero" else self._number(img, profile, count_region, "count_digit")
+            if template.category in {"hero", "clan_castle"}:
+                count: int | None = 1
+            else:
+                count = self._read_count(img, profile, count_region)
             if count is None:
                 self.diagnostics.append(f"Jumlah {template.label} tidak terbaca; slot tidak ready.")
             b = detection.bbox
@@ -154,6 +177,13 @@ class Vision:
                                   ready=count is not None and count > 0 and colorful,
                                   ability_ready=None))
             self.detections.append(Detection(f"{template.category}:{template.label}", card, detection.confidence))
+        if self._has_flexible_digits():
+            slots.extend(
+                detect_generic_slots(
+                    img, profile, region, used, slots,
+                    self._read_count, self.diagnostics, self.detections,
+                )
+            )
         return sorted(slots, key=lambda s: s.slot_pos[0])
 
     def analyze_base(self, img: np.ndarray) -> BaseAnalysis:
