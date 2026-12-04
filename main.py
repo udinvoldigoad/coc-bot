@@ -20,6 +20,7 @@ from executor.state_machine import BattleStateMachine, BotState, wait_for_result
 
 logger = logging.getLogger(__name__)
 LIVE_DETECTOR_REQUIRED = "detektor layar hasil belum aktif, tambahkan fixture results/"
+NOT_SCOUTING_MESSAGE = "Bukan layar scouting musuh (bar pasukan siap tidak terdeteksi)."
 
 
 def make_result_detector():
@@ -75,7 +76,7 @@ def timing_report(directory):
     the detector is unavailable, before any device access).
     """
     samples = {}
-    statuses = dict.fromkeys(("completed", "skipped", "zoom_required"), 0)
+    statuses = dict.fromkeys(("completed", "skipped", "zoom_required", "not_scouting"), 0)
     cycles = 0
     for path in sorted(Path(directory).glob("cycle_*.json")):
         try:
@@ -92,7 +93,10 @@ def timing_report(directory):
         unrun = set()
         if status in config.TIMING_STOP_AFTER:
             stop = config.TIMING_STOP_AFTER[status]
-            stages = config.TIMING_PIPELINE_STAGES
+            # JSON without timing_version predates army-before-loot (T23).
+            stages = (config.TIMING_PIPELINE_STAGES
+                      if summary.get("timing_version", 1) >= config.TIMING_VERSION
+                      else config.TIMING_LEGACY_PIPELINE_STAGES)
             unrun.update(stages[stages.index(stop) + 1:] if stop else stages)
             if status == "detector_unavailable":
                 unrun.add("raw_write")
@@ -117,8 +121,11 @@ def run_once(device, vision, strategy, executor, *, dry_run=True,
              clock=time.monotonic, sleep=time.sleep, results_dir=None) -> RunResult:
     """Inspect one base and always write a report, including early stops.
 
-    Rejected loot ends this cycle after one proposed/actual skip. The next
-    loop cycle checks orientation and zoom again before considering a base.
+    The army bar is checked before loot: without a ready slot the screen is
+    not enemy scouting (e.g. Home Village), so the cycle stops as
+    not_scouting with exit code 1 and no tap. Rejected loot ends this cycle
+    after one proposed/actual skip. The next loop cycle checks orientation
+    and zoom again before considering a base.
     Raw PNG encoding/writing is deferred to finally, after execute or an early
     stop; only a frame copy is retained before vision to preserve raw pixels.
     """
@@ -177,6 +184,14 @@ def run_once(device, vision, strategy, executor, *, dry_run=True,
             print("Silakan zoom out manual di game sebelum analisis ulang.")
             result.status = "zoom_required"
             return result
+        # Army first: a ready troop bar is the only proof this is an enemy
+        # scouting screen. Home Village can pass analyze_base (e.g. walls on
+        # the deploy line), so no tap (skip/attack) may happen before this.
+        army = timed("detect_army", lambda: vision.detect_army(image))
+        if not any(slot.ready for slot in army or ()):
+            print(NOT_SCOUTING_MESSAGE)
+            result.status = "not_scouting"
+            return result
 
         def check_loot():
             if loot_ok(base.loot, config.MIN_GOLD, config.MIN_ELIXIR, config.MIN_DARK_ELIXIR):
@@ -187,7 +202,6 @@ def run_once(device, vision, strategy, executor, *, dry_run=True,
         if not timed("loot", check_loot):
             result.status, result.exit_code = "skipped", 0
             return result
-        army = timed("detect_army", lambda: vision.detect_army(image))
         result.plan = timed("plan_attack", lambda: strategy.plan_attack(base, army))
         machine.transition(BotState.ATTACKING, "battle plan ready")
 
@@ -256,6 +270,7 @@ def run_once(device, vision, strategy, executor, *, dry_run=True,
         timings["total"] = time.perf_counter() - started
         summary = {
             "timestamp": timestamp, "dry_run": dry_run, "status": result.status,
+            "timing_version": config.TIMING_VERSION,
             "mode": mode, "battle_start": battle_start,
             "screen_size": screen_size, "screen_size_source": "screenshot",
             "raw_screenshot": raw_path, "raw_error": raw_error,

@@ -201,6 +201,108 @@ def test_low_loot_logs_skip_without_attack(tmp_path, caplog):
     assert_raw_artifacts(result, tmp_path, "skipped")
 
 
+def unready_army():
+    from dataclasses import replace
+    from core.fakes import sample_army
+    return [replace(slot, ready=False) for slot in sample_army()]
+
+
+def big_loot_base():
+    base = sample_base()
+    base.loot = Loot(10_000_000, 10_000_000, 1_000_000)
+    return base
+
+
+def home_village_base():
+    # Mirrors the user's Home Village dry-run: zoom ok, spawns found, loot 0.
+    base = sample_base()
+    base.loot = Loot(0, 0, 0)
+    return base
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+@pytest.mark.parametrize("make_base, army", [
+    (home_village_base, []),
+    (big_loot_base, []),
+    (home_village_base, None),
+    (big_loot_base, None),
+], ids=["loot0-empty", "bigloot-empty", "loot0-unready", "bigloot-unready"])
+def test_not_scouting_stops_without_any_tap(make_base, army, dry_run, tmp_path, capsys, monkeypatch):
+    army = unready_army() if army is None else army
+    vision = FakeVision(make_base(), army)
+    device = ReplayDevice()
+    planner = Mock()
+    planner.last_repairs = ["stale repair"]
+    executor = Mock()
+    skip = Mock(side_effect=AssertionError("skip_base must not run"))
+    monkeypatch.setattr(app, "skip_base", skip)
+    result = app.run_once(device, vision, planner, executor, dry_run=dry_run,
+                          debug_out=tmp_path, result_detector=Mock(available=True))
+    assert result.status == "not_scouting"
+    assert result.exit_code != 0
+    assert result.plan is None
+    assert app.NOT_SCOUTING_MESSAGE in capsys.readouterr().out
+    assert device.taps == device.swipes == []
+    assert device.screenshot_calls == 1
+    skip.assert_not_called()
+    planner.plan_attack.assert_not_called()
+    executor.execute.assert_not_called()
+    summary = json.loads(result.summary_path.read_text())
+    assert summary["status"] == "not_scouting"
+    assert summary["repairs"] == []
+    assert summary["action_count"] == 0
+    assert summary["state_history"] == ["SCOUTING"]
+    timing = summary["timing"]
+    for stage in ("screenshot", "analyze_base", "detect_army", "raw_write", "total"):
+        assert timing[stage] >= 0
+    for stage in ("loot", "plan_attack", "time_to_first_action", "execute"):
+        assert timing[stage] is None
+    raw = summary["raw_screenshot"]
+    meta = json.loads(app.Path(raw).with_name(app.Path(raw).stem + "_meta.json").read_text())
+    assert meta["status"] == "not_scouting"
+    assert meta["zoom_ok"] is True
+
+
+def test_one_ready_slot_is_enough_to_continue(tmp_path):
+    from dataclasses import replace
+    army = unready_army()
+    army[0] = replace(army[0], ready=True)
+    device, executor = ReplayDevice(), FakeExecutor()
+    result = app.run_once(device, FakeVision(big_loot_base(), army), FakeStrategy(),
+                          executor, debug_out=tmp_path)
+    assert result.status == "completed"
+    assert len(executor.executed) == 1
+    assert device.taps == device.swipes == []
+
+
+def test_low_loot_checks_army_before_skip(tmp_path, monkeypatch):
+    order = []
+    vision = FakeVision(home_village_base())
+    detect = vision.detect_army
+    vision.detect_army = lambda image: order.append("detect_army") or detect(image)
+    monkeypatch.setattr(app, "skip_base", lambda *a, **k: order.append("skip_base"))
+    result = app.run_once(ReplayDevice(), vision, FakeStrategy(), FakeExecutor(), debug_out=tmp_path)
+    assert result.status == "skipped"
+    assert result.exit_code == 0
+    assert order == ["detect_army", "skip_base"]
+
+
+def test_loop_stops_on_first_not_scouting_cycle(tmp_path, monkeypatch, capsys):
+    device, executor = ReplayDevice(), FakeExecutor()
+    pipeline = app.Pipeline(device, FakeVision(home_village_base(), []), FakeStrategy(), executor)
+    monkeypatch.setattr(app, "build_pipeline", Mock(return_value=pipeline))
+    sleep = Mock(side_effect=AssertionError("Loop must stop before sleeping"))
+    monkeypatch.setattr(app.time, "sleep", sleep)
+    assert app.main(["--loop", "--debug-out", str(tmp_path)], max_cycles=5) != 0
+    assert app.NOT_SCOUTING_MESSAGE in capsys.readouterr().out
+    summaries = [json.loads(path.read_text()) for path in tmp_path.glob("cycle_*.json")]
+    assert [summary["status"] for summary in summaries] == ["not_scouting"]
+    assert device.screenshot_calls == 1
+    assert not executor.executed
+    assert device.taps == device.swipes == []
+    sleep.assert_not_called()
+
+
 @pytest.mark.parametrize("answer", ["tidak", "YA", " ya", "ya ", ""])
 def test_live_requires_exact_confirmation_before_wiring(answer, monkeypatch, capsys):
     build = Mock(side_effect=AssertionError("Must cancel before constructing device"))
@@ -429,7 +531,7 @@ def test_timing_report_handles_old_new_and_unreached_stages(tmp_path, monkeypatc
 
 
 @pytest.mark.parametrize("status, last_stage", [
-    ("skipped", "loot"), ("zoom_required", "analyze_base"),
+    ("skipped", "loot"), ("not_scouting", "detect_army"), ("zoom_required", "analyze_base"),
     ("portrait", "screenshot"), ("detector_unavailable", None),
 ])
 def test_stopped_cycle_only_times_reached_stages(status, last_stage, tmp_path, caplog):
@@ -442,8 +544,9 @@ def test_stopped_cycle_only_times_reached_stages(status, last_stage, tmp_path, c
         base.loot = Loot()
     device = PortraitReplay() if status == "portrait" else ReplayDevice()
     executor = FakeExecutor()
+    vision = FakeVision(base, [] if status == "not_scouting" else None)
     with caplog.at_level(logging.INFO):
-        result = app.run_once(device, FakeVision(base), FakeStrategy(), executor,
+        result = app.run_once(device, vision, FakeStrategy(), executor,
                               debug_out=tmp_path, dry_run=status != "detector_unavailable",
                               result_detector=Mock(available=False))
     assert result.status == status
@@ -503,6 +606,29 @@ def test_timing_report_excludes_legacy_unrun_zeroes_by_status(tmp_path, capsys):
         assert rows[stage] == ["2", f"{mean:.6f}", f"{mean:.6f}"]
     assert rows["raw_write"] == ["5", "15.600000", "20.000000"]
     assert rows["total"] == ["6", "18.000000", "22.000000"]
+
+
+def test_timing_report_uses_army_first_order_for_versioned_json(tmp_path, capsys):
+    def write(name, status, timing, version=app.config.TIMING_VERSION):
+        payload = {"status": status, "timing": timing}
+        if version is not None:
+            payload["timing_version"] = version
+        (tmp_path / f"cycle_{name}.json").write_text(json.dumps(payload))
+
+    zeros = dict.fromkeys(app.config.TIMING_STAGES, 0.0)
+    # Legacy skipped (no version): detect_army 0.0 is a placeholder, excluded.
+    write("skipped_legacy", "skipped", {**zeros, "screenshot": 1, "loot": 3}, version=None)
+    # Current skipped: detect_army ran before loot, so it counts.
+    write("skipped_new", "skipped", {**zeros, "screenshot": 1, "detect_army": 4, "loot": 5})
+    # not_scouting stops after detect_army; later placeholders are excluded.
+    write("not_scouting", "not_scouting", {**zeros, "screenshot": 1, "detect_army": 6})
+    assert app.timing_report(tmp_path) == 3
+    text = capsys.readouterr().out
+    assert "skipped=2" in text and "not_scouting=1" in text
+    rows = {parts[0]: parts[1:] for line in text.splitlines() if (parts := line.split())}
+    assert rows["detect_army"] == ["2", "5.000000", "5.000000"]
+    assert rows["loot"] == ["2", "4.000000", "4.000000"]
+    assert "plan_attack" not in rows and "execute" not in rows
 
 
 @pytest.mark.parametrize("status", ["completed", "portrait"])

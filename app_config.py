@@ -16,15 +16,22 @@ RESULTS_FIXTURE_DIR = Path(__file__).resolve().parent / "tests" / "fixtures" / "
 # New runs keep screen_size null: size comes from the screenshot. Reports retain
 # positive historical measurements from before T8 and ignore zero/null values.
 TIMING_STAGES = (
-    "screen_size", "screenshot", "analyze_base", "loot", "detect_army",
+    "screen_size", "screenshot", "analyze_base", "detect_army", "loot",
     "plan_attack", "time_to_first_action", "execute", "raw_write", "total",
 )
-# Execution order used to exclude unrun stages in historical zero-filled JSON.
+# Cycle JSON records timing_version; JSON without it predates T23 (loot ran
+# before detect_army, and early stops left zero placeholders).
+TIMING_VERSION = 2
+# Execution order used to exclude unrun stages from stopped cycles.
 TIMING_PIPELINE_STAGES = (
+    "screenshot", "analyze_base", "detect_army", "loot", "plan_attack",
+    "time_to_first_action", "execute",
+)
+TIMING_LEGACY_PIPELINE_STAGES = (
     "screenshot", "analyze_base", "loot", "detect_army", "plan_attack",
     "time_to_first_action", "execute",
 )
 TIMING_STOP_AFTER = {
-    "skipped": "loot", "zoom_required": "analyze_base",
+    "skipped": "loot", "not_scouting": "detect_army", "zoom_required": "analyze_base",
     "portrait": "screenshot", "detector_unavailable": None,
 }
