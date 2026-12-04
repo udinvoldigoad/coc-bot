@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import logging
+import re
+import struct
 import subprocess
 
 import cv2
@@ -8,7 +10,13 @@ import numpy as np
 
 from core.contracts import Image
 
-from .config import PAN_DURATION_MS
+from .config import (
+    PAN_DURATION_MS,
+    SCREENCAP_HEADER_SIZES,
+    SCREENCAP_PNG_ARGS,
+    SCREENCAP_RAW_ARGS,
+    SCREENCAP_RGBA_8888,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -19,6 +27,8 @@ class ADBDevice:
     def __init__(self, serial: str | None = None, adb_path: str = "adb") -> None:
         self.serial = serial
         self.adb_path = adb_path
+        self._last_screen_size: tuple[int, int] | None = None
+        self._wm_size: tuple[int, int] | None = None
 
     def _adb_command(self, *args: str) -> list[str]:
         command = [self.adb_path]
@@ -43,11 +53,36 @@ class ADBDevice:
             ) from exc
 
     def screenshot(self) -> Image:
-        result = self._run("exec-out", "screencap", "-p")
+        result = self._run(*SCREENCAP_RAW_ARGS)
+        frame = self._decode_raw_screenshot(result.stdout)
+        if frame is not None:
+            self._last_screen_size = (frame.shape[1], frame.shape[0])
+            return frame
+
+        logger.warning("ADB raw screencap had an unknown format or size; falling back to PNG")
+        result = self._run(*SCREENCAP_PNG_ARGS)
         frame = cv2.imdecode(np.frombuffer(result.stdout, dtype=np.uint8), cv2.IMREAD_COLOR)
         if frame is None:
             raise RuntimeError("ADB screencap returned invalid PNG data")
+        self._last_screen_size = (frame.shape[1], frame.shape[0])
         return frame
+
+    @staticmethod
+    def _decode_raw_screenshot(data: bytes) -> np.ndarray | None:
+        for header_size in SCREENCAP_HEADER_SIZES:
+            if len(data) < header_size:
+                continue
+            width, height, pixel_format = struct.unpack_from("<III", data)
+            if (
+                width <= 0
+                or height <= 0
+                or pixel_format != SCREENCAP_RGBA_8888
+                or len(data) != header_size + width * height * 4
+            ):
+                continue
+            rgba = np.frombuffer(data, dtype=np.uint8, offset=header_size).reshape(height, width, 4)
+            return cv2.cvtColor(rgba, cv2.COLOR_RGBA2BGR)
+        return None
 
     def tap(self, x: int, y: int) -> None:
         self._run("shell", "input", "tap", str(x), str(y))
@@ -75,7 +110,40 @@ class ADBDevice:
         self.swipe(x1, y1, x1 + dx, y1 + dy, duration_ms=PAN_DURATION_MS)
 
     def screen_size(self) -> tuple[int, int]:
-        height, width = self.screenshot().shape[:2]
+        """Return current landscape/portrait dimensions without taking a screenshot.
+
+        Screenshot dimensions are already oriented and take precedence. Otherwise,
+        cache `wm size` (including Override size) and apply the current display
+        rotation from dumpsys; rotation is queried each call so orientation changes
+        are reflected without repeating the size lookup.
+        """
+        if self._last_screen_size is not None:
+            return self._last_screen_size
+        if self._wm_size is None:
+            result = self._run("shell", "wm", "size")
+            output = result.stdout.decode("utf-8", errors="replace")
+            sizes = re.findall(r"(?:Physical|Override) size:\s*(\d+)x(\d+)", output)
+            if not sizes:
+                raise RuntimeError(
+                    f"Unable to parse screen size from `adb shell wm size`: {output.strip()}"
+                )
+            self._wm_size = tuple(map(int, sizes[-1]))
+
+        result = self._run("shell", "dumpsys", "input")
+        output = result.stdout.decode("utf-8", errors="replace")
+        rotation_match = re.search(r"SurfaceOrientation:\s*(\d+)", output)
+        if rotation_match is None:
+            result = self._run("shell", "dumpsys", "window", "displays")
+            output = result.stdout.decode("utf-8", errors="replace")
+            rotation_match = re.search(r"mCurrentOrientation=(\d+)", output)
+            if rotation_match is None:
+                rotation_match = re.search(r"mRotation=(\d+)\b", output)
+        if rotation_match is None:
+            raise RuntimeError("Unable to determine display rotation from dumpsys")
+
+        width, height = self._wm_size
+        if int(rotation_match.group(1)) % 2:
+            return height, width
         return width, height
 
     def zoom_out(self) -> None:

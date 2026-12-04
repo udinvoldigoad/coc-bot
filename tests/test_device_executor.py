@@ -8,33 +8,51 @@ from device import ADBDevice
 from executor import Executor
 
 
-def test_adb_screenshot_decodes_png_without_shell_redirection(monkeypatch):
+def test_adb_screenshot_falls_back_to_png_without_shell_redirection(monkeypatch):
     encoded = cv2.imencode(".png", np.full((2, 3, 3), 127, dtype=np.uint8))[1].tobytes()
     calls = []
 
     def run(command, **kwargs):
         calls.append((command, kwargs))
-        return type("Result", (), {"stdout": encoded})()
+        stdout = b"invalid raw frame" if command[-1] == "screencap" else encoded
+        return type("Result", (), {"stdout": stdout})()
 
     monkeypatch.setattr("device.adb.subprocess.run", run)
     frame = ADBDevice(serial="device-1").screenshot()
 
     assert frame.shape == (2, 3, 3)
-    assert calls[0][0] == ["adb", "-s", "device-1", "exec-out", "screencap", "-p"]
-    assert calls[0][1]["check"] is True
-    assert "shell" not in calls[0][1]
+    assert [call[0] for call in calls] == [
+        ["adb", "-s", "device-1", "exec-out", "screencap"],
+        ["adb", "-s", "device-1", "exec-out", "screencap", "-p"],
+    ]
+    assert all(call[1]["check"] is True for call in calls)
+    assert all("shell" not in call[0] for call in calls)
 
 
 @pytest.mark.parametrize(
-    ("frame_shape", "expected"),
+    ("wm_output", "rotation", "expected"),
     [
-        ((2400, 1080, 3), (1080, 2400)),
-        ((1080, 2400, 3), (2400, 1080)),
+        (b"Physical size: 1080x2400\n", b"SurfaceOrientation: 1\n", (2400, 1080)),
+        (b"Physical size: 1080x2400\n", b"SurfaceOrientation: 0\n", (1080, 2400)),
     ],
 )
-def test_adb_screen_size_matches_current_screenshot(monkeypatch, frame_shape, expected):
-    frame = np.zeros(frame_shape, dtype=np.uint8)
-    monkeypatch.setattr(ADBDevice, "screenshot", lambda self: frame)
+def test_adb_screen_size_uses_wm_size_and_rotation_without_screenshot(
+    monkeypatch, wm_output, rotation, expected
+):
+    def run(self, *args):
+        if args == ("shell", "wm", "size"):
+            output = wm_output
+        else:
+            assert args == ("shell", "dumpsys", "input")
+            output = rotation
+        return type("Result", (), {"stdout": output})()
+
+    monkeypatch.setattr(ADBDevice, "_run", run)
+    monkeypatch.setattr(
+        ADBDevice,
+        "screenshot",
+        lambda self: pytest.fail("screen_size must not call screenshot"),
+    )
     assert ADBDevice().screen_size() == expected
 
 
