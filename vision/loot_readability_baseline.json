@@ -1,0 +1,181 @@
+{
+  "description": "Observed pre-T19 outputs, not independent visual ground truth. Unreadable fields omitted.",
+  "fixtures": {
+    "base_001.png": {
+      "gold": 180829,
+      "elixir": 166699,
+      "dark_elixir": 2493
+    },
+    "base_002.png": {
+      "dark_elixir": 1270
+    },
+    "base_003.png": {
+      "dark_elixir": 6605
+    },
+    "base_004.png": {
+      "dark_elixir": 6440
+    },
+    "base_005.png": {
+      "dark_elixir": 1389
+    },
+    "base_006.png": {
+      "dark_elixir": 4539
+    },
+    "base_007.png": {
+      "dark_elixir": 3523
+    },
+    "base_008.png": {
+      "elixir": 240426,
+      "dark_elixir": 2195
+    },
+    "base_009.png": {
+      "dark_elixir": 3926
+    },
+    "base_010.png": {
+      "elixir": 1150468,
+      "dark_elixir": 6491
+    },
+    "base_011.png": {
+      "elixir": 653522
+    },
+    "base_012.png": {
+      "dark_elixir": 4967
+    },
+    "base_013.png": {
+      "dark_elixir": 5979
+    },
+    "base_014.png": {
+      "elixir": 1101464,
+      "dark_elixir": 8107
+    },
+    "base_015.png": {
+      "elixir": 682032,
+      "dark_elixir": 4512
+    },
+    "base_016.png": {
+      "dark_elixir": 3234
+    },
+    "base_017.png": {
+      "dark_elixir": 8671
+    },
+    "base_018.png": {
+      "elixir": 479566,
+      "dark_elixir": 7714
+    },
+    "base_021.png": {
+      "dark_elixir": 7851
+    },
+    "base_022.png": {
+      "elixir": 186095
+    },
+    "base_023.png": {
+      "dark_elixir": 7828
+    },
+    "base_026.png": {
+      "elixir": 247694,
+      "dark_elixir": 6530
+    },
+    "base_027.png": {
+      "elixir": 200695,
+      "dark_elixir": 958
+    },
+    "base_028.png": {
+      "elixir": 627971,
+      "dark_elixir": 7856
+    },
+    "base_029.png": {
+      "gold": 276605,
+      "elixir": 481711,
+      "dark_elixir": 1993
+    },
+    "base_030.png": {
+      "dark_elixir": 2157
+    },
+    "base_031.png": {
+      "gold": 211425,
+      "dark_elixir": 5098
+    },
+    "base_032.png": {
+      "dark_elixir": 2807
+    },
+    "base_033.png": {
+      "gold": 241386
+    },
+    "base_034.png": {
+      "dark_elixir": 3833
+    },
+    "base_035.png": {
+      "dark_elixir": 6889
+    },
+    "base_036.png": {
+      "dark_elixir": 6547
+    },
+    "base_037.png": {
+      "elixir": 155791,
+      "dark_elixir": 4986
+    },
+    "base_038.png": {
+      "dark_elixir": 4139
+    },
+    "base_039.png": {
+      "elixir": 460613,
+      "dark_elixir": 5776
+    },
+    "base_040.png": {
+      "elixir": 261505,
+      "dark_elixir": 5369
+    },
+    "base_041.png": {
+      "elixir": 405171,
+      "dark_elixir": 4690
+    },
+    "base_042.png": {
+      "dark_elixir": 3291
+    },
+    "base_043.png": {
+      "dark_elixir": 4824
+    },
+    "base_044.png": {
+      "dark_elixir": 1444
+    },
+    "base_045.png": {
+      "gold": 286093,
+      "elixir": 206545,
+      "dark_elixir": 1113
+    },
+    "base_046.png": {
+      "elixir": 682075,
+      "dark_elixir": 4838
+    },
+    "base_047.png": {
+      "elixir": 418331,
+      "dark_elixir": 4297
+    },
+    "base_048.png": {
+      "elixir": 623284,
+      "dark_elixir": 6040
+    },
+    "base_049.png": {
+      "gold": 631313,
+      "dark_elixir": 9620
+    },
+    "base_050.png": {
+      "elixir": 493678,
+      "dark_elixir": 1392
+    },
+    "base_051.png": {
+      "elixir": 461165,
+      "dark_elixir": 10897
+    },
+    "base_052.png": {
+      "elixir": 95831
+    },
+    "base_053.png": {
+      "elixir": 138680,
+      "dark_elixir": 2209
+    },
+    "base_054.png": {
+      "dark_elixir": 2264
+    }
+  }
+}
