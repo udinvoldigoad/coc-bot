@@ -55,9 +55,10 @@ class Vision:
         self.detections.extend(digits)
         if not digits:
             return None
-        # Reject incomplete reads: every substantial white glyph must be covered
-        # by a matched digit, and neighboring glyph boxes may not overlap.
-        if any(a.bbox.x + a.bbox.w > b.bbox.x + 2 * profile.scale for a, b in zip(digits, digits[1:])):
+        # Crops include padding/outline, so adjacent boxes can overlap slightly.
+        # Still reject competing matches that occupy the same glyph.
+        if any(a.bbox.x + a.bbox.w > b.bbox.x + config.DIGIT_MAX_OVERLAP * profile.scale
+               for a, b in zip(digits, digits[1:])):
             return None
         x, y = max(0, region.x), max(0, region.y)
         right, bottom = min(image.shape[1], region.x + region.w), min(image.shape[0], region.y + region.h)
@@ -65,17 +66,36 @@ class Vision:
             return None
         hsv = cv2.cvtColor(image[y:bottom, x:right], cv2.COLOR_BGR2HSV)
         white = ((hsv[:, :, 1] <= config.DIGIT_WHITE_SATURATION) & (hsv[:, :, 2] >= config.DIGIT_WHITE_VALUE)).astype(np.uint8)
+        dark = hsv[:, :, 2] < config.DIGIT_OUTLINE_VALUE
         _, components, stats, _ = cv2.connectedComponentsWithStats(white)
+        row_height = float(np.median([d.bbox.h for d in digits]))
+        row_center = float(np.median([d.bbox.y + d.bbox.h / 2 - y for d in digits]))
+        radius = max(1, round(config.DIGIT_OUTLINE_RADIUS * profile.scale))
+        kernel = np.ones((2 * radius + 1, 2 * radius + 1), np.uint8)
         covered = np.zeros(white.shape, np.uint8)
         for digit in digits:
             b = digit.bbox
             cv2.rectangle(covered, (b.x - x, b.y - y), (b.x + b.w - x, b.y + b.h - y), 1, -1)
-        for idx, (_, _, _, height, area) in enumerate(stats[1:], 1):
+        for idx, (cx, cy, width, height, area) in enumerate(stats[1:], 1):
             minimum_height = max(config.DIGIT_MIN_HEIGHT * profile.scale,
-                                 config.DIGIT_HEIGHT_FRACTION * float(np.median([d.bbox.h for d in digits])))
+                                 config.DIGIT_HEIGHT_FRACTION * row_height)
             if height < minimum_height or area < config.DIGIT_MIN_AREA * profile.scale**2:
                 continue
+            # Snow/scenery is white too. A glyph must follow the matched row's
+            # geometry and have the game's dark outline. Use the entire row,
+            # not just the span of matches: a missing first/last digit must fail.
+            if (height > config.DIGIT_MAX_HEIGHT_FRACTION * row_height
+                or width > config.DIGIT_MAX_ASPECT * height
+                or abs(cy + height / 2 - row_center) > config.DIGIT_ROW_CENTER_TOLERANCE * row_height):
+                continue
             glyph = components == idx
+            local = glyph[max(0, cy - radius):cy + height + radius,
+                          max(0, cx - radius):cx + width + radius].astype(np.uint8)
+            ring = (cv2.dilate(local, kernel) > 0) & (local == 0)
+            local_dark = dark[max(0, cy - radius):cy + height + radius,
+                              max(0, cx - radius):cx + width + radius]
+            if not ring.any() or float(local_dark[ring].mean()) < config.DIGIT_OUTLINE_MIN_COVERAGE:
+                continue
             if float(covered[glyph].mean()) < config.DIGIT_COVERAGE:
                 return None
         return int("".join(d.label for d in digits))
