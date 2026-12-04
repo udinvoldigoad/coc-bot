@@ -11,6 +11,9 @@ RESULT_TIMEOUT_S = 240.0
 RESULT_POLL_S = 1.0
 LOOP_DELAY_S = 2.0
 LIVE_WAIT_FIXED_S = 185
+# --live only: automatic device.zoom_out() attempts while base.zoom_ok is False.
+# Dry-run never calls zoom_out (no touch gesture).
+MAX_ZOOM_OUT_RETRIES = 2
 # Absolute destination, independent of the shell's working directory.
 RESULTS_FIXTURE_DIR = Path(__file__).resolve().parent / "tests" / "fixtures" / "results"
 # New runs keep screen_size null: size comes from the screenshot. Reports retain

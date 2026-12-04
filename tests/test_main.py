@@ -646,3 +646,144 @@ def test_timing_report_keeps_positive_screen_size_before_t8(status, tmp_path, ca
     rows = {parts[0]: parts[1:] for line in capsys.readouterr().out.splitlines()
             if (parts := line.split())}
     assert rows["screen_size"] == ["1", "2.300000", "2.300000"]
+
+
+def live_detector():
+    return Mock(available=True, **{"is_result_screen.return_value": True})
+
+
+def test_dry_run_never_zooms_out_automatically(tmp_path, capsys):
+    device, executor = ReplayDevice(), FakeExecutor()
+    vision = FakeVision([sample_base(zoom_ok=False), sample_base()])
+    result = app.run_once(device, vision, FakeStrategy(), executor, debug_out=tmp_path)
+    assert result.status == "zoom_required"
+    assert result.exit_code == 1
+    assert "zoom out manual" in capsys.readouterr().out
+    assert device.zoom_out_calls == 0
+    assert device.screenshot_calls == 1
+    assert device.taps == device.swipes == []
+    summary = json.loads(result.summary_path.read_text())
+    assert summary["zoom_out_attempts"] == 0
+    assert summary["actions"] == []
+
+
+def test_live_zoom_out_retry_recovers_after_one_attempt(tmp_path):
+    device, executor = ReplayDevice(), FakeExecutor()
+    vision = FakeVision([sample_base(zoom_ok=False), sample_base()])
+    result = app.run_once(device, vision, FakeStrategy(), executor, dry_run=False,
+                          debug_out=tmp_path, result_detector=live_detector())
+    assert result.status == "completed"
+    assert result.exit_code == 0
+    assert device.zoom_out_calls == 1
+    assert len(vision.analyzed) == 2
+    # Re-analysed frame is the one handed to detect_army/planning.
+    assert vision.army_requests[0] is vision.analyzed[1]
+    assert len(executor.executed) == 1
+    summary = json.loads(result.summary_path.read_text())
+    assert summary["zoom_out_attempts"] == 1
+    meta_path = app.Path(summary["raw_screenshot"])
+    meta = json.loads(meta_path.with_name(meta_path.stem + "_meta.json").read_text())
+    assert meta["zoom_ok"] is True
+
+
+def test_live_zoom_out_retry_gives_up_after_max_attempts(tmp_path, capsys):
+    device, executor = ReplayDevice(), FakeExecutor()
+    vision = FakeVision(sample_base(zoom_ok=False))
+    result = app.run_once(device, vision, FakeStrategy(), executor, dry_run=False,
+                          debug_out=tmp_path, result_detector=live_detector())
+    assert app.config.MAX_ZOOM_OUT_RETRIES == 2
+    assert result.status == "zoom_required"
+    assert result.exit_code == 1
+    assert "zoom out manual" in capsys.readouterr().out
+    assert device.zoom_out_calls == 2
+    assert device.screenshot_calls == 3
+    assert len(vision.analyzed) == 3
+    assert not executor.executed
+    assert device.taps == device.swipes == []
+    summary = json.loads(result.summary_path.read_text())
+    assert summary["zoom_out_attempts"] == 2
+    assert summary["actions"] == []
+
+
+@pytest.mark.parametrize("error", [NotImplementedError("uiautomator2 belum terpasang"),
+                                   RuntimeError("pinch gagal")])
+def test_live_zoom_out_failure_falls_back_to_manual(error, tmp_path, capsys, caplog):
+    device, executor = ReplayDevice(), FakeExecutor()
+    device.zoom_out = Mock(side_effect=error)
+    vision = FakeVision([sample_base(zoom_ok=False), sample_base()])
+    with caplog.at_level(logging.WARNING):
+        result = app.run_once(device, vision, FakeStrategy(), executor, dry_run=False,
+                              debug_out=tmp_path, result_detector=live_detector())
+    assert result.status == "zoom_required"
+    assert result.exit_code == 1
+    assert "zoom out manual" in capsys.readouterr().out
+    assert "zoom_out otomatis gagal" in caplog.text
+    device.zoom_out.assert_called_once()
+    assert device.screenshot_calls == 1
+    assert len(vision.analyzed) == 1
+    assert not executor.executed
+    assert device.taps == device.swipes == []
+    summary = json.loads(result.summary_path.read_text())
+    assert summary["zoom_out_attempts"] == 1
+    assert summary["actions"] == []
+
+
+def test_live_production_executor_overlay_from_frame_and_action_log(tmp_path):
+    device = ReplayDevice()
+    detector = live_detector()
+    calls_at_execute_end = []
+
+    class RecordingExecutor(Executor):
+        def execute(self, plan, army, device, dry_run=True, *, frame=None, **kwargs):
+            assert not dry_run
+            assert frame is not None
+            super().execute(plan, army, device, dry_run=dry_run, frame=frame, **kwargs)
+            calls_at_execute_end.append(device.screenshot_calls)
+
+    result = app.run_once(device, FakeVision(), strategy(), RecordingExecutor(tmp_path),
+                          dry_run=False, debug_out=tmp_path, result_detector=detector)
+    assert result.status == "completed"
+    assert calls_at_execute_end == [1]
+    assert (tmp_path / "battle_plan_overlay.png").is_file()
+    assert device.taps
+    assert device.zoom_out_calls == 0
+    # Exactly one more screenshot: the result-screen poll.
+    assert device.screenshot_calls == 2
+    detector.is_result_screen.assert_called_once()
+    summary = json.loads(result.summary_path.read_text())
+    assert summary["actions"] == [
+        {"t_ms": a.t_ms, "type": a.type, "unit": a.unit,
+         "pos": list(a.pos) if a.pos else None, "count": a.count, "note": a.note}
+        for a in result.plan.actions]
+    deploys = [a for a in summary["actions"] if a["type"] == "deploy"]
+    assert deploys and all(len(a["pos"]) == 2 and a["count"] >= 1 for a in deploys)
+    assert all("note" in a for a in summary["actions"])
+    assert summary["action_count"] == len(summary["actions"])
+    assert summary["zoom_out_attempts"] == 0
+
+
+def test_executor_without_frame_parameter_still_called_without_frame(tmp_path):
+    executor = Mock()
+    app.run_once(ReplayDevice(), FakeVision(), FakeStrategy(), executor, debug_out=tmp_path)
+    assert "frame" not in executor.execute.call_args.kwargs
+    assert app.accepts_frame(Executor(tmp_path).execute)
+    assert not app.accepts_frame(FakeExecutor().execute)
+
+
+@pytest.mark.parametrize("status", ["skipped", "not_scouting", "zoom_required", "error"])
+def test_early_stop_summary_has_empty_action_log(status, tmp_path):
+    base = sample_base(zoom_ok=status != "zoom_required")
+    if status == "skipped":
+        base.loot = Loot()
+    vision = FakeVision(base, [] if status == "not_scouting" else None)
+    if status == "error":
+        vision.analyze_base = Mock(side_effect=ValueError("broken analysis"))
+        with pytest.raises(ValueError):
+            app.run_once(ReplayDevice(), vision, FakeStrategy(), FakeExecutor(), debug_out=tmp_path)
+        summary_path = next(tmp_path.glob("cycle_*.json"))
+    else:
+        summary_path = app.run_once(ReplayDevice(), vision, FakeStrategy(), FakeExecutor(),
+                                    debug_out=tmp_path).summary_path
+    summary = json.loads(summary_path.read_text())
+    assert summary["status"] == status
+    assert summary["actions"] == []

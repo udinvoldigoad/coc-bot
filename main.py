@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import inspect
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 import json
@@ -26,6 +27,27 @@ NOT_SCOUTING_MESSAGE = "Bukan layar scouting musuh (bar pasukan siap tidak terde
 def make_result_detector():
     from vision.result_screen import ResultScreenDetector
     return ResultScreenDetector()
+
+
+def accepts_frame(execute) -> bool:
+    """True when executor.execute declares a frame parameter (production Executor).
+
+    Only an explicit ``frame`` counts: Mock/FakeExecutor stand-ins accept
+    ``**kwargs`` or nothing and must keep receiving the old call.
+    """
+    try:
+        param = inspect.signature(execute).parameters.get("frame")
+    except (TypeError, ValueError):
+        return False
+    return param is not None and param.kind in (param.KEYWORD_ONLY, param.POSITIONAL_OR_KEYWORD)
+
+
+def action_log(plan) -> list[dict]:
+    if not plan:
+        return []
+    return [{"t_ms": a.t_ms, "type": a.type, "unit": a.unit,
+             "pos": list(a.pos) if a.pos else None, "count": a.count, "note": a.note}
+            for a in plan.actions]
 
 
 def save_result_frame(device, directory):
@@ -151,6 +173,7 @@ def run_once(device, vision, strategy, executor, *, dry_run=True,
     screen_size = None
     raw_path = None
     raw_error = None
+    zoom_out_attempts = 0
 
     def timed(stage, operation):
         start = time.perf_counter()
@@ -180,6 +203,24 @@ def run_once(device, vision, strategy, executor, *, dry_run=True,
             result.status = "portrait"
             return result
         base = timed("analyze_base", lambda: vision.analyze_base(image))
+        # Automatic zoom out only in live mode: dry-run never sends a gesture.
+        while not dry_run and not base.zoom_ok and zoom_out_attempts < config.MAX_ZOOM_OUT_RETRIES:
+            zoom_out_attempts += 1
+            try:
+                device.zoom_out()
+            except (NotImplementedError, RuntimeError) as exc:
+                logger.warning("zoom_out otomatis gagal (percobaan %d): %s",
+                               zoom_out_attempts, exc)
+                break
+            image = timed("screenshot", device.screenshot)
+            height, width = image.shape[:2]
+            screen_size = (width, height)
+            raw_frame = image.copy()
+            if height > width:
+                print("Buka Clash of Clans dulu")
+                result.status = "portrait"
+                return result
+            base = timed("analyze_base", lambda: vision.analyze_base(image))
         if not base.zoom_ok:
             print("Silakan zoom out manual di game sebelum analisis ulang.")
             result.status = "zoom_required"
@@ -209,7 +250,11 @@ def run_once(device, vision, strategy, executor, *, dry_run=True,
             nonlocal battle_start
             battle_start = clock()
             timings["time_to_first_action"] = time.perf_counter() - started
-            executor.execute(result.plan, army, device, dry_run=dry_run)
+            if accepts_frame(executor.execute):
+                # Overlay is drawn from the frame already captured: no extra screenshot.
+                executor.execute(result.plan, army, device, dry_run=dry_run, frame=image)
+            else:
+                executor.execute(result.plan, army, device, dry_run=dry_run)
 
         timed("execute", execute_plan)
         if dry_run:
@@ -281,6 +326,8 @@ def run_once(device, vision, strategy, executor, *, dry_run=True,
             "state_events": [asdict(event) for event in machine.history],
             "timing": timings, "loot": asdict(base.loot) if base else None,
             "action_count": len(result.plan.actions) if result.plan else 0,
+            "actions": action_log(result.plan),
+            "zoom_out_attempts": zoom_out_attempts,
             "fallback_reason": getattr(strategy, "last_fallback_reason", None) if result.plan else None,
             "repairs": list(getattr(strategy, "last_repairs", ())) if result.plan else [],
             "error": error,
