@@ -80,6 +80,22 @@ ZOOM_LANDMARKS = (
     (TEMPLATE_DIR / "zoom" / "gold_storage.png", 0.65),
     (TEMPLATE_DIR / "zoom" / "mortar_barrel.png", 0.85),
 )
+# Coarse-to-fine landmark veto. Every (landmark, scale) is first matched on the
+# match view shrunk by ZOOM_COARSE_FACTOR; only coarse peaks scoring at least
+# threshold - ZOOM_COARSE_GATE_OFFSET are re-scored at full match resolution
+# (small ROI around the peaks), and only that fine score is compared with the
+# threshold. Fixture calibration (63 frames incl. 1200x540): lowest coarse
+# score of a firing scale 0.599 (gold, gate 0.50) / 0.850 (mortar, gate 0.70).
+ZOOM_COARSE_FACTOR = 0.5
+ZOOM_COARSE_GATE_OFFSET = 0.15
+# Coarse templates smaller than this (px) are matched at full resolution only.
+ZOOM_COARSE_MIN_TEMPLATE = 6
+# Fine ROI padding around a coarse peak, in coarse pixels.
+ZOOM_COARSE_ROI_PAD = 3
+# Too many separate coarse peaks: one full fine match is cheaper than many ROIs.
+ZOOM_COARSE_MAX_ROIS = 6
+# One persistent module-level pool (lazy, bounded); OpenCV releases the GIL.
+ZOOM_MATCH_WORKERS = 8
 COMPLETE_BOUNDARY_AREA_FRACTION = 0.60
 BOUNDARY_UI_MASKS = ((0, 0, 460, 330), (1850, 0, 2400, 260),
                      (0, 760, 1000, 890), (1960, 690, 2400, 890))
