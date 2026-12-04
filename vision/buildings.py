@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from functools import lru_cache
+from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 from pathlib import Path
+import weakref
 
 import cv2
 import numpy as np
@@ -42,6 +43,11 @@ class BuildingMatcher:
     def __init__(self, directory: Path):
         self.templates = []
         self.records = []  # Provenance only for templates accepted by all runtime checks.
+        self._scaled_cache = OrderedDict()
+        # Executor threads start lazily on the first parallel match. The cleanup
+        # callback owns only the pool, so neither it nor the cache retains self.
+        self._pool = ThreadPoolExecutor(max_workers=max(1, config.BUILDING_MATCH_WORKERS))
+        self._cleanup = weakref.finalize(self, self._pool.shutdown, wait=False)
         path = Path(directory) / config.LABELS_NAME
         catalog = json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
         for record in catalog.get('templates', []):
@@ -65,8 +71,10 @@ class BuildingMatcher:
             self.templates.append((label,gray,float(record.get('threshold',config.BUILDING_MATCH_THRESHOLD))))
             self.records.append(record)
 
-    @lru_cache(maxsize=32)
     def _scaled(self, scales: tuple[float,...]):
+        if scales in self._scaled_cache:
+            self._scaled_cache.move_to_end(scales)
+            return self._scaled_cache[scales]
         result=[]
         for label,gray,threshold in self.templates:
             sizes=set()
@@ -77,6 +85,9 @@ class BuildingMatcher:
                 sizes.add(size)
                 patch=cv2.resize(gray,size,interpolation=cv2.INTER_AREA)
                 result.append((label,patch,threshold))
+        self._scaled_cache[scales] = result
+        if len(self._scaled_cache) > config.BUILDING_SCALE_CACHE_SIZE:
+            self._scaled_cache.popitem(last=False)
         return result
 
     def find(self, image: np.ndarray, profile: ScreenProfile, center):
@@ -122,8 +133,7 @@ class BuildingMatcher:
         else:
             # Native OpenCV releases the GIL; each task owns its score array.
             # Ordered map preserves serial NMS tie order and confidence values.
-            with ThreadPoolExecutor(max_workers=config.BUILDING_MATCH_WORKERS) as pool:
-                found=[d for group in pool.map(match_patch,patches) for d in group]
+            found=[d for group in self._pool.map(match_patch,patches) for d in group]
         kept=nms(found)
         town_hall=next((d for d in kept if d.label.startswith('TownHall')),None)
         return town_hall,[d for d in kept if d.label=='AirDefense']
