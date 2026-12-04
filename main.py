@@ -7,7 +7,9 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 import json
 import logging
+import math
 from pathlib import Path
+import statistics
 import time
 from uuid import uuid4
 
@@ -64,6 +66,32 @@ class Pipeline:
     result_detector: object | None = None
 
 
+def timing_report(directory):
+    """Print mean/median seconds; absent/null stages in older runs are excluded."""
+    samples = {}
+    cycles = 0
+    for path in sorted(Path(directory).glob("cycle_*.json")):
+        try:
+            timing = json.loads(path.read_text(encoding="utf-8"))["timing"]
+            if not isinstance(timing, dict):
+                raise ValueError("timing must be an object")
+        except (OSError, ValueError, KeyError) as exc:
+            logger.warning("Skip timing report %s: %s", path, exc)
+            continue
+        cycles += 1
+        for stage, value in timing.items():
+            if type(value) in (int, float) and math.isfinite(value) and value >= 0:
+                samples.setdefault(stage, []).append(value)
+    print(f"Timing report: {cycles} cycles in {Path(directory)} (seconds)")
+    print(f"{'stage':24} {'n':>5} {'mean_s':>12} {'median_s':>12}")
+    stages = list(config.TIMING_STAGES) + sorted(set(samples) - set(config.TIMING_STAGES))
+    for stage in stages:
+        values = samples.get(stage, [])
+        if values:
+            print(f"{stage:24} {len(values):5d} {statistics.mean(values):12.6f} {statistics.median(values):12.6f}")
+    return cycles
+
+
 def run_once(device, vision, strategy, executor, *, dry_run=True,
              debug_out=config.DEBUG_OUT, result_detector=None, live_wait_fixed=False,
              clock=time.monotonic, sleep=time.sleep, results_dir=None) -> RunResult:
@@ -71,6 +99,8 @@ def run_once(device, vision, strategy, executor, *, dry_run=True,
 
     Rejected loot ends this cycle after one proposed/actual skip. The next
     loop cycle checks orientation and zoom again before considering a base.
+    Raw PNG encoding/writing is deferred to finally, after execute or an early
+    stop; only a frame copy is retained before vision to preserve raw pixels.
     """
     if live_wait_fixed and dry_run:
         raise ValueError("live-wait-fixed wajib dipakai bersama --live")
@@ -78,9 +108,12 @@ def run_once(device, vision, strategy, executor, *, dry_run=True,
     timestamp = datetime.now(timezone.utc).isoformat()
     output = Path(debug_out)
     output.mkdir(parents=True, exist_ok=True)
-    summary_path = output / f"cycle_{uuid4().hex}.json"
+    cycle_id = uuid4().hex
+    summary_path = output / f"cycle_{cycle_id}.json"
+    raw_stem = f"raw_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{cycle_id[:8]}"
     machine = BattleStateMachine(dry_run=dry_run)
     timings = dict.fromkeys(config.TIMING_STAGES, 0.0)
+    timings["time_to_first_action"] = None  # No executor call on early stops.
     result = RunResult("error", 1, summary_path)
     base = None
     error = None
@@ -88,6 +121,10 @@ def run_once(device, vision, strategy, executor, *, dry_run=True,
     wait_duration = 0.0
     result_screenshots = []
     mode = "live-wait-fixed" if live_wait_fixed else ("dry-run" if dry_run else "live")
+    raw_frame = None
+    screen_size = None
+    raw_path = None
+    raw_error = None
 
     def timed(stage, operation):
         start = time.perf_counter()
@@ -107,12 +144,16 @@ def run_once(device, vision, strategy, executor, *, dry_run=True,
         if live_wait_fixed:
             logger.info("Mode live-wait-fixed: tidak akan tap setelah action terakhir; "
                         "tunggu 185s; screenshot ke tests/fixtures/results/")
-        width, height = timed("screen_size", device.screen_size)
+        image = timed("screenshot", device.screenshot)
+        height, width = image.shape[:2]
+        screen_size = (width, height)
+        # screen_size remains zero for compatibility with historical reports.
+        logger.info("stage=screen_size duration_s=0 source=screenshot")
+        raw_frame = image.copy()
         if height > width:
             print("Buka Clash of Clans dulu")
             result.status = "portrait"
             return result
-        image = timed("screenshot", device.screenshot)
         base = timed("analyze_base", lambda: vision.analyze_base(image))
         if not base.zoom_ok:
             print("Silakan zoom out manual di game sebelum analisis ulang.")
@@ -135,6 +176,7 @@ def run_once(device, vision, strategy, executor, *, dry_run=True,
         def execute_plan():
             nonlocal battle_start
             battle_start = clock()
+            timings["time_to_first_action"] = time.perf_counter() - started
             executor.execute(result.plan, army, device, dry_run=dry_run)
 
         timed("execute", execute_plan)
@@ -164,10 +206,41 @@ def run_once(device, vision, strategy, executor, *, dry_run=True,
             machine.transition(BotState.HOME, "aborted after error")
         raise
     finally:
+        if raw_frame is not None:
+            raw_started = time.perf_counter()
+            try:
+                import cv2
+
+                raw_dir = output / config.RAW_SUBDIR
+                raw_dir.mkdir(parents=True, exist_ok=True)
+                candidate = raw_dir / f"{raw_stem}.png"
+                if not cv2.imwrite(str(candidate), raw_frame,
+                                   [cv2.IMWRITE_PNG_COMPRESSION, config.RAW_PNG_COMPRESSION]):
+                    raise OSError(f"Could not write raw screenshot: {candidate}")
+                raw_path = str(candidate.resolve())
+            except Exception as exc:
+                raw_error = f"{type(exc).__name__}: {exc}"
+                result.status, result.exit_code = "error", 1
+                logger.exception("Raw screenshot write failed")
+            finally:
+                timings["raw_write"] = time.perf_counter() - raw_started
+        if raw_path is not None:
+            meta = {
+                "zoom_ok": base.zoom_ok if base else None,
+                "hidden_bottom": base.hidden_bottom if base else None,
+                "loot": asdict(base.loot) if base else None,
+                "screen_size": screen_size, "screen_size_source": "screenshot",
+                "status": result.status, "mode": mode,
+                "summary_path": str(summary_path.resolve()), "raw_screenshot": raw_path,
+            }
+            (output / config.RAW_SUBDIR / f"{raw_stem}_meta.json").write_text(
+                json.dumps(meta, indent=2), encoding="utf-8")
         timings["total"] = time.perf_counter() - started
         summary = {
             "timestamp": timestamp, "dry_run": dry_run, "status": result.status,
             "mode": mode, "battle_start": battle_start,
+            "screen_size": screen_size, "screen_size_source": "screenshot",
+            "raw_screenshot": raw_path, "raw_error": raw_error,
             "battle_start_clock": "monotonic seconds",
             "wait_duration_s": wait_duration, "result_screenshots": result_screenshots,
             "state": machine.state.value,
@@ -179,8 +252,10 @@ def run_once(device, vision, strategy, executor, *, dry_run=True,
             "error": error,
         }
         summary_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")
-        logger.info("cycle status=%s actions=%d total_s=%.4f summary=%s",
-                    result.status, summary["action_count"], timings["total"], summary_path)
+        logger.info("cycle status=%s actions=%d %s summary=%s",
+                    result.status, summary["action_count"],
+                    " ".join(f"{stage}={value:.6f}s" if value is not None else f"{stage}=not_reached"
+                             for stage, value in timings.items()), summary_path)
 
 
 def build_pipeline(args) -> Pipeline:
@@ -221,12 +296,18 @@ def make_parser():
                         help="bersama --live: satu siklus, tunggu 185s lalu simpan screenshot hasil")
     parser.add_argument("--serial", help="ADB device serial")
     parser.add_argument("--debug-out", default=config.DEBUG_OUT, help="direktori overlay dan JSON")
+    parser.add_argument("--report-timing", metavar="DIR", help="tabel rata-rata/median JSON siklus; tanpa device/LLM")
     return parser
 
 
 def main(argv=None, *, input_fn=input, max_cycles=None, result_detector_factory=None) -> int:
     parser = make_parser()
     args = parser.parse_args(argv)
+    if args.report_timing:
+        if args.live or args.live_wait_fixed or args.loop:
+            parser.error("--report-timing tidak boleh bersama --live, --live-wait-fixed, atau --loop")
+        timing_report(args.report_timing)
+        return 0
     if args.live_wait_fixed and not args.live:
         parser.error("--live-wait-fixed wajib dipakai bersama --live")
     if args.live_wait_fixed and args.loop:

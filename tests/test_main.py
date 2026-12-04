@@ -19,12 +19,35 @@ def strategy(llm=fake_llm):
     return LLMStrategy(llm=llm, total_timeout_s=3, llm_factory=forbidden_factory)
 
 
+def assert_raw_artifacts(result, output, status, zoom_ok=None):
+    from pathlib import Path
+    import cv2
+
+    summary = json.loads(result.summary_path.read_text())
+    raw = Path(summary["raw_screenshot"])
+    assert raw.parent == (output / "raw").resolve()
+    assert raw.name.startswith("raw_")
+    assert len(raw.stem.rsplit("_", 1)[1]) == 8
+    image = cv2.imread(str(raw))
+    assert image is not None
+    meta = json.loads(raw.with_name(raw.stem + "_meta.json").read_text())
+    assert meta["status"] == status
+    assert meta["mode"] == "dry-run"
+    assert meta["screen_size"] == [image.shape[1], image.shape[0]]
+    assert meta["summary_path"] == str(result.summary_path.resolve())
+    assert meta["raw_screenshot"] == str(raw)
+    assert {"zoom_ok", "hidden_bottom", "loot"} <= meta.keys()
+    if zoom_ok is not None:
+        assert meta["zoom_ok"] is zoom_ok
+
+
 @pytest.mark.parametrize("llm", [fake_llm, garbage_llm])
 def test_real_replay_writes_plan_overlay_and_summary(llm, tmp_path, caplog, monkeypatch):
     # Fixture loot varies; allow every real base to exercise planning here.
     monkeypatch.setattr(app.config, "MIN_GOLD", 0)
     monkeypatch.setattr(app.config, "MIN_ELIXIR", 0)
     device = ReplayDevice(sorted(DEFAULT_FIXTURE_DIR.glob("*.png"))[0])
+    device.screen_size = Mock(side_effect=AssertionError("Size must come from screenshot"))
     with caplog.at_level(logging.INFO):
         result = app.run_once(device, Vision(), strategy(llm), Executor(tmp_path), debug_out=tmp_path)
     assert result.status == "completed"
@@ -39,16 +62,32 @@ def test_real_replay_writes_plan_overlay_and_summary(llm, tmp_path, caplog, monk
     assert device.taps == device.swipes == []
     assert device.zoom_out_calls == 0
     assert "lewati menunggu layar hasil" in caplog.text
+    device.screen_size.assert_not_called()
+    assert summary["screen_size_source"] == "screenshot"
+    assert summary["timing"]["screen_size"] == 0
+    assert summary["timing"]["time_to_first_action"] > 0
+    assert_raw_artifacts(result, tmp_path, "completed")
 
 
 def test_portrait_stops_and_main_returns_nonzero(tmp_path, capsys, monkeypatch):
-    device = FakeDevice(screen_size=(1080, 2400))
+    class PortraitReplay(ReplayDevice):
+        def screenshot(self):
+            return super().screenshot().transpose(1, 0, 2).copy()
+
+    device = PortraitReplay()
+    device.screen_size = Mock(side_effect=AssertionError("No size probe"))
     pipeline = app.Pipeline(device, FakeVision(), FakeStrategy(), FakeExecutor())
     monkeypatch.setattr(app, "build_pipeline", lambda args: pipeline)
     assert app.main(["--debug-out", str(tmp_path)]) != 0
     assert "Buka Clash of Clans dulu" in capsys.readouterr().out
-    assert not device.calls
-    assert json.loads(next(tmp_path.glob("cycle_*.json")).read_text())["status"] == "portrait"
+    assert device.screenshot_calls == 1
+    device.screen_size.assert_not_called()
+    summary_path = next(tmp_path.glob("cycle_*.json"))
+    summary = json.loads(summary_path.read_text())
+    assert summary["status"] == "portrait"
+    assert summary["screen_size"][1] > summary["screen_size"][0]
+    assert summary["timing"]["time_to_first_action"] is None
+    assert_raw_artifacts(app.RunResult("portrait", 1, summary_path), tmp_path, "portrait")
 
 
 def test_zoom_requires_manual_action(tmp_path, capsys):
@@ -61,6 +100,8 @@ def test_zoom_requires_manual_action(tmp_path, capsys):
     assert not executor.executed
     assert device.zoom_out_calls == 0
     assert device.taps == device.swipes == []
+    assert device.screenshot_calls == 1
+    assert_raw_artifacts(result, tmp_path, "zoom_required", zoom_ok=False)
 
 
 def test_low_loot_logs_skip_without_attack(tmp_path, caplog):
@@ -73,6 +114,7 @@ def test_low_loot_logs_skip_without_attack(tmp_path, caplog):
     assert "akan skip" in caplog.text
     assert not executor.executed
     assert device.taps == device.swipes == []
+    assert_raw_artifacts(result, tmp_path, "skipped")
 
 
 @pytest.mark.parametrize("answer", ["tidak", "YA", " ya", "ya ", ""])
@@ -257,3 +299,46 @@ def test_direct_live_rejected_before_device_access(tmp_path, capsys):
     assert result.exit_code != 0
     assert app.LIVE_DETECTOR_REQUIRED in capsys.readouterr().out
     assert not device.mock_calls
+
+
+def test_raw_write_is_after_executor_and_one_capture_before_it(tmp_path):
+    import cv2
+    import numpy as np
+
+    fixture = sorted(DEFAULT_FIXTURE_DIR.glob("*.png"))[0]
+    device = ReplayDevice(fixture)
+    device.screen_size = Mock(side_effect=AssertionError("No size probe"))
+    executor = Mock()
+
+    def execute(plan, army, injected_device, dry_run):
+        assert dry_run
+        assert injected_device is device
+        assert device.screenshot_calls == 1
+        assert not (tmp_path / "raw").exists()
+
+    executor.execute.side_effect = execute
+    result = app.run_once(device, FakeVision(), strategy(), executor, debug_out=tmp_path)
+    executor.execute.assert_called_once()
+    assert device.screenshot_calls == 1
+    summary = json.loads(result.summary_path.read_text())
+    assert np.array_equal(cv2.imread(summary["raw_screenshot"]), cv2.imread(str(fixture)))
+    assert summary["timing"]["time_to_first_action"] <= summary["timing"]["total"]
+    assert summary["timing"]["raw_write"] > 0
+    assert device.taps == device.swipes == []
+
+
+def test_timing_report_handles_old_new_and_unreached_stages(tmp_path, monkeypatch, capsys):
+    (tmp_path / "cycle_old.json").write_text(json.dumps({"timing": {"screenshot": 2, "total": 8}}))
+    (tmp_path / "cycle_new.json").write_text(json.dumps({"timing": {
+        "screenshot": 4, "total": 10, "time_to_first_action": 6}}))
+    (tmp_path / "cycle_stopped.json").write_text(json.dumps({"timing": {"time_to_first_action": None}}))
+    (tmp_path / "cycle_broken.json").write_text("invalid JSON")
+    monkeypatch.setattr(app, "build_pipeline", Mock(side_effect=AssertionError("Report is offline")))
+    assert app.main(["--report-timing", str(tmp_path)]) == 0
+    text = capsys.readouterr().out
+    assert "3 cycles" in text
+    assert "mean_s" in text and "median_s" in text
+    rows = {parts[0]: parts[1:] for line in text.splitlines() if (parts := line.split())}
+    assert rows["screenshot"] == ["2", "3.000000", "3.000000"]
+    assert rows["total"] == ["2", "9.000000", "9.000000"]
+    assert rows["time_to_first_action"] == ["1", "6.000000", "6.000000"]
