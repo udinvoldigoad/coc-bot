@@ -8,6 +8,7 @@
       "complete": false,
       "user_approved": true,
       "unmatched_detection_meaning": "unmatched proposal; incomplete truth cannot establish a false positive",
+      "false_negatives": [],
       "tp": 3,
       "fp": 0,
       "fn": 0,
@@ -50,6 +51,7 @@
       "complete": false,
       "user_approved": true,
       "unmatched_detection_meaning": "unmatched proposal; incomplete truth cannot establish a false positive",
+      "false_negatives": [],
       "tp": 2,
       "fp": 0,
       "fn": 0,
@@ -82,6 +84,7 @@
       "complete": false,
       "user_approved": true,
       "unmatched_detection_meaning": "unmatched proposal; incomplete truth cannot establish a false positive",
+      "false_negatives": [],
       "tp": 4,
       "fp": 0,
       "fn": 0,
@@ -134,6 +137,7 @@
       "complete": false,
       "user_approved": true,
       "unmatched_detection_meaning": "unmatched proposal; incomplete truth cannot establish a false positive",
+      "false_negatives": [],
       "tp": 3,
       "fp": 1,
       "fn": 0,
@@ -186,6 +190,76 @@
       "complete": true,
       "user_approved": false,
       "unmatched_detection_meaning": "false positive",
+      "false_negatives": [
+        {
+          "center": [
+            1198,
+            307
+          ],
+          "best_local_candidate": {
+            "score": 0.6275371313095093,
+            "threshold": 0.78,
+            "scaled_template_index": 12,
+            "bbox": [
+              1177,
+              271,
+              42,
+              52
+            ]
+          }
+        },
+        {
+          "center": [
+            949,
+            496
+          ],
+          "best_local_candidate": {
+            "score": 0.7333067655563354,
+            "threshold": 0.78,
+            "scaled_template_index": 27,
+            "bbox": [
+              926,
+              476,
+              42,
+              52
+            ]
+          }
+        },
+        {
+          "center": [
+            1450,
+            492
+          ],
+          "best_local_candidate": {
+            "score": 0.4988009035587311,
+            "threshold": 0.78,
+            "scaled_template_index": 12,
+            "bbox": [
+              1437,
+              462,
+              42,
+              52
+            ]
+          }
+        },
+        {
+          "center": [
+            1198,
+            679
+          ],
+          "best_local_candidate": {
+            "score": 0.5644148588180542,
+            "threshold": 0.78,
+            "scaled_template_index": 18,
+            "bbox": [
+              1175,
+              635,
+              42,
+              52
+            ]
+          }
+        }
+      ],
       "tp": 0,
       "fp": 0,
       "fn": 4,
@@ -197,6 +271,42 @@
       "complete": true,
       "user_approved": false,
       "unmatched_detection_meaning": "false positive",
+      "false_negatives": [
+        {
+          "center": [
+            1199,
+            332
+          ],
+          "best_local_candidate": {
+            "score": 0.4714439809322357,
+            "threshold": 0.78,
+            "scaled_template_index": 24,
+            "bbox": [
+              1178,
+              296,
+              42,
+              52
+            ]
+          }
+        },
+        {
+          "center": [
+            1158,
+            640
+          ],
+          "best_local_candidate": {
+            "score": 0.47970354557037354,
+            "threshold": 0.78,
+            "scaled_template_index": 23,
+            "bbox": [
+              1129,
+              586,
+              50,
+              64
+            ]
+          }
+        }
+      ],
       "tp": 2,
       "fp": 0,
       "fn": 2,
@@ -229,6 +339,7 @@
       "complete": true,
       "user_approved": false,
       "unmatched_detection_meaning": "false positive",
+      "false_negatives": [],
       "tp": 4,
       "fp": 0,
       "fn": 0,
@@ -285,10 +396,10 @@
     "status": "provisional visual annotations; NOT user-approved ground truth"
   },
   "timing_seconds": {
-    "before": 0.6321871999998621,
-    "after": 0.8998946000001524,
-    "delta": 0.26770740000029036,
-    "matcher": 0.2941553999999087
+    "before": 0.6100274999998874,
+    "after": 0.937925599999744,
+    "delta": 0.32789809999985664,
+    "matcher": 0.3750727999999981
   },
   "limitations": [
     "Source annotations are approved candidates, not an exhaustive census.",

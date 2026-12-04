@@ -9,8 +9,12 @@ from pathlib import Path
 import statistics
 import time
 
+import cv2
+import numpy as np
+
 from core.contracts import ScreenProfile
 from vision import Vision, config
+from vision.building_approval import building_signature
 from vision.tools.crop_templates import read_image
 from vision.tools.llm_vision import write_json
 
@@ -37,15 +41,57 @@ def timed(call, repeats=5):
     return statistics.median(samples)
 
 
+def false_negative_candidates(matcher,image,profile,detections,centers):
+    """Local best correlations for diagnostics only, never runtime detections."""
+    tolerance=config.BUILDING_EVAL_CENTER_TOLERANCE*profile.scale
+    gray=cv2.cvtColor(image,cv2.COLOR_BGR2GRAY)
+    sample=config.BUILDING_MATCH_DOWNSAMPLE
+    failures=[]
+    for center in centers:
+        if any(sum((a-b)**2 for a,b in zip(d.bbox.center,center))<=tolerance**2 for d in detections):
+            continue
+        best=None
+        for idx,(label,patch,threshold) in enumerate(matcher._scaled(tuple(profile.template_scales()))):
+            if label!='AirDefense':
+                continue
+            h,w=patch.shape
+            cx,cy=center
+            x=max(0,int(cx-tolerance-w/sample/2))
+            y=max(0,int(cy-tolerance-h/sample/2))
+            right=min(image.shape[1],int(cx+tolerance+w/sample/2)+1)
+            bottom=min(image.shape[0],int(cy+tolerance+h/sample/2)+1)
+            view=cv2.resize(gray[y:bottom,x:right],None,fx=sample,fy=sample,interpolation=cv2.INTER_AREA)
+            if view.shape[0]<h or view.shape[1]<w:
+                continue
+            scores=cv2.matchTemplate(view,patch,cv2.TM_CCOEFF_NORMED)
+            ys,xs=np.indices(scores.shape)
+            valid=(x+(xs+w/2)/sample-cx)**2+(y+(ys+h/2)/sample-cy)**2<=tolerance**2
+            if not valid.any():
+                continue
+            scores=np.where(valid,scores,-np.inf)
+            py,px=np.unravel_index(np.argmax(scores),scores.shape)
+            score=float(scores[py,px])
+            if best is None or score>best['score']:
+                best=dict(score=score,threshold=threshold,scaled_template_index=idx,
+                          bbox=[x+round(px/sample),y+round(py/sample),round(w/sample),round(h/sample)])
+        failures.append(dict(center=center,best_local_candidate=best))
+    return failures
+
+
 def audit():
     vision=Vision()
     labels=json.loads((config.TEMPLATE_DIR/config.LABELS_NAME).read_text())
     source_names={Path(r['source']).name for r in labels['templates']
-                  if r.get('origin')=='auto_buildings' and r.get('approved')}
+                  if r.get('origin')=='auto_buildings' and r.get('approved')
+                  and r.get('approved_signature')==building_signature(r)}
     approved=json.loads((config.TEMPLATE_DIR/config.BUILDING_TRUTH_NAME).read_text())
     provisional=json.loads((config.TEMPLATE_DIR/'buildings_holdout_provisional.json').read_text())
     rows=[]
-    for fixture in approved['fixtures']+provisional['fixtures']:
+    # Complete provisional annotations supersede incomplete crop proposals;
+    # never count a fixture twice when adding pending templates from it.
+    fixtures={f['source']:f for f in approved['fixtures']}
+    fixtures.update({f['source']:f for f in provisional['fixtures']})
+    for fixture in fixtures.values():
         name=fixture['source']
         image=read_image(config.FIXTURE_DIR/'bases'/name)
         base=vision.analyze_base(image)
@@ -56,6 +102,8 @@ def audit():
                          user_approved=fixture.get('user_approved',name in source_names),
                          unmatched_detection_meaning='false positive' if fixture.get('complete') else
                          'unmatched proposal; incomplete truth cannot establish a false positive',
+                         false_negatives=false_negative_candidates(vision.buildings,image,
+                             ScreenProfile(image.shape[1::-1]),base.defenses,centers),
                          **metrics,detections=[asdict(d) for d in base.defenses]))
     held=[r for r in rows if not r['template_source']]
     totals={key:sum(r[key] for r in held) for key in ('tp','fp','fn')}

@@ -4,6 +4,7 @@ import hashlib
 import json
 import statistics
 import time
+import shutil
 
 import cv2
 import pytest
@@ -11,6 +12,7 @@ import pytest
 from core.contracts import ScreenProfile
 from vision import Vision,config
 from vision.buildings import BuildingMatcher
+from vision.building_approval import building_signature
 from vision.tools.auto_army import save_png
 from vision.tools.auto_buildings import numbered_grid,prepare_candidates
 from vision.tools.crop_templates import read_image
@@ -106,8 +108,11 @@ def test_hud_matches_are_excluded(buildings):
     labels['templates'][0]['sha256']=hashlib.sha256((directory/'AirDefense.png').read_bytes()).hexdigest()
     labels['templates'][0]['approved']=True
     labels['building_review']=dict(approved=True)
+    labels['templates'][0]['approved_signature']=building_signature(labels['templates'][0])
     write_json(directory/config.LABELS_NAME,labels)
-    assert BuildingMatcher(directory).find(image,ScreenProfile((2400,1080)),(1200,500))==(None,[])
+    matcher=BuildingMatcher(directory)
+    assert len(matcher.templates)==1
+    assert matcher.find(image,ScreenProfile((2400,1080)),(1200,500))==(None,[])
 
 
 def test_exact_real_crop_outside_base_is_rejected(buildings):
@@ -120,8 +125,11 @@ def test_exact_real_crop_outside_base_is_rejected(buildings):
     record.update(approved=True,threshold=.99,
                   sha256=hashlib.sha256((directory/'AirDefense.png').read_bytes()).hexdigest())
     labels['templates']=[record]
+    record['approved_signature']=building_signature(record)
     write_json(directory/config.LABELS_NAME,labels)
-    _,found=BuildingMatcher(directory).find(image,ScreenProfile((2400,1080)),(1200,480))
+    matcher=BuildingMatcher(directory)
+    assert len(matcher.templates)==1
+    _,found=matcher.find(image,ScreenProfile((2400,1080)),(1200,480))
     assert not any(abs(d.bbox.center[0]-(x+w//2))<10 and
                    abs(d.bbox.center[1]-(y+h//2))<10 for d in found)
 
@@ -225,11 +233,71 @@ def test_separate_reviews_keep_numbers_hashes_and_approval_scopes(buildings,town
                for c in f['buildings'])
 
 
-@pytest.mark.parametrize('name',['base_001.png','base_002.png','base_003.png'])
-def test_production_approved_buildings_stay_out_of_hud(name):
+@pytest.mark.parametrize('path',sorted((config.FIXTURE_DIR/'bases').glob('*.png')))
+def test_production_approved_buildings_stay_out_of_hud(path):
     vision=Vision()
     if not vision.buildings.templates:
         pytest.skip('Building templates await explicit user approval.')
-    base=vision.analyze_base(read_image(config.FIXTURE_DIR/'bases'/name))
+    base=vision.analyze_base(read_image(path))
     found=base.defenses+([base.town_hall] if base.town_hall else [])
-    assert all(d.bbox.y+d.bbox.h<=config.ARMY_TOP for d in found)
+    # Reference masks mirrored from strategy HUD_MASK_REF, all original fixtures.
+    for detection in found:
+        b=detection.bbox
+        for (left,top,right,bottom),_ in config.BUILDING_HUD_MASKS:
+            assert not (b.x<right and b.x+b.w>left and b.y<bottom and b.y+b.h>top)
+
+
+@pytest.mark.parametrize('path',sorted((config.FIXTURE_DIR/'bases_zoomed').glob('*.png')))
+def test_production_approved_matcher_does_not_crash_on_zoomed_fixtures(path):
+    vision=Vision()
+    assert len(vision.buildings.templates)==12
+    assert vision.analyze_base(read_image(path)).zoom_ok is False
+
+
+def test_base_005_known_zero_coverage_is_explicit():
+    from vision.tools.audit_buildings import false_negative_candidates
+    vision=Vision()
+    image=read_image(config.FIXTURE_DIR/'bases/base_005.png')
+    base=vision.analyze_base(image)
+    assert base.defenses==[]  # Known gap; pending #13-16 must not activate it.
+    truth=json.loads((config.TEMPLATE_DIR/'buildings_holdout_provisional.json').read_text())
+    centers=[c['center'] for c in truth['fixtures'][0]['buildings']]
+    failures=false_negative_candidates(vision.buildings,image,ScreenProfile((2400,1080)),base.defenses,centers)
+    assert len(failures)==4
+    assert all(f['best_local_candidate'] is not None and
+               0<f['best_local_candidate']['score']<config.BUILDING_MATCH_THRESHOLD for f in failures)
+
+
+def test_changed_approved_png_stays_inactive_after_render(tmp_path):
+    for name in ('buildings',):
+        shutil.copytree(config.TEMPLATE_DIR/name,tmp_path/name)
+    for name in (config.LABELS_NAME,config.BUILDING_TRUTH_NAME):
+        shutil.copy2(config.TEMPLATE_DIR/name,tmp_path/name)
+    assert len(BuildingMatcher(tmp_path).templates)==12
+    render_building_review(tmp_path,tmp_path/'unchanged.png',record_ids=list(range(1,13)))
+    assert len(BuildingMatcher(tmp_path).templates)==12
+    labels=load_labels(tmp_path)
+    records=[r for r in labels['templates'] if r.get('origin')=='auto_buildings']
+    first=next(r for r in records if r['building_review_id']==1)
+    second=next(r for r in records if r['building_review_id']==2)
+    (tmp_path/first['path']).write_bytes((tmp_path/second['path']).read_bytes())
+    assert len(BuildingMatcher(tmp_path).templates)==11
+    sheet=tmp_path/'changed.png'
+    render_building_review(tmp_path,sheet,record_ids=[1])
+    assert len(BuildingMatcher(tmp_path).templates)==11
+    assert load_labels(tmp_path)['templates'][labels['templates'].index(first)]['approved'] is False
+    approve_buildings(tmp_path,review_path=sheet)
+    assert len(BuildingMatcher(tmp_path).templates)==12
+
+
+@pytest.mark.parametrize('field,value',[('label','TownHall'),('level',8),('level_group','other'),
+    ('roi',[951,396,46,58]),('source','tests/fixtures/bases/base_002.png')])
+def test_changed_identity_cannot_reuse_approval(buildings,field,value):
+    directory,_=buildings
+    approve_test_buildings(directory)
+    labels=load_labels(directory)
+    labels['templates'][0][field]=value
+    write_json(directory/config.LABELS_NAME,labels)
+    assert len(BuildingMatcher(directory).templates)==1
+    render_building_review(directory,directory/'updated.png')
+    assert len(BuildingMatcher(directory).templates)==1
