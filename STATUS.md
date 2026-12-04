@@ -54,6 +54,11 @@ Hasil dry-run HP terakhir (user): `time_to_first_action` 12.3 dtk (target < 15),
 | Tanggal | Keputusan | Alasan |
 |---|---|---|
 | 2026-12-04 | T12 dijalankan ulang (retry, dispatch ctx_b56874c7b754) di worktree `t12-buildings` dari `ad873a0`, untuk menyiapkan review TH9-TH11 dan kandidat AD tambahan (nomor >= 13). | Urutan task; tidak mengubah review AD 1-12 yang menunggu user, tidak ada label disetujui. |
+| 2026-12-04 | User approve AD #1-12 (semua AirDefense; #5 #7 #10 #11 #12 grup level rendah). Level angka disimpan null, tidak ditebak. | Keputusan user; level angka tidak diberikan. |
+| 2026-12-04 | Reviewer T12: TIDAK merge dulu. Blocker P1 = approval bypass (render ulang review bisa mengaktifkan PNG yang diganti tanpa approval). Dikirim balik ke worker bersama P2 (regresi bases_zoomed produksi, mask HUD penuh, base_005 recall 0, kandidat crop manual FN nomor >= 13). | REVIEWER.md bagian 1 & 4: perbaikan bug + tambah test. Laporan: `debug_out/review_t12/reviewer_report.txt` (gitignored). |
+| 2026-12-04 | Threshold matching AD tetap 0.78 (tidak diturunkan demi recall). | Reviewer: 6 FN punya skor 0.47-0.73 dan perluasan skala 0.5-1.6 tidak memulihkannya; menurunkan threshold berisiko FP yang membuang zap lightning. |
+| 2026-12-04 | Estimasi time_to_first_action dengan deteksi AD: 12.3 + 0.27 = ~12.6 dtk (< 15). Tidak perlu run HP untuk perbaikan ini. | Reviewer; belum diukur ulang di HP. |
+| 2026-12-04 | Audit holdout base_005-007 dicatat sebagai provisional (TP 6 / FP 0 / FN 6, recall 50%); precision 100% bukan jaminan produksi. | Anotasi holdout belum disetujui user. |
 
 ## Perintah
 
