@@ -4,6 +4,20 @@
 - from vision import Vision menyediakan output kontrak asli. Runtime tidak
   memakai API LLM; 9Router hanya untuk persiapan template offline.
 - T12 memasang deteksi AD/TH yang tetap fail closed sebelum approval bangunan.
+  Perbaikan audit setelah review TH: sumber AD berasal hanya dari record
+  AirDefense yang benar-benar diterima BuildingMatcher, termasuk verifikasi
+  signature, hash PNG, dan validitas crop. Approval TH di salinan sementara
+  mempertahankan holdout AD base_005/006/007 dan TP6 FP0 FN6; approval AD dari
+  base_006 barulah mengecualikan base_006. Tidak ada approval katalog produksi.
+  Snapshot mencantumkan daftar sumber AD, daftar fixture agregat holdout, jumlah
+  AD aktif, dan limitation bahwa TH tersedia sebagai proposal pending dan
+  akurasi runtime TH belum diukur. Filter complete=True tetap dipertahankan.
+  Snapshot audit terbaru: AD aktif 12, sumber base_001..004, holdout lengkap
+  sementara base_005..007, TP6 FP0 FN6; before=0.8241s after=1.1454s delta=0.3213s
+  matcher=0.3719s (5 iterasi median, bukan pengukuran pipeline HP).
+  Validasi perbaikan audit: pytest penuh 559 passed, 1 skipped (202.69s),
+  OPENBLAS_NUM_THREADS=1 dan OMP_NUM_THREADS=1; seluruh approval hanya pada tmp
+  dalam regresi, tidak ada panggilan LLM atau HP pada pekerjaan ini.
   Lanjutan TH setelah 9Router aktif: probe vision baru tanpa cache lulus.
   Dua belas fixture awal dipindai memakai grid; konfirmasi menolak crop yang
   meleset. Pilihan tile bernomor memperbaiki TH9 base_001/002 tanpa menggambar

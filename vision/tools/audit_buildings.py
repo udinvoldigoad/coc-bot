@@ -14,7 +14,6 @@ import numpy as np
 
 from core.contracts import ScreenProfile
 from vision import Vision, config
-from vision.building_approval import building_signature
 from vision.tools.crop_templates import read_image
 from vision.tools.llm_vision import write_json
 
@@ -78,14 +77,15 @@ def false_negative_candidates(matcher,image,profile,detections,centers):
     return failures
 
 
-def audit():
-    vision=Vision()
-    labels=json.loads((config.TEMPLATE_DIR/config.LABELS_NAME).read_text())
-    source_names={Path(r['source']).name for r in labels['templates']
-                  if r.get('origin')=='auto_buildings' and r.get('approved')
-                  and r.get('approved_signature')==building_signature(r)}
-    approved=json.loads((config.TEMPLATE_DIR/config.BUILDING_TRUTH_NAME).read_text())
-    provisional=json.loads((config.TEMPLATE_DIR/'buildings_holdout_provisional.json').read_text())
+def audit(directory: Path = config.TEMPLATE_DIR):
+    vision=Vision(directory)
+    labels=json.loads((directory/config.LABELS_NAME).read_text())
+    # Use exactly the accepted runtime records, including byte/hash validation;
+    # a TownHall source must never become a training source for AirDefense.
+    ad_records=[r for r in vision.buildings.records if r['label']=='AirDefense']
+    source_names={Path(r['source']).name for r in ad_records}
+    approved=json.loads((directory/config.BUILDING_TRUTH_NAME).read_text())
+    provisional=json.loads((directory/'buildings_holdout_provisional.json').read_text())
     rows=[]
     # Complete provisional annotations supersede incomplete crop proposals;
     # never count a fixture twice when adding pending templates from it.
@@ -113,7 +113,7 @@ def audit():
     totals.update(precision=tp/(tp+fp) if tp+fp else None,recall=tp/(tp+fn) if tp+fn else None,
                   status='provisional visual annotations; NOT user-approved ground truth')
     image=read_image(config.FIXTURE_DIR/'bases/base_001.png')
-    baseline=Vision()
+    baseline=Vision(directory)
     baseline.buildings.templates=[]
     before=timed(lambda:baseline.analyze_base(image))
     after=timed(lambda:vision.analyze_base(image))
@@ -121,11 +121,15 @@ def audit():
     match=timed(lambda:vision.buildings.find(image,ScreenProfile(image.shape[1::-1]),center))
     return dict(center_tolerance_reference_px=config.BUILDING_EVAL_CENTER_TOLERANCE,
                 approved_template_count=len(vision.buildings.templates),fixtures=rows,
+                approved_ad_template_count=len(ad_records),ad_template_sources=sorted(source_names),
+                holdout_fixture_sources=[r['source'] for r in held],
                 holdout_provisional=totals,
                 timing_seconds=dict(before=before,after=after,delta=after-before,matcher=match),
                 limitations=['Source annotations are approved candidates, not an exhaustive census.',
                              'Holdout annotations are agent visual audit only; user validation pending.',
-                             'Town Hall templates unavailable; TH accuracy cannot be measured.'])
+                             ('Town Hall templates are available as pending proposals; runtime TH accuracy is not measured.'
+                              if any(r.get('label')=='TownHall' and not r.get('approved') for r in labels['templates'])
+                              else 'Runtime Town Hall accuracy is not measured by this AirDefense audit.')])
 
 
 def main(argv=None):

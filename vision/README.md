@@ -103,8 +103,11 @@ Review tambahan offline: `vision/debug_out/buildings_review_ad2.png`, nomor
 asli tanpa API dan menolak menimpa review yang sudah ada. Setelah pengguna
 menyetujui gambar tambahan, gunakan `review_labels --buildings --approve --out
 vision/debug_out/buildings_review_ad2.png`; approval anotasi holdout terpisah.
-Audit otomatis mengeluarkan sumber template approved dari holdout; setelah
+Audit AD hanya mengeluarkan sumber template AirDefense approved dan valid dari
+holdout; approval TownHall tidak mengubah sumber atau agregat holdout AD. Setelah
 approval #13-18, base_005/006 tidak boleh diklaim sebagai fixture uji terpisah.
+Snapshot audit memuat `ad_template_sources` dan `holdout_fixture_sources`, serta
+jumlah template AD aktif tersendiri; fixture incomplete tidak masuk agregat.
 Overlay anotasi evaluator permanen: `vision/debug_out/base_005_holdout_review.png`,
 `base_006_holdout_review.png`, `base_007_holdout_review.png` (salinan reviewer).
 
