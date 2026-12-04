@@ -58,6 +58,7 @@ Hasil dry-run HP terakhir (user): `time_to_first_action` 12.3 dtk (target < 15),
 | 2026-12-04 | Reviewer T12: TIDAK merge dulu. Blocker P1 = approval bypass (render ulang review bisa mengaktifkan PNG yang diganti tanpa approval). Dikirim balik ke worker bersama P2 (regresi bases_zoomed produksi, mask HUD penuh, base_005 recall 0, kandidat crop manual FN nomor >= 13). | REVIEWER.md bagian 1 & 4: perbaikan bug + tambah test. Laporan: `debug_out/review_t12/reviewer_report.txt` (gitignored). |
 | 2026-12-04 | Threshold matching AD tetap 0.78 (tidak diturunkan demi recall). | Reviewer: 6 FN punya skor 0.47-0.73 dan perluasan skala 0.5-1.6 tidak memulihkannya; menurunkan threshold berisiko FP yang membuang zap lightning. |
 | 2026-12-04 | Estimasi time_to_first_action dengan deteksi AD: 12.3 + 0.27 = ~12.6 dtk (< 15). Tidak perlu run HP untuk perbaikan ini. | Reviewer; belum diukur ulang di HP. |
+| 2026-12-04 | Review ulang T12 (54ae2f5): P2 diterima; P1 lanjutan (approve lembar review lama bisa mengaktifkan PNG baru) dikirim balik ke worker. Migrasi approval #1-12 sah tanpa approval ulang; #13-18 tetap pending. | Reviewer; laporan `debug_out/review_t12/reviewer_report_2.txt`. |
 | 2026-12-04 | Audit holdout base_005-007 dicatat sebagai provisional (TP 6 / FP 0 / FN 6, recall 50%); precision 100% bukan jaminan produksi. | Anotasi holdout belum disetujui user. |
 
 ## Perintah
