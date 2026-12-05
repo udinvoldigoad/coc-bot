@@ -16,7 +16,7 @@ HOME_ICON = ui_config.UI_TEMPLATE_DIR / ui_config.HOME_ATTACK_ICON_TEMPLATE
 ATTACK_MENU_ICON = ui_config.UI_TEMPLATE_DIR / ui_config.ATTACK_MENU_ICON_TEMPLATE
 ARMY_CONFIRM_ICON = ui_config.UI_TEMPLATE_DIR / ui_config.ARMY_CONFIRM_ICON_TEMPLATE
 HOME_ICON_SHA256 = "6a0f0094d932a9c763f516156ffac21aa5e868bc3df91e085b8606fecbf709fc"
-ATTACK_MENU_ICON_SHA256 = "285042319ef51e02f34d9ed00c6f96cbd73b0becd68c6019f6e8e8f8ad9e8a75"
+ATTACK_MENU_ICON_SHA256 = "2b65f36a1e579970129f1c133dcacb48ef29a0a42856759e6691f29114373801"
 ARMY_CONFIRM_ICON_SHA256 = "48e2de96b78cc1545258fb365d5dffcd167c25dd5fe8eee358a9e5e2c71ca5fb"
 
 
@@ -225,6 +225,38 @@ def test_local_home_village_screens(detector):
         assert sc["army_confirm"] < 0.50
 
 
+def _assert_attack_menu_scales(
+    detector: ScreenStateDetector,
+    img_2400: np.ndarray,
+    img_1600: np.ndarray,
+    img_1200: np.ndarray,
+) -> None:
+    # Left card orange Find-a-Match ("Cari Lawan Tanding") button bounds:
+    # 2400x1080 -> (171, 736, 603, 867); 1600x720 -> (114, 491, 402, 578);
+    # 1200x540 -> (85, 368, 301, 433).
+    for img, orange_bounds in (
+        (img_2400, (171, 736, 603, 867)),
+        (img_1600, (114, 491, 402, 578)),
+        (img_1200, (85, 368, 301, 433)),
+    ):
+        obs = detector.classify(img)
+        sc = detector.scores(img)
+        assert obs.state == "attack_menu", (obs, sc)
+        assert obs.confidence >= 0.90, (obs, sc)
+        assert obs.action_pos is not None
+        x0, y0, x1, y1 = orange_bounds
+        cx, cy = (x0 + x1) / 2.0, (y0 + y1) / 2.0
+        half_w, half_h = (x1 - x0) / 2.0, (y1 - y0) / 2.0
+        assert abs(obs.action_pos[0] - cx) <= half_w * 0.20, obs.action_pos
+        assert abs(obs.action_pos[1] - cy) <= half_h * 0.20, obs.action_pos
+        # Strictly on the LEFT normal-battle card, never the right Ranked Mode card.
+        assert obs.action_pos[0] < img.shape[1] * 0.26, obs.action_pos
+        # Modal covers the Home Attack button, so home must not false-positive.
+        assert sc["home"] < 0.50
+        assert sc["result"] < 0.50
+        assert sc["army_confirm"] < 0.50
+
+
 def test_local_attack_menu_screens(detector):
     uploads = _resolve_local_uploads_dir()
     if uploads is None:
@@ -237,30 +269,22 @@ def test_local_attack_menu_screens(detector):
     assert img_1600 is not None and img_1600.shape == (720, 1600, 3)
     img_2400 = cv2.resize(img_1600, (2400, 1080), interpolation=cv2.INTER_CUBIC)
     img_1200 = cv2.resize(img_1600, (1200, 540), interpolation=cv2.INTER_AREA)
+    _assert_attack_menu_scales(detector, img_2400, img_1600, img_1200)
 
-    # Left card orange Find-a-Match ("Cari Lawan Tanding") button bounds:
-    # 1600x720 -> (114, 491, 402, 578); 2400x1080 -> (171, 736, 603, 867).
-    for img, orange_bounds in (
-        (img_1600, (114, 491, 402, 578)),
-        (img_2400, (171, 736, 603, 867)),
-        (img_1200, (85, 368, 301, 433)),
-    ):
-        obs = detector.classify(img)
-        sc = detector.scores(img)
-        assert obs.state == "attack_menu", (obs, sc)
-        assert obs.confidence >= ui_config.ATTACK_MENU_MATCH_THRESHOLD
-        assert obs.action_pos is not None
-        x0, y0, x1, y1 = orange_bounds
-        cx, cy = (x0 + x1) / 2.0, (y0 + y1) / 2.0
-        half_w, half_h = (x1 - x0) / 2.0, (y1 - y0) / 2.0
-        assert abs(obs.action_pos[0] - cx) <= half_w * 0.25, obs.action_pos
-        assert abs(obs.action_pos[1] - cy) <= half_h * 0.25, obs.action_pos
-        # Strictly on the LEFT normal-battle card, never the right Ranked Mode card.
-        assert obs.action_pos[0] < img.shape[1] * 0.26, obs.action_pos
-        # Modal covers the Home Attack button, so home must not false-positive.
-        assert sc["home"] < 0.50
-        assert sc["result"] < 0.50
-        assert sc["army_confirm"] < 0.50
+
+def test_local_attack_menu_revenge_screens(detector):
+    uploads = _resolve_local_uploads_dir()
+    if uploads is None:
+        pytest.skip("local gitignored user_uploads directory not present")
+    rev_path = uploads / "attack_menu_revenge_001.png"
+    if not rev_path.is_file():
+        pytest.skip("local Attack Menu Revenge upload not present")
+
+    img_2400 = cv2.imread(str(rev_path))
+    assert img_2400 is not None and img_2400.shape == (1080, 2400, 3)
+    img_1600 = cv2.resize(img_2400, (1600, 720), interpolation=cv2.INTER_AREA)
+    img_1200 = cv2.resize(img_2400, (1200, 540), interpolation=cv2.INTER_AREA)
+    _assert_attack_menu_scales(detector, img_2400, img_1600, img_1200)
 
 
 def test_local_army_confirm_screens(detector):

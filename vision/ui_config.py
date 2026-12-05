@@ -31,13 +31,14 @@ HOME_ACTION_OFFSET_REF: tuple[int, int] = (-5, 21)
 HOME_MATCH_THRESHOLD: float = 0.80
 
 # Multiplayer Attack modal ("Multipemain"), anchored to Corner.TOP_LEFT.
-# Template is the text-free scroll-and-sword icon on the LEFT normal-battle card
-# ("Pertempuran"), normalized to 2400x1080 reference scale. Action target is the
-# orange Find-a-Match ("Cari Lawan Tanding") button at the bottom of that LEFT
-# card (never the right-hand Ranked Mode card).
+# Template is the text-free central Barbarian/Archer character artwork on the
+# LEFT normal-battle card ("Pertempuran") at 2400x1080 reference scale, immune
+# to the Battle Log/Revenge button turning orange with a red "!" badge. Action
+# target is the orange Find-a-Match ("Cari Lawan Tanding") button at the bottom
+# of that LEFT card (never the right-hand Ranked Mode card).
 ATTACK_MENU_CORNER = Corner.TOP_LEFT
-ATTACK_MENU_SEARCH_REGION_REF: tuple[int, int, int, int] = (90, 110, 440, 360)
-ATTACK_MENU_ACTION_OFFSET_REF: tuple[int, int] = (131, 572)
+ATTACK_MENU_SEARCH_REGION_REF: tuple[int, int, int, int] = (220, 318, 578, 618)
+ATTACK_MENU_ACTION_OFFSET_REF: tuple[int, int] = (-12, 334)
 ATTACK_MENU_MATCH_THRESHOLD: float = 0.80
 
 # Army confirmation modal ("Tentaraku") bottom-right green Attack button,
