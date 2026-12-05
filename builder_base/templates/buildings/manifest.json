@@ -26,7 +26,7 @@
       "category": "defense",
       "path": "crusher_2.png",
       "approved": true,
-      "sha256": "40c70ed666dd684c39c5978ef8d8f3bd846497fe4627807e9e4a102d919b107d",
+      "sha256": "080643d269076a1717fe146fea41b786726422b625b71743f5af2d10c7f72c05",
       "threshold": 0.84
     },
     {
@@ -35,16 +35,7 @@
       "category": "defense",
       "path": "crusher_3.png",
       "approved": true,
-      "sha256": "3bf437a58ca0f134ee72d7735a69d76bddbe53329d4f8c6ee6666ea3305c67f0",
-      "threshold": 0.84
-    },
-    {
-      "name": "airbombs_4",
-      "label": "AirBombs",
-      "category": "defense",
-      "path": "airbombs_4.png",
-      "approved": true,
-      "sha256": "b45d1879e0813359c67f1aa1e8e3b7a958836ff2aaabe166e43005f2f7d4e3ca",
+      "sha256": "b65b08b0e6db8b4699ba1de352dba03e648da567ad0c287906c7870ccd4a0f09",
       "threshold": 0.84
     },
     {
@@ -116,7 +107,7 @@
       "category": "defense",
       "path": "crusher_cave.png",
       "approved": true,
-      "sha256": "b4f807cd4bee25fd5aafee60f43d372c716a138ac9e4adfd6f14dc39afe49f9d",
+      "sha256": "b2d4539190d442c23128e6b955368fa6c4ad9891dc30ee545bc11d493facdd97",
       "threshold": 0.84
     },
     {
@@ -134,7 +125,7 @@
       "category": "defense",
       "path": "crusher_forest3.png",
       "approved": true,
-      "sha256": "075bd7b99ed73905ba7414c63c19b57dd8dfccb4f118a2b581ab5a7f336ead64",
+      "sha256": "add514b3fee0e33ee06e2400ab6c32390f158ccbda089d990a1a11142df0084b",
       "threshold": 0.84
     },
     {
