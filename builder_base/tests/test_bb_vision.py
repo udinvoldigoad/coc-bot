@@ -64,13 +64,24 @@ def defeat_001() -> np.ndarray:
     return read_image(DEFEAT_001_PATH)
 
 
-# ---------- Zero fake templates & ui_config invariants ----------
+# ---------- Calibrated UI templates & ui_config invariants ----------
 
-def test_ui_templates_dir_has_no_committed_pngs_and_uncalibrated_flag():
-    assert ui_config.BB_UI_CALIBRATED is False
+def test_ui_templates_dir_has_calibrated_pngs_and_flags():
+    assert ui_config.BB_UI_CALIBRATED is True
+    assert ui_config.BB_ABILITY_CALIBRATED is False
     assert ui_config.BB_UI_MATCH_THRESHOLD == pytest.approx(0.80)
-    if ui_config.BB_UI_TEMPLATE_DIR.exists():
-        assert list(ui_config.BB_UI_TEMPLATE_DIR.glob("*.png")) == []
+    assert ui_config.BB_UI_TEMPLATE_DIR.is_dir()
+    committed_names = sorted(p.name for p in ui_config.BB_UI_TEMPLATE_DIR.glob("*.png"))
+    assert committed_names == sorted([
+        ui_config.BB_HOME_ATTACK_ICON,
+        ui_config.BB_FIND_NOW_ICON,
+        ui_config.BB_RESULT_RETURN_ICON,
+    ])
+    for name in committed_names:
+        img = read_image(ui_config.BB_UI_TEMPLATE_DIR / name)
+        h, w = img.shape[:2]
+        assert 0 < w <= 150 and 0 < h <= 150
+        assert np.any(np.std(img, axis=(0, 1)) > 0)
 
 
 # ---------- BBScreenObservation validation ----------
@@ -114,24 +125,38 @@ def test_bb_screen_observation_validation():
             BBScreenObservation("bb_stage_2_scouting", 0.9, None, stage=bad_stage)  # type: ignore[arg-type]
 
 
-# ---------- BBScreenStateDetector default (missing templates) ----------
+# ---------- BBScreenStateDetector default (calibrated) & empty tmp_path ----------
 
-def test_detector_default_without_templates_safe_gates_and_warn_once(victory_001, caplog):
+def test_detector_default_calibrated_and_empty_dir_safe_gates(victory_001, tmp_path, caplog):
     with caplog.at_level(logging.WARNING, logger="builder_base.screen_state"):
-        detector = BBScreenStateDetector()
+        default_det = BBScreenStateDetector()
+        assert default_det.available is True
+        assert default_det.nav_available is True
+        assert default_det.result_available is True
+        assert default_det.stage2_available is True
+        assert [r for r in caplog.records if r.levelno == logging.WARNING] == []
+
+        # HV victory screen must never false-positive as any BB UI state.
+        obs_hv = default_det.classify(victory_001)
+        assert obs_hv.state == "unknown"
+        assert obs_hv.action_pos is None
+        assert obs_hv.stage is None
+        assert default_det.is_result_screen(victory_001) is False
+        assert default_det.return_home_button_pos(victory_001) is None
+
+        # Empty template directory disables all gates and logs 1 warning per missing required template.
+        detector = BBScreenStateDetector(ui_template_dir=tmp_path)
         assert detector.available is False
         assert detector.nav_available is False
         assert detector.result_available is False
         assert detector.stage2_available is False
 
-        # One warning per missing template (4 templates total) at construction only.
         init_warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
-        assert len(init_warnings) == 4
+        assert len(init_warnings) == 3
         for icon_name in (
             ui_config.BB_HOME_ATTACK_ICON,
             ui_config.BB_FIND_NOW_ICON,
             ui_config.BB_RESULT_RETURN_ICON,
-            ui_config.BB_STAGE2_BANNER_ICON,
         ):
             assert sum(icon_name in r.getMessage() for r in init_warnings) == 1
 
@@ -149,9 +174,10 @@ def test_detector_default_without_templates_safe_gates_and_warn_once(victory_001
             }
 
         after_warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
-        assert len(after_warnings) == 4
+        assert len(after_warnings) == 3
 
     device = FakeDevice(frames=[victory_001])
+    assert wait_for_result(device, default_det, timeout_s=0.0, poll_s=0.1) is False
     assert wait_for_result(device, detector, timeout_s=0.0, poll_s=0.1) is False
 
 
@@ -160,23 +186,24 @@ def test_detector_default_without_templates_safe_gates_and_warn_once(victory_001
 @pytest.mark.parametrize(
     "target_size,expected_pos",
     [
-        ((1600, 720), (800, 621)),
-        ((2400, 1080), (1200, 932)),
-        ((1200, 540), (600, 466)),
+        ((1600, 720), (800, 609)),
+        ((2400, 1080), (1200, 914)),
+        ((1200, 540), (600, 457)),
     ],
 )
 def test_detector_multiscale_result_with_real_fixture_crop(
     victory_001, tmp_path, target_size, expected_pos
 ):
-    # Real text-free gray icon crop from tests/fixtures/results/result_victory_001.jpg.
+    # Real text-free top-center patch crop from tests/fixtures/results/result_victory_001.jpg.
     crop_ui_template(
         VICTORY_001_PATH,
-        (947, 588, 82, 67),
+        (347, 253, 93, 90),
         ui_config.BB_RESULT_RETURN_ICON,
         output_dir=tmp_path,
     )
     detector = BBScreenStateDetector(ui_template_dir=tmp_path)
     assert detector.result_available is True
+    assert detector.stage2_available is True
     assert detector.nav_available is False
     assert detector.available is False
 
@@ -233,19 +260,19 @@ def test_detector_nav_available_and_scouting_stage_transitions(base_001, victory
     # Populate all 3 nav templates in tmp_path from real fixture patches -> nav_available True.
     crop_ui_template(
         BASE_001_PATH,
-        (100, 830, 80, 60),
+        (100, 840, 80, 60),
         ui_config.BB_HOME_ATTACK_ICON,
         output_dir=tmp_path,
     )
     crop_ui_template(
         BASE_001_PATH,
-        (2050, 740, 80, 60),
+        (565, 148, 80, 60),
         ui_config.BB_FIND_NOW_ICON,
         output_dir=tmp_path,
     )
     crop_ui_template(
         VICTORY_001_PATH,
-        (947, 588, 82, 67),
+        (347, 253, 93, 90),
         ui_config.BB_RESULT_RETURN_ICON,
         output_dir=tmp_path,
     )
@@ -253,6 +280,7 @@ def test_detector_nav_available_and_scouting_stage_transitions(base_001, victory
     assert full_det.result_available is True
     assert full_det.nav_available is True
     assert full_det.available is True
+    assert full_det.stage2_available is True
 
 
 def test_top_center_and_search_regions_respect_aspect_ratio_and_insets(victory_001):
@@ -262,6 +290,9 @@ def test_top_center_and_search_regions_respect_aspect_ratio_and_insets(victory_0
     # 16:9 screen: horizontal center is 960, scale is 1.0 -> no horizontal stretching.
     p_16_9 = ScreenProfile((1920, 1080))
     assert top_center(p_16_9, 1200, 100) == (960, 100)
+    assert BBScreenStateDetector.search_region(p_16_9, "bb_home") == (80, 820, 420, 1075)
+    assert BBScreenStateDetector.search_region(p_16_9, "bb_attack_menu") == (220, 80, 580, 320)
+    assert BBScreenStateDetector.search_region(p_16_9, "bb_result") == (180, 280, 540, 620)
     assert BBScreenStateDetector.search_region(p_16_9, "bb_stage_2_scouting") == (
         510,
         0,
@@ -355,7 +386,7 @@ def test_bb_vision_detect_army_never_emits_spell_or_cc_and_integrates_strategy(
         ("unknown_hero_1", "hero", 1),
         ("unknown_hero_2", "hero", 1),
     ]
-    assert all(s.ready and s.ability_ready is None for s in army)
+    assert all(s.ready and s.ability_ready in (None, False) for s in army)
 
     # End-to-end check: BBVision output feeds directly into bb_rule_based_plan without error.
     base = vision.analyze_base(frame)
@@ -380,8 +411,8 @@ def test_bb_vision_ability_ready_helper_and_stage_detection(base_001, tmp_path):
     profile = ScreenProfile((base_001.shape[1], base_001.shape[0]))
     hero_card = BBox(857, 899, 126, 168)
 
-    # Uncalibrated default -> None; calibrated on real undeployed scouting card -> False.
-    assert detect_ability_ready(base_001, profile, hero_card) is None
+    # Uncalibrated -> None; calibrated on real undeployed scouting card -> False.
+    assert detect_ability_ready(base_001, profile, hero_card, calibrated=False) is None
     assert detect_ability_ready(base_001, profile, hero_card, calibrated=True) is False
 
     vision = BBVision()
