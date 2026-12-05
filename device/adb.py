@@ -14,6 +14,9 @@ import numpy as np
 from core.contracts import Image
 
 from .config import (
+    ADB_RETRY_DELAY_S,
+    ADB_SCREENSHOT_RETRIES,
+    ADB_TIMEOUT_S,
     PAN_DURATION_MS,
     SCREENCAP_HEADER_SIZES,
     SCREENCAP_PNG_ARGS,
@@ -38,7 +41,7 @@ def pinch_in_points(width: int, height: int) -> tuple[Point, Point, Point, Point
     centre, and clamped into the safe battlefield band (below the top HUD and
     above the troop bar) so no finger lands on UI.
     """
-    if width <= 0 or height <= 0:
+    if width < 2 or height < 2:
         raise ValueError(f"invalid screen size {(width, height)}")
     top, bottom = ZOOM_OUT_SAFE_Y
     y_min = math.floor(top * height) + 1
@@ -85,22 +88,36 @@ class ADBDevice:
         command.extend(args)
         return command
 
-    def _run(self, *args: str) -> subprocess.CompletedProcess[bytes]:
+    def _run(
+        self,
+        *args: str,
+        timeout: float = ADB_TIMEOUT_S,
+    ) -> subprocess.CompletedProcess[bytes]:
         command = self._adb_command(*args)
+        cmd_str = " ".join(command)
         try:
             return subprocess.run(
                 command,
                 check=True,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
+                timeout=timeout,
             )
-        except subprocess.CalledProcessError as exc:
-            detail = exc.stderr.decode("utf-8", errors="replace").strip()
+        except subprocess.TimeoutExpired as exc:
             raise RuntimeError(
-                f"ADB command failed ({' '.join(command)}): {detail or exc}"
+                f"ADB command timed out after {timeout}s ({cmd_str})"
+            ) from exc
+        except subprocess.CalledProcessError as exc:
+            detail = (exc.stderr or b"").decode("utf-8", errors="replace").strip()
+            raise RuntimeError(
+                f"ADB command failed ({cmd_str}): {detail or exc}"
+            ) from exc
+        except OSError as exc:
+            raise RuntimeError(
+                f"ADB command could not be executed ({cmd_str}): {exc}"
             ) from exc
 
-    def screenshot(self) -> Image:
+    def _screenshot_once(self) -> Image:
         result = self._run(*SCREENCAP_RAW_ARGS)
         frame = self._decode_raw_screenshot(result.stdout)
         if frame is not None:
@@ -109,11 +126,32 @@ class ADBDevice:
 
         logger.warning("ADB raw screencap had an unknown format or size; falling back to PNG")
         result = self._run(*SCREENCAP_PNG_ARGS)
+        if not result.stdout:
+            raise RuntimeError("ADB screencap returned empty PNG data")
         frame = cv2.imdecode(np.frombuffer(result.stdout, dtype=np.uint8), cv2.IMREAD_COLOR)
-        if frame is None:
+        if frame is None or frame.size == 0:
             raise RuntimeError("ADB screencap returned invalid PNG data")
         self._last_screen_size = (frame.shape[1], frame.shape[0])
         return frame
+
+    def screenshot(self, *, sleep: Callable[[float], None] | None = None) -> Image:
+        sleep_fn = time.sleep if sleep is None else sleep
+        max_retries = max(0, ADB_SCREENSHOT_RETRIES)
+        for attempt in range(max_retries + 1):
+            try:
+                return self._screenshot_once()
+            except RuntimeError as exc:
+                if attempt >= max_retries:
+                    raise
+                logger.warning(
+                    "ADB screenshot gagal (percobaan %d/%d): %s; mencoba ulang...",
+                    attempt + 1,
+                    max_retries + 1,
+                    exc,
+                )
+                if ADB_RETRY_DELAY_S > 0:
+                    sleep_fn(ADB_RETRY_DELAY_S)
+        raise AssertionError("unreachable")
 
     @staticmethod
     def _decode_raw_screenshot(data: bytes) -> np.ndarray | None:
@@ -133,6 +171,8 @@ class ADBDevice:
         return None
 
     def tap(self, x: int, y: int) -> None:
+        if x < 0 or y < 0:
+            raise ValueError(f"tap coordinates must be non-negative, got {(x, y)}")
         self._run("shell", "input", "tap", str(x), str(y))
 
     def swipe(
@@ -143,19 +183,38 @@ class ADBDevice:
         y2: int,
         duration_ms: int = 300,
     ) -> None:
+        if x1 < 0 or y1 < 0 or x2 < 0 or y2 < 0:
+            raise ValueError(
+                f"swipe coordinates must be non-negative, got {(x1, y1)} -> {(x2, y2)}"
+            )
+        if duration_ms <= 0:
+            raise ValueError(f"swipe duration_ms must be > 0, got {duration_ms}")
+        timeout = max(ADB_TIMEOUT_S, duration_ms / 1000.0 + 5.0)
         self._run(
             "shell", "input", "swipe",
             str(x1), str(y1), str(x2), str(y2), str(duration_ms),
+            timeout=timeout,
         )
 
     def pan(self, dx: int, dy: int) -> None:
         width, height = self.screen_size()
+        if width < 2 or height < 2:
+            raise ValueError(f"invalid screen size {(width, height)}")
         if abs(dx) >= width or abs(dy) >= height:
             raise ValueError(f"pan distance ({dx}, {dy}) exceeds screen size {(width, height)}")
+        top, bottom = ZOOM_OUT_SAFE_Y
+        y_min = min(max(int(math.ceil(top * height)), 0), height - 1)
+        y_max = min(max(int(math.floor(bottom * height)), y_min), height - 1)
+        y_mid = (y_min + y_max) // 2
+        if dy >= 0:
+            y1 = max(y_min, min(y_mid, y_max - dy))
+        else:
+            y1 = min(y_max, max(y_mid, y_min - dy))
+        y2 = min(y_max, max(y_min, y1 + dy))
         x1 = min(max(width // 2, max(0, -dx)), width - 1 - max(0, dx))
-        y1 = min(max(height // 2, max(0, -dy)), height - 1 - max(0, dy))
+        x2 = x1 + dx
         logger.debug("Panning by (%s, %s) pixels with a slow swipe", dx, dy)
-        self.swipe(x1, y1, x1 + dx, y1 + dy, duration_ms=PAN_DURATION_MS)
+        self.swipe(x1, y1, x2, y2, duration_ms=PAN_DURATION_MS)
 
     def screen_size(self) -> tuple[int, int]:
         """Return current landscape/portrait dimensions without taking a screenshot.
@@ -223,6 +282,7 @@ class ADBDevice:
         (verified on uiautomator2 3.9.0). Never falls back to a 1-finger swipe,
         which would pan the camera instead of zooming out.
         """
+        was_cached = self._u2_device is not None
         client = self._multi_touch_client()
         width, height = self.screen_size()
         p1_start, p2_start, p1_end, p2_end = pinch_in_points(width, height)
@@ -235,6 +295,23 @@ class ADBDevice:
                 client().gesture(p1_start, p2_start, p1_end, p2_end, steps=ZOOM_OUT_STEPS)
         except Exception as exc:
             self._u2_device = None  # drop a possibly stale connection
-            logger.warning("Gesture pinch-in gagal (%s); %s", exc, ZOOM_OUT_MANUAL_MESSAGE)
-            raise RuntimeError(f"Gesture pinch-in gagal: {exc}; {ZOOM_OUT_MANUAL_MESSAGE}") from exc
+            if not was_cached:
+                logger.warning("Gesture pinch-in gagal (%s); %s", exc, ZOOM_OUT_MANUAL_MESSAGE)
+                raise RuntimeError(
+                    f"Gesture pinch-in gagal: {exc}; {ZOOM_OUT_MANUAL_MESSAGE}"
+                ) from exc
+            logger.warning(
+                "Gesture pinch-in pada koneksi cache gagal (%s); mencoba reconnect...",
+                exc,
+            )
+            client = self._multi_touch_client()
+            try:
+                for _ in range(ZOOM_OUT_REPEATS):
+                    client().gesture(p1_start, p2_start, p1_end, p2_end, steps=ZOOM_OUT_STEPS)
+            except Exception as retry_exc:
+                self._u2_device = None
+                logger.warning("Gesture pinch-in gagal (%s); %s", retry_exc, ZOOM_OUT_MANUAL_MESSAGE)
+                raise RuntimeError(
+                    f"Gesture pinch-in gagal: {retry_exc}; {ZOOM_OUT_MANUAL_MESSAGE}"
+                ) from retry_exc
         time.sleep(ZOOM_OUT_SETTLE_S)
