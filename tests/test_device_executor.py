@@ -323,3 +323,234 @@ def test_executor_supplied_frame_overlay_and_live_audit(
             "Executed action at t=0 ms: spell unit=lightning "
             "pos=(500, 400) count=3 note=AD center"
         ) in caplog.text
+
+
+# ---------- T48: ADB & Executor P0 regression tests ----------
+
+
+def test_adb_run_passes_timeout_and_wraps_subprocess_errors(monkeypatch):
+    import subprocess
+    from device.config import ADB_TIMEOUT_S
+
+    seen_timeouts = []
+
+    def run_timeout(command, **kwargs):
+        seen_timeouts.append(kwargs.get("timeout"))
+        raise subprocess.TimeoutExpired(command, kwargs["timeout"])
+
+    monkeypatch.setattr("device.adb.subprocess.run", run_timeout)
+    with pytest.raises(RuntimeError, match="timed out"):
+        ADBDevice(serial="dev-1").tap(10, 20)
+    assert seen_timeouts == [ADB_TIMEOUT_S]
+
+    def run_oserror(command, **kwargs):
+        raise FileNotFoundError("adb binary not found")
+
+    monkeypatch.setattr("device.adb.subprocess.run", run_oserror)
+    with pytest.raises(RuntimeError, match="could not be executed"):
+        ADBDevice().tap(10, 20)
+
+
+def test_adb_swipe_uses_extended_timeout_for_long_duration(monkeypatch):
+    from device.config import ADB_TIMEOUT_S
+
+    timeouts = []
+
+    def run(command, **kwargs):
+        timeouts.append(kwargs.get("timeout"))
+        return type("Result", (), {"stdout": b""})()
+
+    monkeypatch.setattr("device.adb.subprocess.run", run)
+    device = ADBDevice()
+    device.swipe(10, 20, 30, 40, duration_ms=300)
+    device.swipe(10, 20, 30, 40, duration_ms=15_000)
+
+    assert timeouts == [ADB_TIMEOUT_S, 20.0]
+
+
+def test_adb_tap_and_swipe_reject_invalid_coordinates_and_duration():
+    device = ADBDevice()
+    with pytest.raises(ValueError, match="non-negative"):
+        device.tap(-1, 10)
+    with pytest.raises(ValueError, match="non-negative"):
+        device.tap(10, -1)
+    with pytest.raises(ValueError, match="non-negative"):
+        device.swipe(-1, 10, 20, 30)
+    with pytest.raises(ValueError, match="non-negative"):
+        device.swipe(10, 20, 30, -5)
+    with pytest.raises(ValueError, match="duration_ms"):
+        device.swipe(10, 20, 30, 40, duration_ms=0)
+    with pytest.raises(ValueError, match="duration_ms"):
+        device.swipe(10, 20, 30, 40, duration_ms=-100)
+
+
+def test_adb_screenshot_empty_png_raises_runtime_error_and_retries(monkeypatch):
+    from device.config import ADB_RETRY_DELAY_S, ADB_SCREENSHOT_RETRIES
+
+    encoded = cv2.imencode(".png", np.full((4, 6, 3), 64, dtype=np.uint8))[1].tobytes()
+    attempts = 0
+    sleeps = []
+
+    def run(command, **kwargs):
+        nonlocal attempts
+        if command[-1] == "screencap":
+            return type("Result", (), {"stdout": b"bad raw"})()
+        attempts += 1
+        # First 2 attempts return empty stdout (must NOT trigger cv2.error), 3rd succeeds.
+        stdout = b"" if attempts <= ADB_SCREENSHOT_RETRIES else encoded
+        return type("Result", (), {"stdout": stdout})()
+
+    monkeypatch.setattr("device.adb.subprocess.run", run)
+    frame = ADBDevice().screenshot(sleep=sleeps.append)
+    assert frame.shape == (4, 6, 3)
+    assert attempts == ADB_SCREENSHOT_RETRIES + 1
+    assert sleeps == [ADB_RETRY_DELAY_S] * ADB_SCREENSHOT_RETRIES
+
+
+def test_adb_screenshot_exhausts_retries_and_raises_runtime_error(monkeypatch):
+    from device.config import ADB_RETRY_DELAY_S, ADB_SCREENSHOT_RETRIES
+
+    sleeps = []
+
+    def run(command, **kwargs):
+        return type("Result", (), {"stdout": b""})()
+
+    monkeypatch.setattr("device.adb.subprocess.run", run)
+    with pytest.raises(RuntimeError, match="empty PNG"):
+        ADBDevice().screenshot(sleep=sleeps.append)
+    assert sleeps == [ADB_RETRY_DELAY_S] * ADB_SCREENSHOT_RETRIES
+
+
+@pytest.mark.parametrize("dy", [0, 300, -300, 700, -700])
+def test_adb_pan_clamps_vertical_endpoints_above_troop_bar(monkeypatch, dy):
+    from device.config import ZOOM_OUT_SAFE_Y
+
+    swipes = []
+    device = ADBDevice()
+    device._last_screen_size = (2400, 1080)
+    monkeypatch.setattr(device, "swipe", lambda x1, y1, x2, y2, duration_ms=300: swipes.append((x1, y1, x2, y2, duration_ms)))
+
+    device.pan(100, dy)
+
+    assert len(swipes) == 1
+    x1, y1, x2, y2, _ = swipes[0]
+    top, bottom = ZOOM_OUT_SAFE_Y
+    assert 0 <= x1 < 2400 and 0 <= x2 < 2400
+    assert top * 1080 <= y1 <= bottom * 1080
+    assert top * 1080 <= y2 <= bottom * 1080
+    # Must never touch bottom troop bar (y >= 0.80 * h).
+    assert y1 < 0.80 * 1080 and y2 < 0.80 * 1080
+
+
+def test_executor_preserves_hero_deploy_to_ability_gap_under_adb_latency(monkeypatch):
+    monkeypatch.setattr("executor.executor.SLOT_SELECT_DELAY_MS", 0)
+    monkeypatch.setattr("executor.executor.REPEAT_TAP_DELAY_MS", 0)
+
+    now = 0.0
+    events = []
+
+    def clock():
+        return now
+
+    def sleep(seconds):
+        nonlocal now
+        events.append(("sleep", round(seconds, 3)))
+        now += seconds
+
+    device = FakeDevice()
+
+    def slow_tap(x, y):
+        nonlocal now
+        events.append(("tap", (x, y), round(now, 3)))
+        # Simulate heavy ADB latency on troop deployment so hero lands late.
+        if (x, y) == (500, 500):
+            now += 7.5
+        else:
+            now += 0.2
+
+    monkeypatch.setattr(device, "tap", slow_tap)
+    army = [
+        ArmySlot("dragon", "troop", 1, (10, 20)),
+        ArmySlot("king", "hero", 1, (30, 40)),
+    ]
+    plan = BattlePlan([
+        Action(0, "deploy", "dragon", (500, 500), count=1),
+        Action(3000, "deploy", "king", (600, 600), count=1),
+        Action(8000, "hero_ability", "king"),
+        Action(9000, "end"),
+    ])
+
+    Executor().execute(plan, army, device, dry_run=False, clock=clock, sleep=sleep)
+
+    tap_times = [(pos, t) for kind, pos, *rest in events if kind == "tap" for t in rest]
+    # Dragon tap finishes at 7.7s; king deploy finishes at 8.1s (already past planned 8.0s!).
+    king_deploy_end = 8.1
+    ability_tap_time = tap_times[-1][1]
+    assert tap_times[-1][0] == (30, 40)
+    # Planned gap is (8000 - 3000) / 1000 = 5.0s; ability must wait >= 5.0s after king landed.
+    assert ability_tap_time - king_deploy_end == pytest.approx(5.0, abs=1e-3)
+
+
+def test_executor_should_stop_fn_chunks_sleep_and_stops_safely(monkeypatch):
+    monkeypatch.setattr("executor.executor.SLOT_SELECT_DELAY_MS", 0)
+    monkeypatch.setattr("executor.executor.REPEAT_TAP_DELAY_MS", 0)
+
+    now = 0.0
+    sleeps = []
+
+    def clock():
+        return now
+
+    def sleep(seconds):
+        nonlocal now
+        sleeps.append(seconds)
+        now += seconds
+
+    checks = 0
+
+    def should_stop():
+        nonlocal checks
+        checks += 1
+        if checks == 1:
+            raise RuntimeError("transient screencap error")
+        return now >= 2.0
+
+    device = FakeDevice()
+    army = [ArmySlot("king", "hero", 1, (30, 40))]
+    plan = BattlePlan([
+        Action(0, "deploy", "king", (500, 500)),
+        Action(6000, "hero_ability", "king"),
+    ])
+
+    Executor().execute(
+        plan, army, device, dry_run=False,
+        clock=clock, sleep=sleep, should_stop_fn=should_stop,
+    )
+
+    # Deployed king at t=0, then sliced 6s sleep into <= 1.0s chunks and stopped at t=2.0s without tapping ability.
+    assert device.taps == [(30, 40), (500, 500)]
+    assert all(s <= 1.0 for s in sleeps)
+    assert sum(sleeps) == pytest.approx(2.0)
+
+
+@pytest.mark.parametrize("bad_frame", [
+    np.empty((0, 0, 3), dtype=np.uint8),
+    np.zeros((10, 10), dtype=np.uint8),
+])
+def test_executor_write_overlay_rejects_empty_or_2d_frames(tmp_path, bad_frame):
+    army = [ArmySlot("barb", "troop", 1, (10, 20))]
+    plan = BattlePlan([Action(0, "deploy", "barb", (50, 60))])
+    with pytest.raises(ValueError, match="Overlay image"):
+        Executor(tmp_path).execute(plan, army, FakeDevice(), dry_run=True, frame=bad_frame)
+
+
+def test_executor_dedupes_duplicate_slot_names_keeping_first(monkeypatch):
+    sleeps = _no_wait(monkeypatch)
+    device = FakeDevice()
+    army = [
+        ArmySlot("barb", "troop", 2, (10, 20)),
+        ArmySlot("barb", "troop", 2, (99, 99)),
+    ]
+    plan = BattlePlan([Action(0, "deploy", "barb", (50, 60))])
+    Executor().execute(plan, army, device, dry_run=False, sleep=sleeps.append)
+    assert device.taps == [(10, 20), (50, 60)]

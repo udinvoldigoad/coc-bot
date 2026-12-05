@@ -170,3 +170,55 @@ def test_normal_device_use_never_connects_uiautomator2(monkeypatch):
     assert connect.serials == []
     assert device._u2_device is None
     assert all("uiautomator" not in " ".join(c) for c in commands)
+
+
+@pytest.mark.parametrize("bad_size", [(0, 1080), (2400, 0), (-10, 720), (1, 1080), (2400, 1), (1, 1)])
+def test_pinch_points_rejects_dimensions_under_two(bad_size):
+    with pytest.raises(ValueError, match="invalid screen size"):
+        adb_module.pinch_in_points(*bad_size)
+    assert len(adb_module.pinch_in_points(2, 2)) == 4
+
+
+def test_zoom_out_reconnects_once_when_cached_client_gesture_fails(caplog, no_real_io):
+    stale = FakeU2Device(fail=False)
+    fresh = FakeU2Device(fail=False)
+    clients = iter([stale, fresh])
+    serials = []
+
+    def connect(serial):
+        serials.append(serial)
+        return next(clients)
+
+    device = make_device(serial="dev-stale", u2_connect=connect)
+    device.zoom_out()
+    assert device._u2_device is stale
+
+    # Cached uiautomator2 session goes stale before next zoom_out().
+    stale.fail = True
+    device.zoom_out()
+
+    assert serials == ["dev-stale", "dev-stale"]
+    assert device._u2_device is fresh
+    assert len(fresh.gestures) == ZOOM_OUT_REPEATS
+    assert no_real_io == [ZOOM_OUT_SETTLE_S, ZOOM_OUT_SETTLE_S]
+
+
+def test_zoom_out_cached_reconnect_still_raises_if_retry_also_fails(no_real_io):
+    stale = FakeU2Device(fail=True)
+    broken_fresh = FakeU2Device(fail=True)
+    clients = iter([broken_fresh])
+    serials = []
+
+    def connect(serial):
+        serials.append(serial)
+        return next(clients)
+
+    device = make_device(serial="dev-broken", u2_connect=connect)
+    device._u2_device = stale
+
+    with pytest.raises(RuntimeError, match="zoom out manual"):
+        device.zoom_out()
+
+    assert serials == ["dev-broken"]
+    assert device._u2_device is None
+    assert no_real_io == []

@@ -705,9 +705,11 @@ def test_live_zoom_out_retry_gives_up_after_max_attempts(tmp_path, capsys):
     assert summary["actions"] == []
 
 
-@pytest.mark.parametrize("error", [NotImplementedError("uiautomator2 belum terpasang"),
-                                   RuntimeError("pinch gagal")])
-def test_live_zoom_out_failure_falls_back_to_manual(error, tmp_path, capsys, caplog):
+@pytest.mark.parametrize("error, expected_attempts", [
+    (NotImplementedError("uiautomator2 belum terpasang"), 1),
+    (RuntimeError("pinch gagal"), 2),
+])
+def test_live_zoom_out_failure_falls_back_to_manual(error, expected_attempts, tmp_path, capsys, caplog):
     device, executor = ReplayDevice(), FakeExecutor()
     device.zoom_out = Mock(side_effect=error)
     vision = FakeVision([sample_base(zoom_ok=False), sample_base()])
@@ -718,13 +720,13 @@ def test_live_zoom_out_failure_falls_back_to_manual(error, tmp_path, capsys, cap
     assert result.exit_code == 1
     assert "zoom out manual" in capsys.readouterr().out
     assert "zoom_out otomatis gagal" in caplog.text
-    device.zoom_out.assert_called_once()
+    assert device.zoom_out.call_count == expected_attempts
     assert device.screenshot_calls == 1
     assert len(vision.analyzed) == 1
     assert not executor.executed
     assert device.taps == device.swipes == []
     summary = json.loads(result.summary_path.read_text())
-    assert summary["zoom_out_attempts"] == 1
+    assert summary["zoom_out_attempts"] == expected_attempts
     assert summary["actions"] == []
 
 
@@ -1161,3 +1163,228 @@ def test_timing_report_excludes_auto_nav_early_stop_statuses(tmp_path, capsys):
         assert stage not in rows
     assert rows["raw_write"] == ["1", "0.500000", "0.500000"]
     assert rows["total"] == ["3", "1.000000", "1.000000"]
+
+
+# ---------- T48: P0/P1/P2 main & app_config regression tests ----------
+
+
+def test_loop_stops_when_consecutive_skips_hit_max_skips(tmp_path, monkeypatch, capsys):
+    assert app.config.MAX_SKIPS == 30
+    monkeypatch.setattr(app.config, "MAX_SKIPS", 3)
+    monkeypatch.setattr(app.config, "LOOP_DELAY_S", 0)
+
+    low_loot = sample_base()
+    low_loot.loot = Loot()
+    device, executor = ReplayDevice(), FakeExecutor()
+    pipeline = app.Pipeline(device, FakeVision(low_loot), FakeStrategy(), executor)
+    monkeypatch.setattr(app, "build_pipeline", Mock(return_value=pipeline))
+
+    rc = app.main(["--loop", "--debug-out", str(tmp_path)], max_cycles=10)
+    assert rc == 1
+    assert "Batas skip berturut-turut tercapai (3/3)" in capsys.readouterr().out
+    summaries = [json.loads(p.read_text()) for p in tmp_path.glob("cycle_*.json")]
+    assert [s["status"] for s in summaries] == ["skipped", "skipped", "skipped"]
+
+
+def test_loop_resets_consecutive_skips_after_completed_attack(tmp_path, monkeypatch):
+    monkeypatch.setattr(app.config, "MAX_SKIPS", 2)
+    monkeypatch.setattr(app.config, "LOOP_DELAY_S", 0)
+
+    skip = sample_base()
+    skip.loot = Loot()
+    good = big_loot_base()
+    # skip (1) -> completed (reset to 0) -> skip (1) -> completed (reset to 0): never hits MAX_SKIPS=2!
+    bases = [skip, good, skip, good]
+    device, executor = ReplayDevice(), FakeExecutor()
+    pipeline = app.Pipeline(device, FakeVision(bases), FakeStrategy(), executor)
+    monkeypatch.setattr(app, "build_pipeline", Mock(return_value=pipeline))
+
+    rc = app.main(["--loop", "--debug-out", str(tmp_path)], max_cycles=4)
+    assert rc == 0
+    assert len(executor.executed) == 2
+
+
+def test_live_zoom_out_recovers_after_transient_runtime_error(tmp_path, caplog):
+    device, executor = ReplayDevice(), FakeExecutor()
+    device.zoom_out = Mock(side_effect=[RuntimeError("u2 stale"), None])
+    vision = FakeVision([sample_base(zoom_ok=False), sample_base()])
+    with caplog.at_level(logging.WARNING):
+        result = app.run_once(
+            device, vision, FakeStrategy(), executor,
+            dry_run=False, debug_out=tmp_path, result_detector=live_detector(),
+        )
+    assert result.status == "completed"
+    assert device.zoom_out.call_count == 2
+    # 1 initial + 1 post-zoom + 1 wait_for_result poll (no wasted screenshot on failed zoom_out #1).
+    assert device.screenshot_calls == 3
+    assert len(vision.analyzed) == 2
+    summary = json.loads(result.summary_path.read_text())
+    assert summary["zoom_out_attempts"] == 2
+
+
+def test_auto_nav_timeout_saves_raw_frame_evidence(tmp_path):
+    unknown_frame = _fixture_frame()
+    device = FakeDevice(frames=[unknown_frame])
+    screen_detector = ScriptedScreenDetector({id(unknown_frame): "unknown"})
+    vision = FakeVision(sample_base(), army=[])
+
+    result = app.run_once(
+        device, vision, FakeStrategy(), FakeExecutor(),
+        dry_run=False, debug_out=tmp_path,
+        result_detector=live_detector(),
+        auto_nav=True, screen_detector=screen_detector,
+        clock=FakeClock(), sleep=lambda _: None,
+    )
+    assert result.status == "nav_timeout"
+    assert result.exit_code == 1
+    summary = json.loads(result.summary_path.read_text())
+    assert summary["raw_screenshot"] is not None
+    raw_file = app.Path(summary["raw_screenshot"])
+    assert raw_file.is_file()
+    meta = json.loads(raw_file.with_name(raw_file.stem + "_meta.json").read_text())
+    assert meta["status"] == "nav_timeout"
+
+
+@pytest.mark.parametrize("interrupt_in", ["execute", "return_home"])
+def test_keyboard_interrupt_writes_clean_interrupted_summary_and_transitions_home(
+    interrupt_in, tmp_path, monkeypatch
+):
+    base_frame = _fixture_frame()
+    scouting = base_frame.copy()
+    result_wait = base_frame.copy()
+    device = FakeDevice(frames=[scouting, result_wait, result_wait])
+    executor = FakeExecutor()
+    if interrupt_in == "execute":
+        executor.execute = Mock(side_effect=KeyboardInterrupt())
+    else:
+        monkeypatch.setattr(app, "tap_return_home", Mock(side_effect=KeyboardInterrupt()))
+
+    with pytest.raises(KeyboardInterrupt):
+        app.run_once(
+            device, FakeVision(), strategy(), executor,
+            dry_run=False, debug_out=tmp_path,
+            result_detector=ScriptedResultDetector({id(result_wait)}),
+            auto_nav=True,
+            screen_detector=ScriptedScreenDetector({id(scouting): "scouting"}),
+            clock=FakeClock(), sleep=lambda _: None,
+        )
+
+    summary_path = next(tmp_path.glob("cycle_*.json"))
+    summary = json.loads(summary_path.read_text())
+    assert summary["status"] == "interrupted"
+    assert summary["error"] == "KeyboardInterrupt"
+    assert summary["state"] == "HOME"
+    assert summary["state_history"][-1] == "HOME"
+    raw_path = app.Path(summary["raw_screenshot"])
+    meta = json.loads(raw_path.with_name(raw_path.stem + "_meta.json").read_text())
+    assert meta["status"] == "interrupted"
+
+
+def test_exception_in_result_state_transitions_machine_to_home(tmp_path, monkeypatch):
+    base_frame = _fixture_frame()
+    scouting = base_frame.copy()
+    result_wait = base_frame.copy()
+    device = FakeDevice(frames=[scouting, result_wait])
+    monkeypatch.setattr(app, "tap_return_home", Mock(side_effect=RuntimeError("nav crash")))
+
+    with pytest.raises(RuntimeError, match="nav crash"):
+        app.run_once(
+            device, FakeVision(), strategy(), FakeExecutor(),
+            dry_run=False, debug_out=tmp_path,
+            result_detector=ScriptedResultDetector({id(result_wait)}),
+            auto_nav=True,
+            screen_detector=ScriptedScreenDetector({id(scouting): "scouting"}),
+            clock=FakeClock(), sleep=lambda _: None,
+        )
+
+    summary = json.loads(next(tmp_path.glob("cycle_*.json")).read_text())
+    assert summary["status"] == "error"
+    assert summary["state"] == "HOME"
+    assert summary["state_history"] == ["SCOUTING", "ATTACKING", "RESULT", "HOME"]
+
+
+def test_time_to_first_action_excludes_auto_nav_duration(tmp_path, monkeypatch):
+    perf_now = 10.0
+
+    def fake_perf_counter():
+        return perf_now
+
+    monkeypatch.setattr(app.time, "perf_counter", fake_perf_counter)
+    scouting = _fixture_frame()
+
+    def slow_nav(*args, **kwargs):
+        nonlocal perf_now
+        perf_now += 12.5  # 12.5s spent navigating menus & clouds
+        return app.navigate_to_scouting.__wrapped__(*args, **kwargs) if hasattr(app.navigate_to_scouting, "__wrapped__") else (
+            type("Nav", (), {"taps": 2, "last_state": "scouting", "status": "scouting"})(),
+            scouting,
+        )
+
+    monkeypatch.setattr(app, "navigate_to_scouting", slow_nav)
+
+    orig_plan = FakeStrategy.plan_attack
+
+    class TimedStrategy(FakeStrategy):
+        def plan_attack(self, base, army):
+            nonlocal perf_now
+            perf_now += 0.25
+            return super().plan_attack(base, army)
+
+    del orig_plan
+    result = app.run_once(
+        FakeDevice(frames=[scouting]), FakeVision(), TimedStrategy(), FakeExecutor(),
+        dry_run=True, debug_out=tmp_path,
+        auto_nav=True, screen_detector=Mock(available=True),
+    )
+    summary = json.loads(result.summary_path.read_text())
+    assert summary["timing"]["time_to_first_action"] == pytest.approx(0.25)
+    assert summary["timing"]["total"] >= 12.75
+
+
+def test_live_wait_for_result_records_wait_duration_and_meta_error_does_not_abort_summary(
+    tmp_path, monkeypatch
+):
+    base_frame = _fixture_frame()
+    scouting = base_frame.copy()
+    fighting = base_frame.copy()
+    result_frame = base_frame.copy()
+    device = FakeDevice(frames=[scouting, fighting, fighting, result_frame])
+    clock = FakeClock()
+
+    orig_write_text = app.Path.write_text
+
+    def flaky_write_text(self, data, *args, **kwargs):
+        if self.name.endswith("_meta.json"):
+            raise OSError("disk full on meta")
+        return orig_write_text(self, data, *args, **kwargs)
+
+    monkeypatch.setattr(app.Path, "write_text", flaky_write_text)
+
+    result = app.run_once(
+        device, FakeVision(), strategy(), FakeExecutor(),
+        dry_run=False, debug_out=tmp_path,
+        result_detector=ScriptedResultDetector({id(result_frame)}),
+        clock=clock, sleep=clock.sleep,
+    )
+    assert result.status == "completed"
+    summary = json.loads(result.summary_path.read_text())
+    assert summary["wait_duration_s"] == pytest.approx(2.0)
+    assert "disk full on meta" in summary["raw_error"]
+
+
+def test_timing_report_excludes_interrupted_and_error_pipeline_stages(tmp_path, capsys):
+    zeros = dict.fromkeys(app.config.TIMING_STAGES, 0.0)
+    for status in ("interrupted", "error"):
+        payload = {
+            "status": status,
+            "timing_version": app.config.TIMING_VERSION,
+            "timing": {**zeros, "raw_write": 0.2, "total": 1.5},
+        }
+        (tmp_path / f"cycle_{status}.json").write_text(json.dumps(payload))
+    assert app.timing_report(tmp_path) == 2
+    text = capsys.readouterr().out
+    assert "interrupted=1" in text and "error=1" in text
+    rows = {parts[0]: parts[1:] for line in text.splitlines() if (parts := line.split())}
+    for stage in app.config.TIMING_PIPELINE_STAGES:
+        assert stage not in rows
+    assert rows["total"] == ["2", "1.500000", "1.500000"]

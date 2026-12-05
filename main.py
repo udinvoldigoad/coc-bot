@@ -37,17 +37,21 @@ def make_screen_detector():
     return ScreenStateDetector()
 
 
+def _accepts_kwarg(execute, name: str) -> bool:
+    try:
+        param = inspect.signature(execute).parameters.get(name)
+    except (TypeError, ValueError):
+        return False
+    return param is not None and param.kind in (param.KEYWORD_ONLY, param.POSITIONAL_OR_KEYWORD)
+
+
 def accepts_frame(execute) -> bool:
     """True when executor.execute declares a frame parameter (production Executor).
 
     Only an explicit ``frame`` counts: Mock/FakeExecutor stand-ins accept
     ``**kwargs`` or nothing and must keep receiving the old call.
     """
-    try:
-        param = inspect.signature(execute).parameters.get("frame")
-    except (TypeError, ValueError):
-        return False
-    return param is not None and param.kind in (param.KEYWORD_ONLY, param.POSITIONAL_OR_KEYWORD)
+    return _accepts_kwarg(execute, "frame")
 
 
 def action_log(plan) -> list[dict]:
@@ -239,10 +243,15 @@ def run_once(device, vision, strategy, executor, *, dry_run=True,
                 result.status, result.exit_code = "dry_run_nav", 0
                 return result
             if nav.status != "scouting":
+                if nav_frame is not None:
+                    height, width = nav_frame.shape[:2]
+                    screen_size = (width, height)
+                    raw_frame = nav_frame.copy()
                 result.status, result.exit_code = f"nav_{nav.status}", 1
                 return result
             if nav_frame is not None:
                 image = nav_frame
+        scouting_started = time.perf_counter()
         if image is None:
             image = timed("screenshot", device.screenshot)
         height, width = image.shape[:2]
@@ -259,10 +268,14 @@ def run_once(device, vision, strategy, executor, *, dry_run=True,
             zoom_out_attempts += 1
             try:
                 device.zoom_out()
-            except (NotImplementedError, RuntimeError) as exc:
+            except NotImplementedError as exc:
                 logger.warning("zoom_out otomatis gagal (percobaan %d): %s",
                                zoom_out_attempts, exc)
                 break
+            except RuntimeError as exc:
+                logger.warning("zoom_out otomatis gagal (percobaan %d): %s",
+                               zoom_out_attempts, exc)
+                continue
             image = timed("screenshot", device.screenshot)
             height, width = image.shape[:2]
             screen_size = (width, height)
@@ -300,12 +313,25 @@ def run_once(device, vision, strategy, executor, *, dry_run=True,
         def execute_plan():
             nonlocal battle_start
             battle_start = clock()
-            timings["time_to_first_action"] = time.perf_counter() - started
+            timings["time_to_first_action"] = time.perf_counter() - scouting_started
+            exec_kwargs = {}
             if accepts_frame(executor.execute):
                 # Overlay is drawn from the frame already captured: no extra screenshot.
-                executor.execute(result.plan, army, device, dry_run=dry_run, frame=image)
-            else:
-                executor.execute(result.plan, army, device, dry_run=dry_run)
+                exec_kwargs["frame"] = image
+            if (
+                _accepts_kwarg(executor.execute, "should_stop_fn")
+                and not dry_run
+                and not live_wait_fixed
+                and result_detector is not None
+            ):
+                exec_kwargs["should_stop_fn"] = lambda: bool(
+                    result_detector.is_result_screen(device.screenshot())
+                )
+            if _accepts_kwarg(executor.execute, "clock"):
+                exec_kwargs["clock"] = clock
+            if _accepts_kwarg(executor.execute, "sleep"):
+                exec_kwargs["sleep"] = sleep
+            executor.execute(result.plan, army, device, dry_run=dry_run, **exec_kwargs)
 
         timed("execute", execute_plan)
         if dry_run:
@@ -313,16 +339,25 @@ def run_once(device, vision, strategy, executor, *, dry_run=True,
             machine.transition(BotState.HOME, "dry-run complete; result wait skipped")
         elif live_wait_fixed:
             wait_started = clock()
-            deadline = battle_start + config.LIVE_WAIT_FIXED_S
-            while (remaining := deadline - clock()) > 0:
-                sleep(remaining)
-            wait_duration = clock() - wait_started
+            try:
+                deadline = battle_start + config.LIVE_WAIT_FIXED_S
+                while (remaining := deadline - clock()) > 0:
+                    sleep(remaining)
+            finally:
+                wait_duration = clock() - wait_started
             result_screenshots.append(str(save_result_frame(
                 device, results_dir if results_dir is not None else config.RESULTS_FIXTURE_DIR)))
             machine.transition(BotState.HOME, "live-wait-fixed: selesai menunggu 185s, tanpa tap")
         else:
-            if wait_for_result(device, result_detector, config.RESULT_TIMEOUT_S,
-                               config.RESULT_POLL_S, clock=clock, sleep=sleep):
+            wait_started = clock()
+            try:
+                found_result = wait_for_result(
+                    device, result_detector, config.RESULT_TIMEOUT_S,
+                    config.RESULT_POLL_S, clock=clock, sleep=sleep,
+                )
+            finally:
+                wait_duration = clock() - wait_started
+            if found_result:
                 machine.transition(BotState.RESULT, "result screen detected")
                 if auto_nav:
                     home_nav = tap_return_home(
@@ -341,9 +376,15 @@ def run_once(device, vision, strategy, executor, *, dry_run=True,
                 machine.transition(BotState.HOME, "timeout waiting for result screen")
         result.status, result.exit_code = "completed", 0
         return result
+    except KeyboardInterrupt:
+        result.status, result.exit_code = "interrupted", 130
+        error = "KeyboardInterrupt"
+        if machine.state in (BotState.ATTACKING, BotState.RESULT):
+            machine.transition(BotState.HOME, "aborted by user")
+        raise
     except Exception as exc:
         error = f"{type(exc).__name__}: {exc}"
-        if machine.state == BotState.ATTACKING:
+        if machine.state in (BotState.ATTACKING, BotState.RESULT):
             machine.transition(BotState.HOME, "aborted after error")
         raise
     finally:
@@ -374,8 +415,13 @@ def run_once(device, vision, strategy, executor, *, dry_run=True,
                 "status": result.status, "mode": mode,
                 "summary_path": str(summary_path.resolve()), "raw_screenshot": raw_path,
             }
-            (output / config.RAW_SUBDIR / f"{raw_stem}_meta.json").write_text(
-                json.dumps(meta, indent=2), encoding="utf-8")
+            try:
+                (output / config.RAW_SUBDIR / f"{raw_stem}_meta.json").write_text(
+                    json.dumps(meta, indent=2), encoding="utf-8")
+            except Exception as exc:
+                if raw_error is None:
+                    raw_error = f"{type(exc).__name__}: {exc}"
+                logger.exception("Raw metadata write failed")
         timings["total"] = time.perf_counter() - started
         summary = {
             "timestamp": timestamp, "dry_run": dry_run, "status": result.status,
@@ -612,6 +658,7 @@ def main(argv=None, *, input_fn=input, max_cycles=None,
     try:
         pipeline = build_pipeline(args)
         cycles = 0
+        consecutive_skips = 0
         while max_cycles is None or cycles < max_cycles:
             result = run_once(pipeline.device, pipeline.vision, pipeline.strategy, pipeline.executor,
                               dry_run=not args.live, debug_out=args.debug_out,
@@ -622,6 +669,18 @@ def main(argv=None, *, input_fn=input, max_cycles=None,
             cycles += 1
             if result.exit_code or not args.loop:
                 return result.exit_code
+            if result.status == "skipped":
+                consecutive_skips += 1
+                if consecutive_skips >= config.MAX_SKIPS:
+                    msg = (
+                        f"Batas skip berturut-turut tercapai "
+                        f"({consecutive_skips}/{config.MAX_SKIPS}); menghentikan loop."
+                    )
+                    logger.warning(msg)
+                    print(msg)
+                    return 1
+            elif result.status == "completed":
+                consecutive_skips = 0
             if max_cycles is None or cycles < max_cycles:
                 time.sleep(config.LOOP_DELAY_S)
         return 0
