@@ -30,10 +30,10 @@
       "threshold": 0.8
     },
     {
-      "name": "baby_dragon",
-      "label": "baby_dragon",
+      "name": "beta_minion",
+      "label": "beta_minion",
       "category": "troop",
-      "path": "army/baby_dragon.png",
+      "path": "army/beta_minion.png",
       "approved": true,
       "sha256": "83adbebd1b4a1d5eed1c0c0df4b2948e417fe22458ec5a3214cb0f9b9a92eaa8",
       "threshold": 0.8
@@ -48,10 +48,10 @@
       "threshold": 0.8
     },
     {
-      "name": "baby_dragon_small",
+      "name": "baby_dragon",
       "label": "baby_dragon",
       "category": "troop",
-      "path": "army/baby_dragon_small.png",
+      "path": "army/baby_dragon.png",
       "approved": true,
       "sha256": "afcdd867a1fda02ea818bb40ae56469d97756ee334a2a6d30a49e1106456ee4a",
       "threshold": 0.8
@@ -66,10 +66,10 @@
       "threshold": 0.8
     },
     {
-      "name": "baby_dragon_survivor_big",
-      "label": "baby_dragon",
+      "name": "beta_minion_survivor",
+      "label": "beta_minion",
       "category": "troop",
-      "path": "army/baby_dragon_survivor_big.png",
+      "path": "army/beta_minion_survivor.png",
       "approved": true,
       "sha256": "1d3ab66b037220ed5e0da12d5cc9c0b9afa00006e867cf3bea466010a655ea25",
       "threshold": 0.8

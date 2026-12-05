@@ -29,11 +29,11 @@ from vision.tools.crop_templates import read_image
 CAPTURES = Path(os.environ.get("BB_CAPTURES_DIR", "D:/Orca-Project/Clash-of-Clans-AutoPilot/integration/debug_out/user_uploads/bb_captures"))
 SIZES = [(1600, 720), (2400, 1080), (1200, 540)]
 REAL_ARMIES = {
-    "bb_stage1_forest_001.png": (["battle_machine", "boxer_giant", "baby_dragon", "baby_dragon_2", "cannon_cart"], [1, 1, 1, 4, 1]),
-    "bb_stage1_forest_002.png": (["battle_machine", "boxer_giant", "sneaky_archer", "baby_dragon", "cannon_cart"], [1, 1, 4, 4, 1]),
-    "bb_stage1_forest_003.png": (["battle_machine", "boxer_giant", "sneaky_archer", "baby_dragon", "cannon_cart"], [1, 1, 4, 4, 1]),
-    "bb_stage1_scouting_002.jpg": (["battle_machine", "boxer_giant", "boxer_giant_2", "baby_dragon", "cannon_cart"], [1, 1, 1, 4, 1]),
-    "bb_stage2_scouting_001.jpg": (["battle_machine", "boxer_giant", "baby_dragon", "baby_dragon_2", "cannon_cart"], [1, 1, 1, 2, 1]),
+    "bb_stage1_forest_001.png": (["battle_machine", "boxer_giant", "baby_dragon", "beta_minion", "cannon_cart"], [1, 1, 1, 4, 1]),
+    "bb_stage1_forest_002.png": (["battle_machine", "boxer_giant", "sneaky_archer", "beta_minion", "cannon_cart"], [1, 1, 4, 4, 1]),
+    "bb_stage1_forest_003.png": (["battle_machine", "boxer_giant", "sneaky_archer", "beta_minion", "cannon_cart"], [1, 1, 4, 4, 1]),
+    "bb_stage1_scouting_002.jpg": (["battle_machine", "boxer_giant", "boxer_giant_2", "beta_minion", "cannon_cart"], [1, 1, 1, 4, 1]),
+    "bb_stage2_scouting_001.jpg": (["battle_machine", "boxer_giant", "baby_dragon", "beta_minion", "cannon_cart"], [1, 1, 1, 2, 1]),
 }
 
 
@@ -80,7 +80,7 @@ def test_result_profile_validation():
 
 
 @pytest.mark.parametrize("relative,limit,labels", [
-    ("manifest.json", 100, {"battle_machine", "boxer_giant", "sneaky_archer", "baby_dragon", "cannon_cart"}),
+    ("manifest.json", 100, {"battle_machine", "boxer_giant", "sneaky_archer", "beta_minion", "baby_dragon", "cannon_cart"}),
     ("buildings/manifest.json", 110, {"BuilderHall", "Crusher", "AirBombs", "MultiMortar", "Roaster", "Firecrackers"}),
 ])
 def test_template_approval_hashes_and_tiny_dimensions(relative, limit, labels):
