@@ -1,12 +1,13 @@
 """OpenCV Builder Base implementation of `core.contracts.Vision`.
 
 Reuses:
-- `vision.boundary.analyze_boundary` for scenery-independent `zoom_ok`,
-  `hidden_bottom`, `spawn_points`, and `core_center`.
+- `vision.boundary.analyze_boundary` for legacy/HV fixture boundaries; real
+  BB 2.0 cave frames use the dedicated outer-corridor detector.
 - `vision.army_generic` (`detect_army_bar`, `find_filled_cards`, `card_ready`)
   plus digit `TemplateMatcher` (`count_digit` / `loot_digit`) from `vision/templates/`.
 
 Builder Base adaptations:
+- Real BB 2.0 divider/card layout, single-unit camp indices, gray dead camps.
 - No loot filter (`Loot(0, 0, 0)`).
 - No spells, clan castle, or siege machines: counted slots are `troop`
   (`unknown_troop_*`), uncounted non-glyph slots are `hero` (`unknown_hero_*`).
@@ -51,6 +52,8 @@ from vision.tools.auto_army import bottom_center
 from vision.tools.crop_templates import read_image
 
 from . import ui_config
+from . import config as bb_config
+from .boundary import analyze_bb_boundary, is_bb_cave
 from .catalog import lookup_bb_building, lookup_bb_unit
 from .config import BB_MAX_HERO_SLOTS
 from .contracts import BBStage
@@ -96,7 +99,7 @@ def detect_ability_ready(
 ) -> bool | None:
     """Conservatively estimate active-ability readiness on a BB army-bar card.
 
-    Returns `None` when `calibrated` (defaulting to `ui_config.BB_UI_CALIBRATED`)
+    Returns `None` when `calibrated` (defaulting to `ui_config.BB_ABILITY_CALIBRATED`)
     is `False` or the card crop is invalid, preventing false positives/negatives
     before real mid-battle BB frames are calibrated. When `calibrated=True`,
     returns `True` iff border glow meets `BB_ABILITY_GLOW_MIN_FRAC`.
@@ -106,7 +109,7 @@ def detect_ability_ready(
     x1, y1 = min(w, card.x + card.w), min(h, card.y + card.h)
     if x1 - x0 < 4 or y1 - y0 < 4:
         return None
-    is_cal = ui_config.BB_UI_CALIBRATED if calibrated is None else calibrated
+    is_cal = getattr(ui_config, "BB_ABILITY_CALIBRATED", False) if calibrated is None else calibrated
     if not is_cal:
         return None
     return ability_glow_fraction(img, profile, card) >= ui_config.BB_ABILITY_GLOW_MIN_FRAC
@@ -377,7 +380,12 @@ class BBVision:
         self.diagnostics = []
         self.detections = []
 
-        zoom_ok, hidden_bottom, spawn_points, center = analyze_boundary(img, profile)
+        boundary_fn = (
+            analyze_bb_boundary
+            if self._is_bb_bar(img, profile) or is_bb_cave(img)
+            else analyze_boundary
+        )
+        zoom_ok, hidden_bottom, spawn_points, center = boundary_fn(img, profile)
         if center is None:
             self.diagnostics.append(
                 "Batas deploy Builder Base tidak cukup jelas; zoom_ok=False dan spawn point kosong."
@@ -402,6 +410,9 @@ class BBVision:
         profile = self._profile(img)
         self.diagnostics = []
         self.detections = []
+
+        if self._is_bb_bar(img, profile):
+            return self._detect_bb_army(img, profile)
 
         bar_ok, bg_v = detect_army_bar(img, profile)
         if not bar_ok:
@@ -557,6 +568,91 @@ class BBVision:
                 self.detections.append(Detection(f"{kind}:{name}", card, 1.0))
 
         return sorted(slots, key=lambda s: s.slot_pos[0])
+
+    @staticmethod
+    def _is_bb_bar(img: np.ndarray, profile: ScreenProfile) -> bool:
+        """BB's divider precedes the HV divider; never classify the latter as BB."""
+        h, w = img.shape[:2]
+        left, _, right, _ = profile.insets
+        margin = round((w - left - right) * 0.05)
+        x0, x1 = left + margin, w - right - margin
+        _, y0 = bottom_center(profile, 0, bb_config.BB_BAR_Y[0])
+        _, y1 = bottom_center(profile, 0, bb_config.BB_BAR_Y[1])
+        step = max(2, round(3 * profile.scale))
+        patch = img[max(0, y0):min(h, y1), x0:x1]
+        if patch.shape[0] <= step or patch.shape[1] < 10:
+            return False
+        gray = cv2.cvtColor(patch, cv2.COLOR_BGR2GRAY).astype(np.float32)
+        jumps = gray[:-step].mean(axis=1) - gray[step:].mean(axis=1)
+        row = int(np.argmax(jumps))
+        edge = (gray[row] - gray[row + step] > vision_config.FLEX_BAR_COL_EDGE_DIFF).mean()
+        return bool(
+            jumps[row] >= bb_config.BB_BAR_MIN_JUMP
+            and edge >= bb_config.BB_BAR_MIN_EDGE
+            and gray[row].std() <= bb_config.BB_BAR_MAX_STD
+        )
+
+    @staticmethod
+    def _bb_cards(img: np.ndarray, profile: ScreenProfile) -> list[BBox]:
+        """Inspect framed BB camp columns, including gray survivors and the hero shoulder.
+
+        Empty dashed columns retain scenery instead of a bright, filled artwork panel.
+        The grid is centered through ScreenProfile, never stretched with aspect ratio.
+        """
+        cards = []
+        columns = [bb_config.BB_CARD_HERO_X] + [
+            bb_config.BB_CARD_CAMP_X + i * bb_config.BB_CARD_CAMP_STEP
+            for i in range(bb_config.BB_CARD_MAX_CAMPS)
+        ]
+        for ref_x in columns:
+            x, y = bottom_center(profile, ref_x, bb_config.BB_CARD_TOP_BOTTOM[0])
+            r, b = bottom_center(
+                profile, ref_x + bb_config.BB_CARD_WIDTH, bb_config.BB_CARD_TOP_BOTTOM[1]
+            )
+            if x < 0 or y < 0 or r > img.shape[1] or b > img.shape[0]:
+                continue
+            al, at, ar, ab = bb_config.BB_CARD_ART_RECT
+            ix, iy = bottom_center(profile, ref_x + al, at)
+            ir, ib = bottom_center(profile, ref_x + ar, ab)
+            art = cv2.cvtColor(img[iy:ib, ix:ir], cv2.COLOR_BGR2HSV)
+            if art[:, :, 2].mean() >= bb_config.BB_CARD_MIN_VALUE:
+                cards.append(BBox(x, y, r - x, b - y))
+        return cards
+
+    def _detect_bb_army(self, img: np.ndarray, profile: ScreenProfile) -> list[ArmySlot]:
+        slots: list[ArmySlot] = []
+        indices = {"troop": 0, "hero": 0}
+        for card in self._bb_cards(img, profile):
+            _, top = bottom_center(profile, 0, bb_config.BB_CARD_COUNT_Y[0])
+            _, bottom = bottom_center(profile, 0, bb_config.BB_CARD_COUNT_Y[1])
+            count_region = BBox(
+                card.x + round(card.w * bb_config.BB_CARD_COUNT_LEFT_FRACTION), top,
+                max(1, round(card.w * (1 - bb_config.BB_CARD_COUNT_LEFT_FRACTION))), bottom - top,
+            )
+            count = self._read_count(img, profile, count_region)
+            feats = _card_features(img, card)
+            badge = img[top:bottom, card.x:card.x + round(card.w * bb_config.BB_CARD_BADGE_WIDTH_FRACTION)]
+            hsv = cv2.cvtColor(badge, cv2.COLOR_BGR2HSV)
+            sat, val = bb_config.BB_CARD_BADGE_WHITE_HSV
+            white = (hsv[:, :, 1] < sat) & (hsv[:, :, 2] > val)
+            has_badge = white.mean() > bb_config.BB_CARD_BADGE_MIN_FRACTION
+            hero_x, _ = bottom_center(profile, bb_config.BB_CARD_HERO_X, bb_config.BB_CARD_COUNT_Y[0])
+            # The hero has no camp header: its purple artwork can reach the top
+            # band. Deployed camps can lose their entire badge/header to charge UI.
+            is_hero_column = abs(card.x - hero_x) <= profile.scale
+            camp = count is not None or has_badge or (
+                not is_hero_column and max(feats["hdr_purple"], feats["hdr_blue"])
+                >= bb_config.BB_CARD_HEADER_MIN_FRACTION
+            )
+            kind = "troop" if camp or not is_hero_column else "hero"
+            resolved = count if count is not None else 1
+            indices[kind] += 1
+            name = f"unknown_{kind}_{indices[kind]}"
+            ready = resolved > 0 and card_ready(img, profile, card)
+            ability = detect_ability_ready(img, profile, card) if kind == "hero" else None
+            slots.append(ArmySlot(name, kind, resolved, card.center, ready, ability))
+            self.detections.append(Detection(f"{kind}:{name}", card, 1.0))
+        return slots
 
     def _resolve_stage_detector(self) -> BBScreenStateDetector | None:
         if self.screen_detector is not None:
