@@ -14,7 +14,7 @@ import numpy as np
 
 from core.contracts import ArmySlot, BaseAnalysis, BBox, Corner, Detection, Loot, ScreenProfile
 from vision import config
-from vision.army_generic import detect_generic_slots
+from vision.army_generic import artwork_ready, detect_generic_slots
 from vision.boundary import analyze_boundary
 from vision.buildings import BuildingMatcher
 from vision.matching import TemplateMatcher, nms, overlap
@@ -171,8 +171,7 @@ class Vision:
             if count is None:
                 self.diagnostics.append(f"Jumlah {template.label} tidak terbaca; slot tidak ready.")
             b = detection.bbox
-            hsv = cv2.cvtColor(img[b.y:b.y + b.h, b.x:b.x + b.w], cv2.COLOR_BGR2HSV)
-            colorful = float(np.median(hsv[:, :, 1])) >= config.READY_SATURATION
+            colorful = artwork_ready(img[b.y:b.y + b.h, b.x:b.x + b.w])
             slots.append(ArmySlot(template.label, template.category, count or 0, card.center,
                                   ready=count is not None and count > 0 and colorful,
                                   ability_ready=None))
