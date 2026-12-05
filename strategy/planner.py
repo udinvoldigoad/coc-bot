@@ -13,13 +13,14 @@ from __future__ import annotations
 import logging
 import time
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
-from typing import Callable
+from typing import Any, Callable
 
 from core.contracts import ArmySlot, BaseAnalysis, BattlePlan
 
 from . import config
 from .geometry import usable_spawn_points
 from .llm import LLMCall, LLMResponse, make_openai_llm, resolve_timeout
+from .memory import safe_recall
 from .parse import PlanError, parse_plan
 from .prompt import build_messages, retry_message
 from .rules import rule_based_plan
@@ -38,6 +39,9 @@ class LLMStrategy:
     `total_timeout_s`: batas waktu semua percobaan. None = env LLM_TIMEOUT_S, atau
     config.LLM_TOTAL_TIMEOUT_S. Nilai yang sama dipakai sebagai timeout client OpenAI.
     `llm_factory`: (timeout_s) -> LLMCall, dipanggil kalau `llm` None.
+    `memory`: opsional `strategy.memory.StrategyMemory` (atau objek apa pun dengan
+    `recall_for_prompt`). Konteks memori + playbook pro ditempel ke prompt sistem; error
+    memori tidak pernah menggagalkan perencanaan. None = perilaku lama persis sama.
 
     Plan selalu diakhiri Action "end". Artinya: executor berhenti mengirim aksi
     (timeline selesai). BUKAN perintah menekan tombol Akhiri Serangan; battle
@@ -50,6 +54,7 @@ class LLMStrategy:
         total_timeout_s: float | None = None,
         retries: int = config.LLM_RETRIES_ON_INVALID,
         llm_factory: Callable[[float], LLMCall] = make_openai_llm,
+        memory: Any = None,
     ) -> None:
         self._llm = llm
         self._factory = llm_factory
@@ -58,10 +63,14 @@ class LLMStrategy:
         self.last_fallback_reason: str | None = None
         # Alasan tiap action LLM yang dibuang saat repair (plan terakhir). Kosong = tidak ada.
         self.last_repairs: list[str] = []
+        self.memory = memory
+        # Blok memori yang terakhir dikirim ke LLM ("" = tanpa memori).
+        self.last_memory_context: str = ""
 
     def plan_attack(self, base: BaseAnalysis, army: list[ArmySlot]) -> BattlePlan:
         self.last_fallback_reason = None
         self.last_repairs = []
+        self.last_memory_context = ""
         t0 = time.monotonic()
         try:
             plan = self._plan_llm(base, army)
@@ -90,7 +99,8 @@ class LLMStrategy:
         spawns = usable_spawn_points(base, army)
         if not spawns:
             raise _Fallback("tidak ada spawn point yang bisa dipakai")
-        messages = build_messages(base, army, spawns)
+        self.last_memory_context = safe_recall(self.memory, "home", base, army) if self.memory is not None else ""
+        messages = build_messages(base, army, spawns, memory_context=self.last_memory_context)
 
         last_err: PlanError | None = None
         for attempt in range(1, self.retries + 2):

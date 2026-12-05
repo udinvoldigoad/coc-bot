@@ -143,10 +143,26 @@ def build_payload(base: BaseAnalysis, army: list[ArmySlot], spawns: list[SpawnPo
     return payload
 
 
-def build_messages(base: BaseAnalysis, army: list[ArmySlot], spawns: list[SpawnPoint]) -> list[dict]:
+MEMORY_HEADER = "MEMORI TAKTIK & PLAYBOOK PRO:"
+
+
+def with_memory(system: str, memory_context: str = "") -> str:
+    """Tambahkan blok memori taktik (playbook pro + episode lalu) di akhir prompt sistem.
+    `memory_context` kosong -> prompt tidak berubah sama sekali."""
+    ctx = (memory_context or "").strip()
+    if not ctx:
+        return system
+    return (f"{system}\n{MEMORY_HEADER}\n{ctx}\n"
+            "Ikuti playbook: funnel 2 sudut dulu, tank lalu DPS utama, jangan tumpuk 1 titik.")
+
+
+def build_messages(base: BaseAnalysis, army: list[ArmySlot], spawns: list[SpawnPoint],
+                   memory_context: str = "") -> list[dict]:
+    """Pesan chat. `memory_context` (opsional, dari StrategyMemory.recall_for_prompt)
+    ditempel di akhir prompt sistem; kosong = output identik dengan sebelumnya."""
     data = json.dumps(build_payload(base, army, spawns), ensure_ascii=False, separators=(",", ":"))
     return [
-        {"role": "system", "content": build_system_prompt(base, army, spawns)},
+        {"role": "system", "content": with_memory(build_system_prompt(base, army, spawns), memory_context)},
         {"role": "user", "content": data},
     ]
 
