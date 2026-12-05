@@ -367,12 +367,13 @@ class BBVision:
             return None, []
 
         gray = cv2.cvtColor(image[y0:y1, x0:x1], cv2.COLOR_BGR2GRAY)
+        coarse = cv2.resize(gray, None, fx=bb_config.BB_BUILDING_COARSE_SCALE, fy=bb_config.BB_BUILDING_COARSE_SCALE, interpolation=cv2.INTER_AREA)
         masks = hud_rectangles(profile)
         hall_labels = {t.label for t in self._building_templates if t.is_hall}
         candidates: list[Detection] = []
         for tpl in self._building_templates:
             seen_sizes: set[tuple[int, int]] = set()
-            for scale in profile.template_scales():
+            for scale in (profile.scale * factor for factor in bb_config.BB_BUILDING_SCALE_FACTORS):
                 size = (
                     max(1, round(tpl.gray.shape[1] * scale)),
                     max(1, round(tpl.gray.shape[0] * scale)),
@@ -387,13 +388,27 @@ class BBVision:
                 )
                 if float(patch.std()) < 1.0:
                     continue
-                scores = cv2.matchTemplate(gray, patch, cv2.TM_CCOEFF_NORMED)
+                coarse_patch = cv2.resize(patch, None, fx=bb_config.BB_BUILDING_COARSE_SCALE,
+                                          fy=bb_config.BB_BUILDING_COARSE_SCALE, interpolation=cv2.INTER_AREA)
+                scores = cv2.matchTemplate(coarse, coarse_patch, cv2.TM_CCOEFF_NORMED)
                 scores = np.nan_to_num(scores, nan=-1.0, posinf=-1.0, neginf=-1.0)
-                peaks = (scores >= tpl.threshold) & (scores == cv2.dilate(scores, None))
+                peaks = (scores >= tpl.threshold - bb_config.BB_BUILDING_COARSE_TOLERANCE) & (scores == cv2.dilate(scores, None))
                 ys, xs = np.where(peaks)
-                order = np.argsort(scores[ys, xs])[::-1][: vision_config.MAX_MATCHES_PER_TEMPLATE]
+                order = np.argsort(scores[ys, xs])[::-1][:bb_config.BB_BUILDING_COARSE_PEAKS]
                 for idx in order:
-                    px, py = int(xs[idx]), int(ys[idx])
+                    px = round(int(xs[idx]) / bb_config.BB_BUILDING_COARSE_SCALE)
+                    py = round(int(ys[idx]) / bb_config.BB_BUILDING_COARSE_SCALE)
+                    pad = bb_config.BB_BUILDING_REFINE_PAD
+                    ax, ay = max(0, px-pad), max(0, py-pad)
+                    bx, by = min(gray.shape[1], px+size[0]+pad), min(gray.shape[0], py+size[1]+pad)
+                    local = gray[ay:by, ax:bx]
+                    if local.shape[0] < size[1] or local.shape[1] < size[0]:
+                        continue
+                    fine = cv2.matchTemplate(local, patch, cv2.TM_CCOEFF_NORMED)
+                    _, confidence, _, location = cv2.minMaxLoc(fine)
+                    if confidence < tpl.threshold:
+                        continue
+                    px, py = ax + location[0], ay + location[1]
                     box = BBox(x0 + px, y0 + py, size[0], size[1])
                     bx, by = box.center
                     if abs(bx - cx) / max(1, rx) + abs(by - cy) / max(1, ry) > vision_config.BUILDING_DIAMOND_MARGIN:
@@ -404,7 +419,7 @@ class BBVision:
                     ):
                         continue
                     candidates.append(
-                        Detection(tpl.label, box, float(np.clip(scores[py, px], 0.0, 1.0)))
+                        Detection(tpl.label, box, float(np.clip(confidence, 0.0, 1.0)))
                     )
 
         kept = nms(candidates)

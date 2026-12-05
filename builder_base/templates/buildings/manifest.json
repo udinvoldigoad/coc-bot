@@ -145,6 +145,96 @@
       "approved": true,
       "sha256": "84f2b8e2908fe17da527cf48c33cc5f4ede54203d0125e18bda8796830058c8b",
       "threshold": 0.84
+    },
+    {
+      "name": "crusher_alpat",
+      "label": "Crusher",
+      "category": "defense",
+      "path": "crusher_alpat.png",
+      "approved": true,
+      "sha256": "cd2966319df79bd00bd726c75cca7d07ecdcac0ba8fd6d9f42914b8350c2f17b",
+      "threshold": 0.84
+    },
+    {
+      "name": "airbombs_alpat",
+      "label": "AirBombs",
+      "category": "defense",
+      "path": "airbombs_alpat.png",
+      "approved": true,
+      "sha256": "a6bde344fd4a6c1a77047e55f5ceb836c5d389f0390c904c24ba6aa8b578858c",
+      "threshold": 0.84
+    },
+    {
+      "name": "multimortar_alpat",
+      "label": "MultiMortar",
+      "category": "defense",
+      "path": "multimortar_alpat.png",
+      "approved": true,
+      "sha256": "df4b0efde0526b4d1e2e6866799eb681d14c44d878db5d51696681b823646d34",
+      "threshold": 0.84
+    },
+    {
+      "name": "firecrackers_alpat",
+      "label": "Firecrackers",
+      "category": "defense",
+      "path": "firecrackers_alpat.png",
+      "approved": true,
+      "sha256": "3c8956e5c4633cfc7ed2a2b6220276d5fe16bbf8a9161aa42676f0f9e36a1db2",
+      "threshold": 0.84
+    },
+    {
+      "name": "builderhall_alpat",
+      "label": "BuilderHall",
+      "category": "town_hall",
+      "path": "builderhall_alpat.png",
+      "approved": true,
+      "sha256": "1493d3d9bc4a651bbfc8a3cf98a204dd92f3ec0a7995416cdd04dc92069b848f",
+      "threshold": 0.84
+    },
+    {
+      "name": "crusher_mufac",
+      "label": "Crusher",
+      "category": "defense",
+      "path": "crusher_mufac.png",
+      "approved": true,
+      "sha256": "dfb00ed2f4149ff90b1dc80d2cd916f104ac5202ecf6f2f52f3e2c8087fcf1c4",
+      "threshold": 0.84
+    },
+    {
+      "name": "airbombs_mufac",
+      "label": "AirBombs",
+      "category": "defense",
+      "path": "airbombs_mufac.png",
+      "approved": true,
+      "sha256": "129931f1ee97987a6e415d55129fb30adfa05d611e133a6bdad7e18749a71b69",
+      "threshold": 0.84
+    },
+    {
+      "name": "multimortar_mufac",
+      "label": "MultiMortar",
+      "category": "defense",
+      "path": "multimortar_mufac.png",
+      "approved": true,
+      "sha256": "630795f9347e7b387f7c22a90f33f731d88872d0dbcefc994e5115aa90907570",
+      "threshold": 0.84
+    },
+    {
+      "name": "firecrackers_mufac",
+      "label": "Firecrackers",
+      "category": "defense",
+      "path": "firecrackers_mufac.png",
+      "approved": true,
+      "sha256": "b2bd04e082702d84dd6be5b078a602aca57e22cdba702711851488da20b063f5",
+      "threshold": 0.84
+    },
+    {
+      "name": "builderhall_mufac",
+      "label": "BuilderHall",
+      "category": "town_hall",
+      "path": "builderhall_mufac.png",
+      "approved": true,
+      "sha256": "6f03f983dd67d8b18c8cbd9c1a42f6aff6d8e8b25c12e6e9ed498807ae1f88aa",
+      "threshold": 0.84
     }
   ],
   "reference_size": [
