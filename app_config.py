@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from executor.config import MIN_DARK_ELIXIR, MIN_ELIXIR, MIN_GOLD
+from executor.config import MAX_SKIPS, MIN_DARK_ELIXIR, MIN_ELIXIR, MIN_GOLD
 
 DEBUG_OUT = "debug_out/"
 RAW_SUBDIR = "raw"
@@ -38,4 +38,5 @@ TIMING_STOP_AFTER = {
     "skipped": "loot", "not_scouting": "detect_army", "zoom_required": "analyze_base",
     "portrait": "screenshot", "detector_unavailable": None,
     "dry_run_nav": None, "nav_timeout": None, "nav_detector_unavailable": None,
+    "interrupted": None, "error": None,
 }
