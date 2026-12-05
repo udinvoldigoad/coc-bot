@@ -428,11 +428,10 @@ def _spawn_envelopes(image: np.ndarray, profile: ScreenProfile, zoom_ok: bool = 
 def analyze_boundary(image: np.ndarray, profile: ScreenProfile):
     zoom_ok, hidden_bottom, _, center = _calibrated_boundary(image, profile)
     spawns = _spawn_envelopes(image, profile, zoom_ok)
-    # Downsampling can erase the narrow HSV band altogether (026/027 at
-    # 1200x540). Only when that original calibration has NO geometry, recover
-    # it from supported local-red upper runs, retaining both original camera
+    # Downsampling can erase or distort part of the narrow HSV band. Recover
+    # failed calibration from supported local-red upper runs, retaining both camera
     # checks. This never allows a fallback strip to certify its own zoom.
-    if profile.scale < 1 and center is None:
+    if profile.scale < 1 and not zoom_ok:
         fits = {}
         distance = config.SPAWN_DISTANCE * profile.scale * math.hypot(1, config.BOUNDARY_ISOMETRIC_SLOPE)
         for side in (Side.TOP_LEFT, Side.TOP_RIGHT):

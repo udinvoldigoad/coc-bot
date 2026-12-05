@@ -75,8 +75,9 @@ def test_fixture_inventory_is_complete():
 
 
 @pytest.mark.parametrize("path", BASES, ids=lambda p: p.stem)
-def test_all_full_bases_keep_zoom_occlusion_and_outer_spawns(path):
-    profile, (zoom_ok, hidden, spawns, _) = _analysis(path)
+@pytest.mark.parametrize("size", [None, (1200, 540)], ids=["original", "half"])
+def test_all_full_bases_keep_zoom_occlusion_and_outer_spawns(path, size):
+    profile, (zoom_ok, hidden, spawns, _) = _analysis(path, size)
     assert zoom_ok is True
     assert hidden is True
     _assert_safe_geometry(profile, spawns)

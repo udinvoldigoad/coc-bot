@@ -13,7 +13,7 @@ import cv2
 import numpy as np
 import pytest
 
-from core.contracts import BBox, ScreenProfile
+from core.contracts import BBox, Corner, ScreenProfile
 from vision import Vision, config
 from vision.army_generic import artwork_ready, card_ready
 from vision.tools.crop_templates import read_image
@@ -257,6 +257,51 @@ def test_result_victory_screen_returns_zero_slots(runtime_vision, size):
 
 
 LOCAL_UPLOADS = Path(r"D:\Orca-Project\Clash-of-Clans-AutoPilot\integration\debug_out\user_uploads")
+
+
+@pytest.mark.parametrize("name", ["live4_run2_001.png", "live4_haze_001.png"])
+def test_half_scale_miner_count_never_returns_truncated_ready_slot(runtime_vision, name):
+    path = LOCAL_UPLOADS / name
+    if not path.is_file():
+        pytest.skip("Optional local live capture unavailable")
+    image = cv2.resize(read_image(path), (1200, 540), interpolation=cv2.INTER_AREA)
+    army = runtime_vision.detect_army(image)
+    miners = [s for s in army if s.name == "unknown_troop_2"]
+    assert len(miners) == 1, army
+    miner = miners[0]
+    assert (miner.count, miner.ready) in {(18, True), (0, False)}, miner
+
+
+def test_native_loot_completeness_preserves_snow_rejection():
+    # Exercise every readable real loot row, including removing the first/last
+    # glyph's template. The remaining matches must never become a shorter value.
+    vision = Vision()
+    templates = vision.matcher.templates
+    readable = dict.fromkeys(config.LOOT_REGIONS, 0)
+    ablations = 0
+    try:
+        for path in BASES:
+            image = read_image(path)
+            profile = vision._profile(image)
+            for name, bounds in config.LOOT_REGIONS.items():
+                region = vision._region(profile, bounds, Corner.TOP_LEFT)
+                value = vision._number(image, profile, region, "loot_digit")
+                if value is None:
+                    continue
+                readable[name] += 1
+                for missing in set(str(value)):
+                    vision.matcher.templates = [
+                        t for t in templates
+                        if not (t.category == "loot_digit" and t.label == missing)
+                    ]
+                    assert vision._number(image, profile, region, "loot_digit") is None, (path.name, name, missing)
+                    ablations += 1
+                    vision.matcher.templates = templates
+    finally:
+        vision.matcher.templates = templates
+    assert readable["gold"] >= 51
+    assert readable["elixir"] == readable["dark_elixir"] == 52
+    assert ablations >= 650
 
 
 @pytest.mark.parametrize("name,spell_counts", [

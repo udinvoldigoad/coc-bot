@@ -81,6 +81,11 @@ class Vision:
         row_height = float(np.median([d.bbox.h for d in digits]))
         row_center = float(np.median([d.bbox.y + d.bbox.h / 2 - y for d in digits]))
         radius = max(1, round(config.DIGIT_OUTLINE_RADIUS * profile.scale))
+        # INTER_AREA mixes a thin black outline with the neighboring artwork.
+        # At reduced resolution fewer ring pixels remain below the dark cutoff;
+        # keep those real, unmatched glyphs in the completeness check. Native
+        # resolution retains the stricter scenery/snow rejection threshold.
+        outline_coverage = config.DIGIT_OUTLINE_MIN_COVERAGE * min(1.0, profile.scale)
         kernel = np.ones((2 * radius + 1, 2 * radius + 1), np.uint8)
         covered = np.zeros(white.shape, np.uint8)
         for digit in digits:
@@ -104,7 +109,7 @@ class Vision:
             ring = (cv2.dilate(local, kernel) > 0) & (local == 0)
             local_dark = dark[max(0, cy - radius):cy + height + radius,
                               max(0, cx - radius):cx + width + radius]
-            if not ring.any() or float(local_dark[ring].mean()) < config.DIGIT_OUTLINE_MIN_COVERAGE:
+            if not ring.any() or float(local_dark[ring].mean()) < outline_coverage:
                 continue
             if float(covered[glyph].mean()) < config.DIGIT_COVERAGE:
                 return None

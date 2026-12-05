@@ -277,11 +277,13 @@ def test_real_result_16x9_approximation(detector, request, fixture_name, resize)
     _assert_inside_scaled_green_button(pos, (cropped.shape[1], cropped.shape[0]))
 
 
-def test_all_real_result_screens(detector):
+@pytest.mark.parametrize("brightness", [1.0, 0.6, 0.55])
+def test_all_real_result_screens(detector, brightness):
     assert len(RESULTS) >= 3, "butuh 3 screenshot layar hasil (menang dg/tanpa tombol abu-abu & kalah)"
     for path in RESULTS:
         raw = cv2.imread(str(path))
         assert raw is not None, str(path)
+        raw = (raw * brightness).astype(np.uint8)
         for size, interp, expected_center in (
             (None, None, (800, 621)),
             ((2400, 1080), cv2.INTER_CUBIC, (1200, 932)),
@@ -296,7 +298,8 @@ def test_all_real_result_screens(detector):
             assert abs(pos[1] - expected_center[1]) <= 4, (path.name, size, pos)
 
 
-def test_local_result_no_gray_btn_upload_and_ui_negatives(detector):
+@pytest.mark.parametrize("brightness", [1.0, 0.6, 0.55])
+def test_local_result_no_gray_btn_upload_and_ui_negatives(detector, brightness):
     uploads = _resolve_local_uploads_dir()
     if uploads is None:
         pytest.skip("local gitignored user_uploads directory not present")
@@ -305,6 +308,7 @@ def test_local_result_no_gray_btn_upload_and_ui_negatives(detector):
     if no_gray_png.is_file():
         img = cv2.imread(str(no_gray_png))
         assert img is not None and img.shape == (1080, 2400, 3)
+        img = (img * brightness).astype(np.uint8)
         assert detector.is_result_screen(img) is True
         assert detector.best_score(img) >= 0.95
         pos = detector.return_home_button_pos(img)
@@ -322,6 +326,7 @@ def test_local_result_no_gray_btn_upload_and_ui_negatives(detector):
         if ui_path.is_file():
             ui_img = cv2.imread(str(ui_path))
             assert ui_img is not None
+            ui_img = (ui_img * brightness).astype(np.uint8)
             assert detector.is_result_screen(ui_img) is False, ui_name
             assert detector.return_home_button_pos(ui_img) is None, ui_name
             assert detector.best_score(ui_img) < 0.50, ui_name
@@ -333,8 +338,10 @@ def test_base_fixtures_present():
 
 
 @pytest.mark.parametrize("path", BASES + BASES_ZOOMED, ids=lambda p: f"{p.parent.name}/{p.name}")
-def test_base_is_not_a_result_screen(detector, path):
+@pytest.mark.parametrize("brightness", [1.0, 0.6])
+def test_base_is_not_a_result_screen(detector, path, brightness):
     image = cv2.imread(str(path))
     assert image is not None
+    image = (image * brightness).astype(np.uint8)
     assert detector.is_result_screen(image) is False
     assert detector.return_home_button_pos(image) is None

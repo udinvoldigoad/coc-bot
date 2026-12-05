@@ -165,10 +165,12 @@ def test_invalid_image_or_profile_raises(detector):
     ],
     ids=["native_1600x720", "2400x1080", "1200x540"],
 )
-def test_result_screens_classified_as_result(detector, path, size, interp, expected_center):
+@pytest.mark.parametrize("brightness", [1.0, 0.6])
+def test_result_screens_classified_as_result(detector, path, size, interp, expected_center, brightness):
     raw = cv2.imread(str(path))
     assert raw is not None
     image = cv2.resize(raw, size, interpolation=interp) if size is not None else raw
+    image = (image * brightness).astype(np.uint8)
     obs = detector.classify(image)
     raw_scores = detector.scores(image)
     assert obs.state == "result"
@@ -182,7 +184,8 @@ def test_result_screens_classified_as_result(detector, path, size, interp, expec
     assert raw_scores["army_confirm"] < 0.50
 
 
-def test_local_result_no_gray_btn_screen(detector):
+@pytest.mark.parametrize("brightness", [1.0, 0.6])
+def test_local_result_no_gray_btn_screen(detector, brightness):
     uploads = _resolve_local_uploads_dir()
     if uploads is None:
         pytest.skip("local gitignored user_uploads directory not present")
@@ -192,6 +195,7 @@ def test_local_result_no_gray_btn_screen(detector):
 
     img_2400 = cv2.imread(str(res_png))
     assert img_2400 is not None and img_2400.shape == (1080, 2400, 3)
+    img_2400 = (img_2400 * brightness).astype(np.uint8)
     img_1600 = cv2.resize(img_2400, (1600, 720), interpolation=cv2.INTER_AREA)
     img_1200 = cv2.resize(img_2400, (1200, 540), interpolation=cv2.INTER_AREA)
 
@@ -219,9 +223,11 @@ def test_all_58_enemy_bases_present():
 
 
 @pytest.mark.parametrize("path", BASES + BASES_ZOOMED, ids=lambda p: f"{p.parent.name}/{p.name}")
-def test_enemy_base_classified_as_unknown(detector, path):
+@pytest.mark.parametrize("brightness", [1.0, 0.6])
+def test_enemy_base_classified_as_unknown(detector, path, brightness):
     image = cv2.imread(str(path))
     assert image is not None
+    image = (image * brightness).astype(np.uint8)
     obs = detector.classify(image)
     assert obs.state == "unknown", f"false positive {obs} on {path}"
     assert obs.action_pos is None

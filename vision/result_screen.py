@@ -166,6 +166,10 @@ class ResultScreenDetector:
             return False, 0.0, None
         hsv = cv2.cvtColor(roi, cv2.COLOR_BGR2HSV)
         mask = cv2.inRange(hsv, config.RESULT_GREEN_BTN_HSV_LOW, config.RESULT_GREEN_BTN_HSV_HIGH)
+        # Relative channel dominance survives screen dimming; the luminance
+        # floor only excludes near-black pixels. Keep the wide-shape checks.
+        blue, green, red = cv2.split(roi)
+        mask[(green <= red) | (green <= blue)] = 0
         fraction = float(np.mean(mask > 0))
         if fraction < config.RESULT_GREEN_BTN_MIN_FRACTION:
             return False, fraction, None

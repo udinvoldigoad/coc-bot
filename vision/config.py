@@ -209,10 +209,11 @@ RESULT_SEARCH_REGION_REF = (1250, 780, 1720, 1080)
 # anchored TOP_CENTER so x is measured from the safe-area horizontal center and y from top.
 RESULT_RIBBON_ANCHOR = "TOP_CENTER"
 RESULT_RIBBON_SEARCH_REGION_REF = (680, 180, 960, 410)
-# Bottom-center interior bounds and bright-green HSV/shape thresholds for the
-# Return-Home ("Ke Beranda") button (~(1200, 932) at 2400x1080).
+# Bottom-center interior bounds and green HSV/shape thresholds for the
+# Return-Home ("Ke Beranda") button (~(1200, 932) at 2400x1080). The value
+# floor retains the colored button at 0.55x screen brightness.
 RESULT_GREEN_BTN_REGION_REF = (1080, 882, 1320, 982)
-RESULT_GREEN_BTN_HSV_LOW = (35, 110, 130)
+RESULT_GREEN_BTN_HSV_LOW = (35, 110, 70)
 RESULT_GREEN_BTN_HSV_HIGH = (65, 255, 255)
 RESULT_GREEN_BTN_MIN_FRACTION = 0.55
 RESULT_GREEN_BTN_MIN_SPAN_FRACTION = 0.75
