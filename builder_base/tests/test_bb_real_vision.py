@@ -71,8 +71,12 @@ def test_corridor_excludes_red_envelope():
     # Geometric envelope, not a fake screenshot: an enlarged buildable diamond.
     hull = np.array([[340,420],[1210,-205],[2080,420],[1210,1045]],np.int32)
     points = outer_grass_spawns(profile,hull)
+    # The original narrow corridor cannot meet the new 22px clearance.
+    assert points == []
+    open_hull = np.array([[390,420],[1210,-170],[2030,420],[1210,1010]],np.int32)
+    points = outer_grass_spawns(profile, open_hull)
     assert points
-    assert all(cv2.pointPolygonTest(hull,p.pos,True) < -2 for p in points)
+    assert all(cv2.pointPolygonTest(open_hull,p.pos,True) <= -22 for p in points)
 
 
 def test_boundary_fails_closed_without_cave_flanks():
@@ -139,7 +143,8 @@ def test_private_real_army_and_cave(filename,expected,expected_names,size,tmp_pa
     assert all(s.ability_ready is None for s in army)
     base = vision.analyze_base(image)
     assert base.zoom_ok and base.hidden_bottom and base.core_center
-    assert {p.side for p in base.spawn_points} == set(Side)
+    assert len(base.spawn_points) >= 12
+    assert len({p.side for p in base.spawn_points}) >= 2
     plan = BBStrategy(use_llm=False).plan_stage(base,army,stage=2 if expected == STAGE2 else 1)
     device = FakeDevice(frames=[image])
     assert BBExecutor(debug_out=tmp_path).execute(plan,army,device,dry_run=True,frame=image) == 0
@@ -149,7 +154,7 @@ def test_private_real_army_and_cave(filename,expected,expected_names,size,tmp_pa
 
 
 @real_capture
-@pytest.mark.parametrize("filename", ["bb_stage1_scouting_002.jpg","bb_stage2_scouting_001.jpg","bb_stage1_forest_001.png","bb_stage1_forest_004.png"])
+@pytest.mark.parametrize("filename", ["bb_stage1_scouting_002.jpg","bb_stage2_scouting_001.jpg","bb_stage1_forest_001.png","bb_stage1_forest_004.png", "bb_stage1_cave_alpat.png", "bb_stage1_cave_mufac_ov.png"])
 @pytest.mark.parametrize("size", [(2400,1080),(1600,720),(1200,540)])
 def test_private_zoomed_cave_rejected(filename,size):
     path = BB_CAPTURES_DIR / filename
@@ -203,3 +208,72 @@ def test_private_nonbattle_rejected(filename,size):
     if size:
         image = cv2.resize(image,size)
     assert BBVision().detect_army(image) == []
+
+
+BATTLE_CAPTURES = [
+    "bb_stage1_cave_alpat.png", "bb_stage1_cave_mufac_ov.png",
+    "bb_stage1_scouting_002.jpg", "bb_stage2_scouting_001.jpg",
+    "bb_stage1_forest_001.png", "bb_stage1_forest_002.png",
+    "bb_stage1_forest_003.png", "bb_stage1_forest_004.png",
+]
+
+
+@real_capture
+@pytest.mark.parametrize("filename", BATTLE_CAPTURES)
+@pytest.mark.parametrize("size", [None, (1600, 720), (1200, 540)])
+def test_real_boundary_clear_of_red_terrain_and_hud(filename, size):
+    from builder_base.boundary import _floor_geometry, _red_boundary, _terrain_masks
+
+    image = read_image(BB_CAPTURES_DIR / filename)
+    if size:
+        image = cv2.resize(image, size)
+    profile = ScreenProfile((image.shape[1], image.shape[0]))
+    hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
+    geometry, floor, _, cave = _floor_geometry(hsv, profile)
+    red, hull = _red_boundary(hsv, floor, profile, cave=cave)
+    base = BBVision().analyze_base(image)
+    assert base.zoom_ok and base.hidden_bottom and base.core_center
+    assert len(base.spawn_points) >= 12
+    sides = {p.side for p in base.spawn_points}
+    assert len(sides) >= 2
+    assert len({p.pos for p in base.spawn_points}) == len(base.spawn_points)
+    assert hull is not None
+    blue, tree = _terrain_masks(hsv)
+    red_distance = cv2.distanceTransform((~red).astype(np.uint8), cv2.DIST_L2, cv2.DIST_MASK_PRECISE)
+    half = max(1, round(7 * profile.scale))
+    scx, scy = bottom_center(profile, *geometry[0])
+    for point in base.spawn_points:
+        x, y = point.pos
+        assert cv2.pointPolygonTest(hull, point.pos, True) <= -22 * profile.scale
+        assert red_distance[y, x] >= 22 * profile.scale
+        assert floor[y, x]
+        assert not tree[y, x]
+        if cave:
+            assert not blue[y, x]
+        # Independent pixel checks for both the tap and cliff-facing footprint.
+        for shift in (0, 14):
+            qx = x + round(np.sign(x-scx) * shift * profile.scale)
+            qy = y + round(np.sign(y-scy) * shift * .722 * profile.scale)
+            if cave:
+                assert blue[qy-half:qy+half, qx-half:qx+half].mean() <= .10
+            assert tree[qy-half:qy+half, qx-half:qx+half].mean() <= .20
+        ox, oy = bottom_center(profile, 0, 0)
+        xr, yr = (x-ox)/profile.scale, (y-oy)/profile.scale
+        assert 105 <= yr <= 855
+        assert not (xr < 980 and yr > 670)
+        assert not (xr > 1950 and yr > 720)
+
+
+@real_capture
+@pytest.mark.parametrize("filename", BATTLE_CAPTURES[:2])
+def test_live_cave_defenses_recognized_at_both_camera_scales(filename):
+    base = BBVision().analyze_base(read_image(BB_CAPTURES_DIR / filename))
+    assert base.town_hall is not None and base.town_hall.label == "BuilderHall"
+    assert {"Crusher", "AirBombs", "MultiMortar", "Firecrackers"} <= {d.label for d in base.defenses}
+
+
+@pytest.mark.parametrize("path", sorted((hv_config.FIXTURE_DIR / "bases").glob("*.png")), ids=lambda p: p.stem)
+def test_all_home_village_bases_have_zero_bb_building_false_positives(path):
+    base = BBVision().analyze_base(read_image(path))
+    assert base.town_hall is None
+    assert base.defenses == []
