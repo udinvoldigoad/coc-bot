@@ -110,15 +110,19 @@ def test_bb_count_reader_only_uses_right_header(monkeypatch,count):
 
 STAGE1 = [("hero",1,True),("troop",1,True),("troop",1,True),("troop",4,True),("troop",1,True)]
 STAGE2 = [("hero",1,True),("troop",1,False),("troop",1,True),("troop",2,True),("troop",1,False)]
+NAMES_TWO_GIANT = ["battle_machine", "boxer_giant", "boxer_giant_2", "baby_dragon", "cannon_cart"]
+NAMES_TWO_BABY = ["battle_machine", "boxer_giant", "baby_dragon", "baby_dragon_2", "cannon_cart"]
 
 
 @real_capture
-@pytest.mark.parametrize("filename,expected", [
-    ("bb_stage1_scouting_002.jpg",STAGE1),("bb_stage2_scouting_001.jpg",STAGE2),
-    ("bb_stage1_scouting_001.png",STAGE1[:3]+[("troop",0,False)]+STAGE1[4:]),
-    ("bb_stage1_forest_001.png",STAGE1)])
+@pytest.mark.parametrize("filename,expected,expected_names", [
+    ("bb_stage1_scouting_002.jpg", STAGE1, NAMES_TWO_GIANT),
+    ("bb_stage2_scouting_001.jpg", STAGE2, NAMES_TWO_BABY),
+    ("bb_stage1_scouting_001.png", STAGE1[:3]+[("troop",0,False)]+STAGE1[4:], NAMES_TWO_GIANT),
+    ("bb_stage1_forest_001.png", STAGE1, NAMES_TWO_BABY),
+])
 @pytest.mark.parametrize("size", [None,(2400,1080),(1600,720),(1200,540)])
-def test_private_real_army_and_cave(filename,expected,size,tmp_path):
+def test_private_real_army_and_cave(filename,expected,expected_names,size,tmp_path):
     path = BB_CAPTURES_DIR / filename
     if not path.is_file():
         pytest.skip(f"Optional capture missing: {filename}")
@@ -128,7 +132,7 @@ def test_private_real_army_and_cave(filename,expected,size,tmp_path):
     vision = BBVision()
     army = vision.detect_army(image)
     assert [(s.kind,s.count,s.ready) for s in army] == expected
-    assert [s.name for s in army] == ["unknown_hero_1"]+[f"unknown_troop_{i}" for i in range(1,5)]
+    assert [s.name for s in army] == expected_names
     assert all(s.ability_ready is None for s in army)
     base = vision.analyze_base(image)
     assert base.zoom_ok and base.hidden_bottom and base.core_center
@@ -160,6 +164,15 @@ def test_private_zoomed_cave_rejected(filename,size):
     base = BBVision().analyze_base(zoomed)
     assert not base.zoom_ok
     assert base.spawn_points == []
+
+
+def test_lookup_bb_unit_handles_duplicate_camp_suffix():
+    from builder_base.catalog import has_active_ability, lookup_bb_unit
+
+    assert lookup_bb_unit("baby_dragon_2").name == "baby_dragon"
+    assert lookup_bb_unit("boxer_giant_2").name == "boxer_giant"
+    assert has_active_ability("baby_dragon_2") is True
+    assert lookup_bb_unit("unknown_troop_1") is None
 
 
 def test_max_zoom_corridor_geometry_stays_inside_forest_diamond():

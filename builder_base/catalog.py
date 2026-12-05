@@ -185,7 +185,13 @@ def lookup_bb_unit(name: str | None) -> BBUnitInfo | None:
     if not isinstance(name, str) or not name.strip():
         return None
     _warn_unverified()
-    return _UNIT_INDEX.get(normalize_name(name))
+    key = normalize_name(name)
+    found = _UNIT_INDEX.get(key)
+    if found is None:
+        base_key = re.sub(r"_\d+$", "", key)
+        if base_key != key:
+            found = _UNIT_INDEX.get(base_key)
+    return found
 
 
 def lookup_bb_building(name: str | None) -> BBBuildingInfo | None:
