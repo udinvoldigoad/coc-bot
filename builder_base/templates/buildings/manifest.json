@@ -1,0 +1,156 @@
+{
+  "version": 1,
+  "approved": true,
+  "templates": [
+    {
+      "name": "builderhall_0",
+      "label": "BuilderHall",
+      "category": "town_hall",
+      "path": "builderhall_0.png",
+      "approved": true,
+      "sha256": "7cc5110f406fb79d23a55018e3389323ed6bc7550987e23d660857a8192a0a0c",
+      "threshold": 0.84
+    },
+    {
+      "name": "builderhall_1",
+      "label": "BuilderHall",
+      "category": "town_hall",
+      "path": "builderhall_1.png",
+      "approved": true,
+      "sha256": "16dd0320940c6e40a4caff96fc02c59d7ab6c6abd04feca51be9ff3493a47061",
+      "threshold": 0.84
+    },
+    {
+      "name": "crusher_2",
+      "label": "Crusher",
+      "category": "defense",
+      "path": "crusher_2.png",
+      "approved": true,
+      "sha256": "080643d269076a1717fe146fea41b786726422b625b71743f5af2d10c7f72c05",
+      "threshold": 0.84
+    },
+    {
+      "name": "crusher_3",
+      "label": "Crusher",
+      "category": "defense",
+      "path": "crusher_3.png",
+      "approved": true,
+      "sha256": "b65b08b0e6db8b4699ba1de352dba03e648da567ad0c287906c7870ccd4a0f09",
+      "threshold": 0.84
+    },
+    {
+      "name": "airbombs_5",
+      "label": "AirBombs",
+      "category": "defense",
+      "path": "airbombs_5.png",
+      "approved": true,
+      "sha256": "b8accea0852c824e437b73afca08785131d0b028068538a944b23b3a518b54ab",
+      "threshold": 0.84
+    },
+    {
+      "name": "multimortar_6",
+      "label": "MultiMortar",
+      "category": "defense",
+      "path": "multimortar_6.png",
+      "approved": true,
+      "sha256": "e6f58c1eb46df8199ea1d4badbe3e122eedb799633ffa79ff45d0f10cb2a0700",
+      "threshold": 0.84
+    },
+    {
+      "name": "multimortar_7",
+      "label": "MultiMortar",
+      "category": "defense",
+      "path": "multimortar_7.png",
+      "approved": true,
+      "sha256": "025dcf2ea0ecceaf4e4178a95fbe55e718083a0b28769479d6fecaacb4498efe",
+      "threshold": 0.84
+    },
+    {
+      "name": "firecrackers_8",
+      "label": "Firecrackers",
+      "category": "defense",
+      "path": "firecrackers_8.png",
+      "approved": true,
+      "sha256": "060b8b9fc4389eb77c84f2adecf5fb606e4f0be9fe570bb38704e82102c1864b",
+      "threshold": 0.84
+    },
+    {
+      "name": "firecrackers_9",
+      "label": "Firecrackers",
+      "category": "defense",
+      "path": "firecrackers_9.png",
+      "approved": true,
+      "sha256": "3008b81b3b22ae2c6027cb13eae203f07d09de2aeb3e172f3eeca8d2879d090f",
+      "threshold": 0.84
+    },
+    {
+      "name": "roaster_01",
+      "label": "Roaster",
+      "category": "defense",
+      "path": "roaster_01.png",
+      "approved": true,
+      "sha256": "3a948ca11bff803becffcec5b565803f1f2c60a1cddd88a258c08cb7838db1a9",
+      "threshold": 0.84
+    },
+    {
+      "name": "builderhall_cave",
+      "label": "BuilderHall",
+      "category": "town_hall",
+      "path": "builderhall_cave.png",
+      "approved": true,
+      "sha256": "e0dc23244a6b1330733684f30af0495c847cccfccbadea88ddd911f99e6bf570",
+      "threshold": 0.84
+    },
+    {
+      "name": "crusher_cave",
+      "label": "Crusher",
+      "category": "defense",
+      "path": "crusher_cave.png",
+      "approved": true,
+      "sha256": "b2d4539190d442c23128e6b955368fa6c4ad9891dc30ee545bc11d493facdd97",
+      "threshold": 0.84
+    },
+    {
+      "name": "airbombs_cave",
+      "label": "AirBombs",
+      "category": "defense",
+      "path": "airbombs_cave.png",
+      "approved": true,
+      "sha256": "72b7ad7f7dc2803e2dc6a3af1ca0d4c82721aefdc50e54b4257483b3baa7f153",
+      "threshold": 0.84
+    },
+    {
+      "name": "crusher_forest3",
+      "label": "Crusher",
+      "category": "defense",
+      "path": "crusher_forest3.png",
+      "approved": true,
+      "sha256": "add514b3fee0e33ee06e2400ab6c32390f158ccbda089d990a1a11142df0084b",
+      "threshold": 0.84
+    },
+    {
+      "name": "airbombs_forest3",
+      "label": "AirBombs",
+      "category": "defense",
+      "path": "airbombs_forest3.png",
+      "approved": true,
+      "sha256": "60d0547e1aca081de8f6255d4a40d6717009b7e2a3615f854f5a067d37983868",
+      "threshold": 0.84
+    },
+    {
+      "name": "firecrackers_forest3",
+      "label": "Firecrackers",
+      "category": "defense",
+      "path": "firecrackers_forest3.png",
+      "approved": true,
+      "sha256": "84f2b8e2908fe17da527cf48c33cc5f4ede54203d0125e18bda8796830058c8b",
+      "threshold": 0.84
+    }
+  ],
+  "reference_size": [
+    2400,
+    1080
+  ],
+  "privacy_review": "Tiny character/structure artwork only; no UI words, levels, counts, player names or clan names.",
+  "source_policy": "Private real captures remain local and are not distributed."
+}

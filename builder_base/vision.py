@@ -9,8 +9,9 @@ Reuses:
 Builder Base adaptations:
 - Real BB 2.0 divider/card layout, single-unit camp indices, gray dead camps.
 - No loot filter (`Loot(0, 0, 0)`).
-- No spells, clan castle, or siege machines: counted slots are `troop`
-  (`unknown_troop_*`), uncounted non-glyph slots are `hero` (`unknown_hero_*`).
+- No spells, clan castle, or siege machines: approved real portraits identify
+  troops/heroes; unmatched cards retain `unknown_troop_*` / `unknown_hero_*`.
+- Duplicate camps have unique numeric suffixes so every camp can be addressed.
 - `ability_ready` is evaluated conservatively on `hero` slots only (`None` when
   uncalibrated, `bool` when calibrated or explicitly requested via helper).
 """
@@ -47,7 +48,7 @@ from vision.army_generic import (
 )
 from vision.boundary import analyze_boundary
 from vision.buildings import hud_rectangles
-from vision.matching import TemplateMatcher, nms, overlap
+from vision.matching import Template, TemplateMatcher, nms, overlap
 from vision.tools.auto_army import bottom_center
 from vision.tools.crop_templates import read_image
 
@@ -60,6 +61,7 @@ from .contracts import BBStage
 from .screen_state import BBScreenStateDetector
 
 _BB_UNIT_CATEGORIES: frozenset[str] = frozenset({"troop", "hero"})
+_BB_ARTWORK_Y = (932, 1006)  # reference, excluding header, level and swap controls
 
 
 @dataclass(frozen=True)
@@ -160,6 +162,41 @@ def _load_bb_building_templates(buildings_dir: Path) -> list[_BBBuildingTemplate
     return loaded
 
 
+def _load_bb_unit_matcher(directory: Path) -> TemplateMatcher:
+    """Load only explicitly approved, hash-verified BB portrait crops.
+
+    The BB manifest is its own approval catalog, unlike HV's separate labels.json.
+    Keep matching in TemplateMatcher so scaling and grayscale dead cards agree.
+    """
+    matcher = TemplateMatcher(directory / "army")
+    path = directory / ui_config.BB_MANIFEST_NAME
+    if not path.is_file():
+        return matcher
+    try:
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+    except (ValueError, OSError):
+        return matcher
+    if manifest.get("approved") is not True:
+        return matcher
+    root = directory.resolve()
+    for record in manifest.get("templates", []):
+        if not isinstance(record, dict) or not isinstance(record.get("path"), str):
+            continue
+        if record.get("approved") is not True or record.get("category") not in _BB_UNIT_CATEGORIES:
+            continue
+        crop_path = (root / record["path"]).resolve()
+        if not crop_path.is_relative_to(root) or not crop_path.is_file():
+            continue
+        if hashlib.sha256(crop_path.read_bytes()).hexdigest() != record.get("sha256"):
+            continue
+        gray = cv2.cvtColor(read_image(crop_path), cv2.COLOR_BGR2GRAY)
+        threshold = float(record.get("threshold", 0.80))
+        if gray.std() < 1 or not 0 < threshold <= 1 or max(gray.shape) > 100:
+            continue
+        matcher.templates.append(Template(record["name"], record["label"], record["category"], gray, threshold))
+    return matcher
+
+
 class BBVision:
     """Builder Base vision adapter implementing `core.contracts.Vision`."""
 
@@ -176,7 +213,7 @@ class BBVision:
             (self.bb_template_dir / ui_config.BB_MANIFEST_NAME).is_file()
             or (self.bb_template_dir / ui_config.BB_LABELS_NAME).is_file()
         )
-        self.bb_unit_matcher = TemplateMatcher(self.bb_template_dir) if has_bb_catalog else None
+        self.bb_unit_matcher = _load_bb_unit_matcher(self.bb_template_dir) if has_bb_catalog else None
         self._building_templates = _load_bb_building_templates(self.bb_template_dir / "buildings")
         self.profile = profile
         self.screen_detector = screen_detector
@@ -380,9 +417,10 @@ class BBVision:
         self.diagnostics = []
         self.detections = []
 
+        is_bb_frame = self._is_bb_bar(img, profile) or is_bb_cave(img)
         boundary_fn = (
             analyze_bb_boundary
-            if self._is_bb_bar(img, profile) or is_bb_cave(img)
+            if is_bb_frame
             else analyze_boundary
         )
         zoom_ok, hidden_bottom, spawn_points, center = boundary_fn(img, profile)
@@ -390,7 +428,11 @@ class BBVision:
             self.diagnostics.append(
                 "Batas deploy Builder Base tidak cukup jelas; zoom_ok=False dan spawn point kosong."
             )
-        builder_hall, defenses = self._match_buildings(img, profile, center)
+        if not is_bb_frame and self.bb_template_dir.resolve() == ui_config.BB_TEMPLATE_DIR.resolve():
+            self.diagnostics.append("Template bangunan Builder Base dilewati pada frame non-BB.")
+            builder_hall, defenses = None, []
+        else:
+            builder_hall, defenses = self._match_buildings(img, profile, center)
         self.detections.extend(defenses)
         if builder_hall is not None:
             self.detections.append(builder_hall)
@@ -622,6 +664,7 @@ class BBVision:
     def _detect_bb_army(self, img: np.ndarray, profile: ScreenProfile) -> list[ArmySlot]:
         slots: list[ArmySlot] = []
         indices = {"troop": 0, "hero": 0}
+        named_camps: dict[str, int] = {}
         for card in self._bb_cards(img, profile):
             _, top = bottom_center(profile, 0, bb_config.BB_CARD_COUNT_Y[0])
             _, bottom = bottom_center(profile, 0, bb_config.BB_CARD_COUNT_Y[1])
@@ -648,10 +691,26 @@ class BBVision:
             resolved = count if count is not None else 1
             indices[kind] += 1
             name = f"unknown_{kind}_{indices[kind]}"
+            confidence = 1.0
+            if self.bb_unit_matcher is not None:
+                # Exclude camp count/header, level badge and swap button. The
+                # artwork crop still contains the grayscale portrait of dead camps.
+                _, art_top = bottom_center(profile, 0, _BB_ARTWORK_Y[0])
+                _, art_bottom = bottom_center(profile, 0, _BB_ARTWORK_Y[1])
+                artwork = BBox(card.x, art_top, card.w, art_bottom - art_top)
+                matches = self.bb_unit_matcher.find(img, profile, {kind}, artwork)
+                if matches:
+                    template, detection = matches[0]
+                    info = lookup_bb_unit(template.label)
+                    if info is not None and info.kind == kind:
+                        named_camps[info.name] = named_camps.get(info.name, 0) + 1
+                        occurrence = named_camps[info.name]
+                        name = info.name if occurrence == 1 else f"{info.name}_{occurrence}"
+                        confidence = detection.confidence
             ready = resolved > 0 and card_ready(img, profile, card)
             ability = detect_ability_ready(img, profile, card) if kind == "hero" else None
             slots.append(ArmySlot(name, kind, resolved, card.center, ready, ability))
-            self.detections.append(Detection(f"{kind}:{name}", card, 1.0))
+            self.detections.append(Detection(f"{kind}:{name}", card, confidence))
         return slots
 
     def _resolve_stage_detector(self) -> BBScreenStateDetector | None:
