@@ -115,10 +115,14 @@ STAGE2 = [("hero",1,True),("troop",1,False),("troop",1,True),("troop",2,True),("
 @real_capture
 @pytest.mark.parametrize("filename,expected", [
     ("bb_stage1_scouting_002.jpg",STAGE1),("bb_stage2_scouting_001.jpg",STAGE2),
-    ("bb_stage1_scouting_001.png",STAGE1[:3]+[("troop",0,False)]+STAGE1[4:])])
+    ("bb_stage1_scouting_001.png",STAGE1[:3]+[("troop",0,False)]+STAGE1[4:]),
+    ("bb_stage1_forest_001.png",STAGE1)])
 @pytest.mark.parametrize("size", [None,(2400,1080),(1600,720),(1200,540)])
 def test_private_real_army_and_cave(filename,expected,size,tmp_path):
-    image = read_image(BB_CAPTURES_DIR/filename)
+    path = BB_CAPTURES_DIR / filename
+    if not path.is_file():
+        pytest.skip(f"Optional capture missing: {filename}")
+    image = read_image(path)
     if size:
         image = cv2.resize(image,size)
     vision = BBVision()
@@ -138,16 +142,40 @@ def test_private_real_army_and_cave(filename,expected,size,tmp_path):
 
 
 @real_capture
-@pytest.mark.parametrize("filename", ["bb_stage1_scouting_002.jpg","bb_stage2_scouting_001.jpg"])
+@pytest.mark.parametrize("filename", ["bb_stage1_scouting_002.jpg","bb_stage2_scouting_001.jpg","bb_stage1_forest_001.png"])
 @pytest.mark.parametrize("size", [(2400,1080),(1600,720),(1200,540)])
 def test_private_zoomed_cave_rejected(filename,size):
-    image = cv2.resize(read_image(BB_CAPTURES_DIR/filename),size)
+    path = BB_CAPTURES_DIR / filename
+    if not path.is_file():
+        pytest.skip(f"Optional capture missing: {filename}")
+    image = cv2.resize(read_image(path),size)
     w,h = size
-    cw,ch = round(w/1.4),round(h/1.4)
-    crop = cv2.resize(image[(h-ch)//2:(h+ch)//2,(w-cw)//2:(w+cw)//2],size)
-    base = BBVision().analyze_base(crop)
+    # Preserve the BB army bar on the bottom 20% while zooming the battlefield 1.4x (as on live phone).
+    bar_y = int(h * 0.80)
+    top = image[:bar_y]
+    th, tw = top.shape[:2]
+    cw, ch = round(tw / 1.4), round(th / 1.4)
+    zoomed = image.copy()
+    zoomed[:bar_y] = cv2.resize(top[(th - ch) // 2 : (th + ch) // 2, (tw - cw) // 2 : (tw + cw) // 2], (tw, th))
+    base = BBVision().analyze_base(zoomed)
     assert not base.zoom_ok
     assert base.spawn_points == []
+
+
+def test_max_zoom_corridor_geometry_stays_inside_forest_diamond():
+    profile = ScreenProfile((2400, 1080))
+    points = outer_grass_spawns(
+        profile,
+        center_ref=config.BB_MAX_ZOOM_CENTER,
+        cliff_radii=config.BB_MAX_ZOOM_CLIFF_RADII,
+        outer_radii=config.BB_MAX_ZOOM_OUTER_RADII,
+    )
+    assert {p.side for p in points} == set(Side)
+    cx, cy = config.BB_MAX_ZOOM_CENTER
+    rx, ry = config.BB_MAX_ZOOM_CLIFF_RADII
+    for p in points:
+        d = abs(p.pos[0] - cx) / rx + abs(p.pos[1] - cy) / ry
+        assert 0.95 < d < 1.0
 
 
 @real_capture

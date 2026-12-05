@@ -27,32 +27,107 @@ def is_bb_cave(image: np.ndarray) -> bool:
     return bool(cave.mean() >= config.BB_CAVE_SCENE_MIN_FRACTION)
 
 
+def _patch(
+    hsv: np.ndarray, profile: ScreenProfile, rect_ref: tuple[int, int, int, int],
+) -> np.ndarray | None:
+    x0, y0 = bottom_center(profile, rect_ref[0], rect_ref[1])
+    x1, y1 = bottom_center(profile, rect_ref[2], rect_ref[3])
+    if x0 < 0 or y0 < 0 or x1 > hsv.shape[1] or y1 > hsv.shape[0] or x1 <= x0 or y1 <= y0:
+        return None
+    return hsv[y0:y1, x0:x1]
+
+
+def _cave_flank_score(patch: np.ndarray | None) -> float:
+    if patch is None or not patch.size:
+        return 0.0
+    lo, hi = config.BB_CAVE_FLANK_HUE
+    water = (
+        (patch[:, :, 0] >= lo)
+        & (patch[:, :, 0] <= hi)
+        & (patch[:, :, 1] >= config.BB_CAVE_FLANK_SATURATION)
+    )
+    return float(water.mean())
+
+
+def _is_forest_flank(patch: np.ndarray | None) -> bool:
+    if patch is None or not patch.size:
+        return False
+    h_lo, h_hi = config.BB_FOREST_TREE_HUE
+    s_lo, s_hi = config.BB_FOREST_TREE_SAT
+    tree = (
+        (patch[:, :, 0] >= h_lo)
+        & (patch[:, :, 0] <= h_hi)
+        & (patch[:, :, 1] >= s_lo)
+        & (patch[:, :, 1] <= s_hi)
+        & (patch[:, :, 2] <= config.BB_FOREST_TREE_MAX_VALUE)
+    )
+    v = patch[:, :, 2].astype(np.float32)
+    return (
+        float(tree.mean()) >= config.BB_FOREST_MIN_FRACTION
+        and float(np.median(v)) <= config.BB_FOREST_MAX_MEDIAN_VALUE
+        and float(v.std()) >= config.BB_FOREST_MIN_VALUE_STD
+    )
+
+
+def _detect_bb_geometry(
+    hsv: np.ndarray, profile: ScreenProfile,
+) -> tuple[tuple[int, int], tuple[int, int], tuple[int, int]] | None:
+    """Detect zoomed-out BB map scenery & zoom scale (Forest or Cave, default or max zoom)."""
+    cx, cy = config.BB_CAVE_CENTER
+    rx, _ = config.BB_CAVE_CLIFF_RADII
+    half_w, half_h = config.BB_CAVE_FLANK_HALF_SIZE
+
+    cave_flanks = [
+        _cave_flank_score(_patch(hsv, profile, (x - half_w, cy - half_h, x + half_w, cy + half_h)))
+        for x in (cx - rx, cx + rx)
+    ]
+    if min(cave_flanks) >= config.BB_CAVE_FLANK_MIN_FRACTION:
+        inner_cave = [
+            _cave_flank_score(_patch(hsv, profile, rect))
+            for rect in config.BB_CAVE_INNER_FLANK_RECTS
+        ]
+        if min(inner_cave) >= config.BB_CAVE_INNER_FLANK_MIN_FRACTION:
+            return (
+                config.BB_MAX_ZOOM_CENTER,
+                config.BB_MAX_ZOOM_CLIFF_RADII,
+                config.BB_MAX_ZOOM_OUTER_RADII,
+            )
+        return config.BB_CAVE_CENTER, config.BB_CAVE_CLIFF_RADII, config.BB_CAVE_OUTER_RADII
+
+    forest_far = [
+        _is_forest_flank(_patch(hsv, profile, rect))
+        for rect in config.BB_FOREST_FAR_FLANK_RECTS
+    ]
+    if all(forest_far):
+        forest_mid = [
+            _is_forest_flank(_patch(hsv, profile, rect))
+            for rect in config.BB_FOREST_MID_FLANK_RECTS
+        ]
+        if all(forest_mid):
+            return (
+                config.BB_MAX_ZOOM_CENTER,
+                config.BB_MAX_ZOOM_CLIFF_RADII,
+                config.BB_MAX_ZOOM_OUTER_RADII,
+            )
+        return config.BB_CAVE_CENTER, config.BB_CAVE_CLIFF_RADII, config.BB_CAVE_OUTER_RADII
+
+    return None
+
+
 def analyze_bb_boundary(
     image: np.ndarray, profile: ScreenProfile,
 ) -> tuple[bool, bool, list[SpawnPoint], Point | None]:
-    """Check both cave flanks, then sample strictly within the outer cliff diamond.
+    """Verify zoomed-out BB flanks (Forest or Cave), then sample strictly on outer grass.
 
-    Fail closed when the cave cannot be verified: guessed spawns on a zoomed map
-    could fall inside buildings. All reference points use the profile center anchor.
+    Fail closed when neither zoomed-out flank signature can be verified: guessed
+    spawns on a zoomed map could fall inside buildings. All reference points use
+    the profile center anchor.
     """
     hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
-    cx, cy = config.BB_CAVE_CENTER
-    rx, ry = config.BB_CAVE_CLIFF_RADII
-    flanks = []
-    half_w, half_h = config.BB_CAVE_FLANK_HALF_SIZE
-    for x in (cx - rx, cx + rx):
-        x0, y0 = bottom_center(profile, x - half_w, cy - half_h)
-        x1, y1 = bottom_center(profile, x + half_w, cy + half_h)
-        if x0 < 0 or y0 < 0 or x1 > image.shape[1] or y1 > image.shape[0]:
-            return False, True, [], None
-        patch = hsv[y0:y1, x0:x1]
-        # Water/cliff is saturated blue; buildable paving exposed by zoom is gray-blue.
-        lo, hi = config.BB_CAVE_FLANK_HUE
-        water = ((patch[:, :, 0] >= lo) & (patch[:, :, 0] <= hi)
-                 & (patch[:, :, 1] >= config.BB_CAVE_FLANK_SATURATION))
-        flanks.append(float(water.mean()))
-    if min(flanks) < config.BB_CAVE_FLANK_MIN_FRACTION:
+    geom = _detect_bb_geometry(hsv, profile)
+    if geom is None:
         return False, True, [], None
+    (cx, cy), (rx, ry), (outer_x, outer_y) = geom
 
     # Work in screen coordinates for masks/hulls; only profile owns the calibration.
     yy,xx = np.indices(hsv.shape[:2])
@@ -61,13 +136,18 @@ def analyze_bb_boundary(
     _,hud = bottom_center(profile,0,config.BB_CAVE_HUD_TOP)
     _,bar = bottom_center(profile,0,config.BB_CAVE_ARMY_TOP)
     inside = (diamond < config.BB_CAVE_INNER_MARGIN) & (yy > hud) & (yy < bar)
-    # The cave's dark red line is translucent magenta over blue paving. Bright
-    # fire/roof red is not a boundary; require long isometric line support.
+    # Match BOTH cave magenta-red lines AND forest warm-red deploy borders;
+    # require long isometric line support so fire/roof pixels are ignored.
     hue,saturation,value = config.BB_CAVE_RED_HSV_MIN
-    # Include the outer corridor here: a red envelope that reaches it must
-    # nudge or suppress spawns, rather than disappear behind the building ROI.
     red_roi = (diamond < 1.0) & (yy > hud) & (yy < bar)
-    red = ((hsv[:,:,0] > hue) & (hsv[:,:,1] > saturation) & (hsv[:,:,2] > value) & red_roi)
+    cave_red = (hsv[:,:,0] > hue) & (hsv[:,:,1] > saturation) & (hsv[:,:,2] > value)
+    forest_red = (
+        ((hsv[:,:,0] <= config.BB_FOREST_RED_LOW_HUE_MAX)
+         | (hsv[:,:,0] >= config.BB_FOREST_RED_HIGH_HUE_MIN))
+        & (hsv[:,:,1] >= config.BB_FOREST_RED_MIN_SAT)
+        & (hsv[:,:,2] >= config.BB_FOREST_RED_MIN_VAL)
+    )
+    red = (cave_red | forest_red) & red_roi
     lines = cv2.HoughLinesP(red.astype(np.uint8), 1, np.pi/360,
                            threshold=max(15,round(config.BB_CAVE_RED_LINE_THRESHOLD*profile.scale)),
                            minLineLength=round(config.BB_CAVE_RED_LINE_MIN_LENGTH*profile.scale),
@@ -87,7 +167,7 @@ def analyze_bb_boundary(
         center = (round((int(red_x.min())+int(red_x.max()))/2),
                   round((int(red_y.min())+int(red_y.max()))/2))
     else:
-        # Warm/high-detail buildings distinguish the enemy core from blue cave paving.
+        # Warm/high-detail buildings distinguish the enemy core from grass/cave paving.
         gray = cv2.cvtColor(image,cv2.COLOR_BGR2GRAY)
         detail = abs(cv2.Laplacian(gray,cv2.CV_32F)) > config.BB_CAVE_STRUCTURE_MIN_DETAIL
         hue, sat, value = config.BB_CAVE_STRUCTURE_HSV
@@ -96,14 +176,23 @@ def analyze_bb_boundary(
         sy,sx = np.where(structures)
         center = (round(float(np.median(sx))),round(float(np.median(sy)))) if len(sx) else (scx,scy)
 
-    return True, True, outer_grass_spawns(profile,hull), center
+    return True, True, outer_grass_spawns(
+        profile, hull, center_ref=(cx, cy), cliff_radii=(rx, ry), outer_radii=(outer_x, outer_y)
+    ), center
 
 
-def outer_grass_spawns(profile: ScreenProfile, red_hull: np.ndarray | None = None) -> list[SpawnPoint]:
-    """Sample the cave corridor, optionally excluding an observed red envelope."""
-    cx,cy = config.BB_CAVE_CENTER
-    rx,_ = config.BB_CAVE_CLIFF_RADII
-    outer_x,outer_y = config.BB_CAVE_OUTER_RADII
+def outer_grass_spawns(
+    profile: ScreenProfile,
+    red_hull: np.ndarray | None = None,
+    *,
+    center_ref: tuple[int, int] = config.BB_CAVE_CENTER,
+    cliff_radii: tuple[int, int] = config.BB_CAVE_CLIFF_RADII,
+    outer_radii: tuple[int, int] = config.BB_CAVE_OUTER_RADII,
+) -> list[SpawnPoint]:
+    """Sample the outer BB corridor, optionally excluding an observed red envelope."""
+    cx,cy = center_ref
+    rx,_ = cliff_radii
+    outer_x,outer_y = outer_radii
     sides = [
         (Side.TOP_LEFT,(-1,0),(0,-1)),
         (Side.TOP_RIGHT,(0,-1),(1,0)),
