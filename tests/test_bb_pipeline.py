@@ -19,7 +19,7 @@ import pytest
 import main as app
 from builder_base import pipeline as bbp
 from builder_base.executor import BBExecutor
-from builder_base.screen_state import BBScreenObservation
+from builder_base.screen_state import BBScreenObservation, BBScreenStateDetector
 from builder_base.strategy import BBStrategy
 from builder_base.vision import BBVision
 from core.contracts import ArmySlot
@@ -396,9 +396,16 @@ def test_detector_unavailable_touches_no_device(tmp_path, capsys, detector):
     assert summary_of(result)["status"] == "detector_unavailable"
 
 
-def test_default_detector_is_uncalibrated_and_blocks_live(tmp_path):
+def test_default_detector_is_calibrated_and_empty_dir_blocks_live(tmp_path):
+    default_det = BBScreenStateDetector()
+    assert default_det.available is True
+    assert default_det.nav_available is True
+    assert default_det.result_available is True
+    assert default_det.stage2_available is True
+
+    empty_det = BBScreenStateDetector(ui_template_dir=tmp_path / "empty_ui")
     device = Mock()
-    result = run(device, Mock(), tmp_path, dry_run=False)
+    result = run(device, Mock(), tmp_path, dry_run=False, screen_detector=empty_det)
     assert result.status == "detector_unavailable" and device.mock_calls == []
 
 
@@ -564,23 +571,36 @@ def test_cli_home_mode_unchanged_by_default(monkeypatch):
     builder.assert_not_called()
 
 
-def test_cli_live_rejected_with_default_uncalibrated_detector(monkeypatch, capsys):
+def test_cli_live_rejected_with_uncalibrated_detector(monkeypatch, capsys, tmp_path):
     input_fn = Mock(return_value="ya")
     build = Mock()
     monkeypatch.setattr(bbp, "build_bb_pipeline", build)
-    assert app.main(["--mode", "builder", "--live"], input_fn=input_fn) == 1
+    empty_factory = lambda: BBScreenStateDetector(ui_template_dir=tmp_path / "empty_ui")
+    assert app.main(["--mode", "builder", "--live"], input_fn=input_fn,
+                    bb_screen_detector_factory=empty_factory) == 1
     assert bbp.BB_LIVE_DETECTOR_REQUIRED in capsys.readouterr().out
     input_fn.assert_not_called()
     build.assert_not_called()
 
 
-def test_cli_auto_nav_rejected_with_default_detector(monkeypatch, capsys):
+def test_cli_auto_nav_rejected_with_uncalibrated_detector(monkeypatch, capsys, tmp_path):
     input_fn = Mock(return_value="ya")
     build = Mock()
     monkeypatch.setattr(bbp, "build_bb_pipeline", build)
-    assert app.main(["--mode", "builder", "--auto-nav"], input_fn=input_fn) == 1
+    empty_factory = lambda: BBScreenStateDetector(ui_template_dir=tmp_path / "empty_ui")
+    assert app.main(["--mode", "builder", "--auto-nav"], input_fn=input_fn,
+                    bb_screen_detector_factory=empty_factory) == 1
     assert bbp.BB_NAV_DETECTOR_REQUIRED in capsys.readouterr().out
     input_fn.assert_not_called()
+    build.assert_not_called()
+
+
+def test_cli_live_with_default_calibrated_detector_reaches_confirmation(monkeypatch):
+    input_fn = Mock(return_value="tidak")
+    build = Mock()
+    monkeypatch.setattr(bbp, "build_bb_pipeline", build)
+    assert app.main(["--mode", "builder", "--live"], input_fn=input_fn) == 1
+    input_fn.assert_called_once()
     build.assert_not_called()
 
 
