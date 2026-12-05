@@ -48,6 +48,26 @@ BB_HERO_FIRST_ABILITY_DELAY_MS = 4000
 BB_HERO_ABILITY_RECHARGE_MS = 15000
 BB_HERO_MAX_ABILITY_USES_PER_STAGE = 3
 
+# ---------- Pro-player (T52) ----------
+
+# Jeda minimal tap terakhir unit A -> tap pertama unit B (anti-interleave kartu troop).
+BB_UNIT_SWITCH_GAP_MS = 120
+BB_FAST_UNIT_SWITCH_GAP_MS = 80
+# Sneaky Archer: count >= N dipecah 2 gelombang (rantai Cloak), jeda antargelombang.
+BB_SNEAKY_STAGGER_MIN_COUNT = 4
+BB_SNEAKY_WAVE_GAP_MS = 1400
+# Cannon Cart turun sedikit di belakang tank (Mortar Mode lewat troop ability).
+BB_CANNON_CART_TRAIL_MS = 600
+# Two-side funnel: minimal slot troop ready berbeda supaya DPS diapit ke sisi tetangga.
+BB_FUNNEL_MIN_TROOP_SLOTS = 3
+# Skor sisi (makin kecil makin bagus): threat katalog, kedekatan defense kunci, jarak ke BH.
+BB_PRO_THREAT_WEIGHT = 10.0
+BB_PRO_AVOID_WEIGHT = 4.0
+BB_PRO_CORE_WEIGHT = 1.0
+BB_PRO_AVOID_GROUND: dict[str, float] = {"crusher": 1.0, "roaster": 0.7}
+BB_PRO_AVOID_AIR: dict[str, float] = {"air_bombs": 1.0, "firecrackers": 0.8}
+BB_MEMORY_MAX_CHARS = 700
+
 # ---------- Stage & loop ----------
 
 BB_MAX_STAGE = 2                 # BH6+: stage 2 (survivor + reinforcement)
