@@ -1,0 +1,93 @@
+{
+  "version": 1,
+  "approved": true,
+  "templates": [
+    {
+      "name": "battle_machine",
+      "label": "battle_machine",
+      "category": "hero",
+      "path": "army/battle_machine.png",
+      "approved": true,
+      "sha256": "230827265ddee348605f44012cdc884b3c58e294839626744229fcf827b75087",
+      "threshold": 0.8
+    },
+    {
+      "name": "boxer_giant",
+      "label": "boxer_giant",
+      "category": "troop",
+      "path": "army/boxer_giant.png",
+      "approved": true,
+      "sha256": "059026af371f4cd1a5a3c24c29a851d0d92cc1b8823ae54077b16135c65f447b",
+      "threshold": 0.8
+    },
+    {
+      "name": "sneaky_archer",
+      "label": "sneaky_archer",
+      "category": "troop",
+      "path": "army/sneaky_archer.png",
+      "approved": true,
+      "sha256": "4e858cece3d93480e464efedbbec4bc77588a272e33fe675bc6f2224ae5f9e42",
+      "threshold": 0.8
+    },
+    {
+      "name": "baby_dragon",
+      "label": "baby_dragon",
+      "category": "troop",
+      "path": "army/baby_dragon.png",
+      "approved": true,
+      "sha256": "83adbebd1b4a1d5eed1c0c0df4b2948e417fe22458ec5a3214cb0f9b9a92eaa8",
+      "threshold": 0.8
+    },
+    {
+      "name": "cannon_cart",
+      "label": "cannon_cart",
+      "category": "troop",
+      "path": "army/cannon_cart.png",
+      "approved": true,
+      "sha256": "ea79c56a0b07d1124643bd67abf92183590f102cbac065d9e63875335969263f",
+      "threshold": 0.8
+    },
+    {
+      "name": "baby_dragon_small",
+      "label": "baby_dragon",
+      "category": "troop",
+      "path": "army/baby_dragon_small.png",
+      "approved": true,
+      "sha256": "afcdd867a1fda02ea818bb40ae56469d97756ee334a2a6d30a49e1106456ee4a",
+      "threshold": 0.8
+    },
+    {
+      "name": "baby_dragon_survivor",
+      "label": "baby_dragon",
+      "category": "troop",
+      "path": "army/baby_dragon_survivor.png",
+      "approved": true,
+      "sha256": "1dd1adb6547b9e9d1818b2f3814288fa5c5857781f549ba4276fcd9d16ea1ab6",
+      "threshold": 0.8
+    },
+    {
+      "name": "baby_dragon_survivor_big",
+      "label": "baby_dragon",
+      "category": "troop",
+      "path": "army/baby_dragon_survivor_big.png",
+      "approved": true,
+      "sha256": "1d3ab66b037220ed5e0da12d5cc9c0b9afa00006e867cf3bea466010a655ea25",
+      "threshold": 0.8
+    },
+    {
+      "name": "battle_machine_deployed",
+      "label": "battle_machine",
+      "category": "hero",
+      "path": "army/battle_machine_deployed.png",
+      "approved": true,
+      "sha256": "72c43a7a719d68d9f63c25765cb0941070c95b8908338dd81bf59be37c5d90a4",
+      "threshold": 0.8
+    }
+  ],
+  "reference_size": [
+    2400,
+    1080
+  ],
+  "privacy_review": "Tiny character/structure artwork only; no UI words, levels, counts, player names or clan names.",
+  "source_policy": "Private real captures remain local and are not distributed."
+}
