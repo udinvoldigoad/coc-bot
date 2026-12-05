@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 import json
+import logging
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -28,9 +29,18 @@ FIXTURE = Path(__file__).parent / "fixtures" / "bases" / "base_001.png"
 
 
 @pytest.fixture(scope="module")
-def frame():
+def hv_frame():
+    """Fixture asli Home Village (`base_001.png`) yang memuat kartu spell."""
     image = cv2.imread(str(FIXTURE))
     assert image is not None, FIXTURE
+    return image
+
+
+@pytest.fixture(scope="module")
+def frame(hv_frame):
+    """Salinan in-memory `base_001.png` tanpa 3 kartu spell HV (hanya troop + hero)."""
+    image = hv_frame.copy()
+    image[896:1075, 1135:1565] = hv_frame[896:1075, 1565:1995]
     return image
 
 
@@ -53,10 +63,20 @@ class FakeClock:
 class ScriptedDetector:
     """Mock detektor BB: state ditentukan per panggilan classify (tanpa template palsu)."""
 
-    def __init__(self, states, *, available=True, result_available=True, action_pos=(1200, 900)):
+    def __init__(
+        self,
+        states,
+        *,
+        available=True,
+        result_available=True,
+        stage2_available=None,
+        action_pos=(1200, 900),
+    ):
         self.states = list(states)
         self.available = available
         self.result_available = result_available
+        if stage2_available is not None:
+            self.stage2_available = stage2_available
         self.action_pos = action_pos
         self.calls = []
 
@@ -111,10 +131,19 @@ def test_dry_run_stage_1_end_to_end_on_real_fixture(frame, real_vision, tmp_path
     assert data["stage_1_action_count"] == len(result.stage_1_plan.actions)
     assert data["stage_2_action_count"] == 0
     assert data["fallback_reasons"] and data["fallback_reasons"][0]
-    for key in ("timestamp", "status", "stages_played", "max_stage", "fast_deploy", "state",
-                "state_events", "timing", "stage_1_actions", "stage_2_actions", "zoom_out_attempts",
-                "auto_nav", "nav_taps", "nav_last_state", "capture_screenshots", "repairs", "error"):
+    for key in ("timestamp", "status", "stages_played", "max_stage", "effective_max_stage",
+                "fast_deploy", "state", "state_events", "timing", "stage_1_actions",
+                "stage_2_actions", "zoom_out_attempts", "auto_nav", "nav_taps", "nav_last_state",
+                "capture_screenshots", "repairs", "error"):
         assert key in data
+
+
+def test_home_village_frame_rejected_as_not_scouting(hv_frame, real_vision, tmp_path):
+    device = FakeDevice([hv_frame])
+    result = run(device, real_vision, tmp_path)
+    assert (result.status, result.exit_code, result.stages_played) == ("not_scouting", 1, 0)
+    assert not device.taps
+    assert "Layar tampak seperti Home Village (kartu spell/CC), bukan Builder Base" in real_vision.diagnostics
 
 
 def test_dry_run_fast_deploy_is_recorded_and_forwarded(frame, real_vision, tmp_path):
@@ -193,8 +222,47 @@ def test_stage_1_should_stop_prevents_late_ability_taps(frame, real_vision, tmp_
 def test_live_timeout_goes_home_safely(frame, real_vision, tmp_path):
     detector = ScriptedDetector(["bb_scouting"])
     result = run(FakeDevice([frame]), real_vision, tmp_path, dry_run=False, screen_detector=detector)
-    assert (result.status, result.exit_code) == ("completed", 0)
-    assert summary_of(result)["state"] == "BB_HOME"
+    assert (result.status, result.exit_code) == ("timeout", 1)
+    data = summary_of(result)
+    assert data["status"] == "timeout"
+    assert data["state"] == "BB_HOME"
+
+
+def test_live_stage2_unavailable_downgrades_effective_max_stage(frame, real_vision, tmp_path, caplog):
+    device = FakeDevice([frame])
+    detector = ScriptedDetector(
+        ["bb_scouting"] * 200 + ["bb_stage_2_scouting", "bb_result"],
+        result_available=True,
+        stage2_available=False,
+    )
+    with caplog.at_level(logging.WARNING, logger="builder_base.pipeline"):
+        result = run(
+            device, real_vision, tmp_path, dry_run=False, screen_detector=detector, max_stage=2
+        )
+    assert (result.status, result.exit_code, result.stages_played) == ("completed", 0, 1)
+    data = summary_of(result)
+    assert data["max_stage"] == 2
+    assert data["effective_max_stage"] == 1
+    assert "effective_max_stage diturunkan" in caplog.text
+
+
+def test_live_should_stop_transient_adb_error_does_not_crash_cycle(frame, real_vision, tmp_path):
+    base_dev = FakeDevice([frame])
+    orig_screenshot = base_dev.screenshot
+    calls = 0
+
+    def glitchy_screenshot():
+        nonlocal calls
+        calls += 1
+        # Glitch tunggal saat should_stop_fn polling di tengah Stage 1.
+        if calls == 2:
+            raise RuntimeError("transient adb disconnect")
+        return orig_screenshot()
+
+    base_dev.screenshot = glitchy_screenshot  # type: ignore[method-assign]
+    detector = ScriptedDetector(["bb_scouting"] * 200 + ["bb_result"])
+    result = run(base_dev, real_vision, tmp_path, dry_run=False, screen_detector=detector, max_stage=1)
+    assert (result.status, result.exit_code, result.stages_played) == ("completed", 0, 1)
 
 
 def test_live_portrait_while_waiting(frame, real_vision, tmp_path):
@@ -257,6 +325,48 @@ def test_zoom_out_success_continues_live(frame, real_vision, tmp_path):
     detector = ScriptedDetector(["bb_scouting"] * 200 + ["bb_result"])
     result = run(device, vision, tmp_path, dry_run=False, screen_detector=detector, max_stage=1)
     assert result.status == "completed" and device.zoom_outs == 1
+
+
+def test_zoom_out_retries_on_runtime_error_and_breaks_on_not_implemented(frame, real_vision, tmp_path):
+    # 1) RuntimeError pada percobaan ke-1 tetap mencoba percobaan ke-2 (uiautomator2 reconnect).
+    good = real_vision.analyze_base(frame)
+    vision = Mock(
+        analyze_base=Mock(side_effect=[replace(good, zoom_ok=False), good]),
+        detect_army=real_vision.detect_army,
+    )
+    device = FakeDevice([frame])
+    zoom_calls = 0
+
+    def flaky_zoom():
+        nonlocal zoom_calls
+        zoom_calls += 1
+        if zoom_calls == 1:
+            raise RuntimeError("uiautomator2 stale session")
+
+    device.zoom_out = flaky_zoom  # type: ignore[method-assign]
+    detector = ScriptedDetector(["bb_scouting"] * 200 + ["bb_result"])
+    result = run(device, vision, tmp_path / "rt", dry_run=False, screen_detector=detector, max_stage=1)
+    assert result.status == "completed"
+    assert zoom_calls == 2
+    assert summary_of(result)["zoom_out_attempts"] == 2
+
+    # 2) NotImplementedError langsung break tanpa retry ke-2.
+    vision2 = zoomed_vision(frame, real_vision, zoom_ok=False)
+    device2 = FakeDevice([frame])
+    ni_calls = 0
+
+    def unsupported_zoom():
+        nonlocal ni_calls
+        ni_calls += 1
+        raise NotImplementedError("zoom_out not supported")
+
+    device2.zoom_out = unsupported_zoom  # type: ignore[method-assign]
+    result2 = run(
+        device2, vision2, tmp_path / "ni", dry_run=False, screen_detector=ScriptedDetector(["bb_scouting"])
+    )
+    assert (result2.status, result2.exit_code) == ("zoom_required", 1)
+    assert ni_calls == 1
+    assert summary_of(result2)["zoom_out_attempts"] == 1
 
 
 @pytest.mark.parametrize("dry_run", [True, False])
@@ -344,6 +454,40 @@ def test_error_still_writes_summary(frame, tmp_path):
     (path,) = tmp_path.glob("bb_cycle_*.json")
     data = json.loads(path.read_text(encoding="utf-8"))
     assert data["error"] == "RuntimeError: boom" and data["status"] == "error"
+
+
+def test_keyboard_interrupt_writes_clean_summary_and_aborts_home(frame, real_vision, tmp_path, monkeypatch):
+    # 1) Interupsi saat STAGE_1_ATTACKING -> summary status="interrupted", state="BB_HOME".
+    executor = Mock()
+    executor.execute.side_effect = KeyboardInterrupt()
+    with pytest.raises(KeyboardInterrupt):
+        run(FakeDevice([frame]), real_vision, tmp_path / "atk", executor=executor)
+    (path1,) = (tmp_path / "atk").glob("bb_cycle_*.json")
+    data1 = json.loads(path1.read_text(encoding="utf-8"))
+    assert data1["status"] == "interrupted"
+    assert data1["error"] == "KeyboardInterrupt"
+    assert data1["state"] == "BB_HOME"
+    assert data1["state_history"][-2:] == ["STAGE_1_ATTACKING", "BB_HOME"]
+
+    # 2) Interupsi saat BB_RESULT (di dalam bb_tap_return_home) -> aman transisi ke BB_HOME.
+    monkeypatch.setattr(bbp, "bb_tap_return_home", Mock(side_effect=KeyboardInterrupt()))
+    detector = ScriptedDetector(["unknown"] + ["bb_scouting"] * 200 + ["bb_result"])
+    with pytest.raises(KeyboardInterrupt):
+        run(
+            FakeDevice([frame]),
+            real_vision,
+            tmp_path / "res",
+            dry_run=False,
+            auto_nav=True,
+            screen_detector=detector,
+            max_stage=1,
+        )
+    (path2,) = (tmp_path / "res").glob("bb_cycle_*.json")
+    data2 = json.loads(path2.read_text(encoding="utf-8"))
+    assert data2["status"] == "interrupted"
+    assert data2["error"] == "KeyboardInterrupt"
+    assert data2["state"] == "BB_HOME"
+    assert data2["state_history"][-2:] == ["BB_RESULT", "BB_HOME"]
 
 
 # ---------- Live capture ----------

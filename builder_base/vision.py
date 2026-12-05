@@ -38,6 +38,7 @@ from vision import config as vision_config
 from vision.army_generic import (
     _card_features,
     _has_count_glyph,
+    _is_clan_castle,
     card_ready,
     detect_army_bar,
     find_filled_cards,
@@ -51,6 +52,7 @@ from vision.tools.crop_templates import read_image
 
 from . import ui_config
 from .catalog import lookup_bb_building, lookup_bb_unit
+from .config import BB_MAX_HERO_SLOTS
 from .contracts import BBStage
 from .screen_state import BBScreenStateDetector
 
@@ -411,6 +413,33 @@ class BBVision:
 
         region = self._army_region(profile)
         count_h = max(1, round(vision_config.ARMY_COUNT_HEIGHT * profile.scale))
+        has_digits = self._has_flexible_digits()
+        card_feats = [_card_features(img, card) for card in cards]
+        card_counts: list[int | None] = [None] * len(cards)
+
+        # Guard HV-vs-BB: Builder Base tidak punya spell maupun Clan Castle.
+        for idx, (card, feats) in enumerate(zip(cards, card_feats)):
+            count = (
+                self._read_count(img, profile, BBox(card.x, region.y, card.w, count_h))
+                if has_digits
+                else None
+            )
+            card_counts[idx] = count
+            has_count = (count is not None and count > 0) or _has_count_glyph(feats)
+            is_hv_spell = (
+                has_count
+                and feats["hdr_purple"] >= vision_config.FLEX_HDR_COLOR_MIN
+                and feats["hdr_purple"] > feats["hdr_blue"]
+            )
+            is_hv_cc = (not has_count) and _is_clan_castle(feats)
+            if is_hv_spell or is_hv_cc:
+                self.detections = []
+                self.diagnostics.append(
+                    "Layar tampak seperti Home Village (kartu spell/CC), bukan Builder Base"
+                )
+                return []
+
+        card_meta = {id(card): (count, feats) for card, count, feats in zip(cards, card_counts, card_feats)}
         slots: list[ArmySlot] = []
         used: list[BBox] = []
 
@@ -443,6 +472,8 @@ class BBVision:
                 kind = "hero" if template.category == "hero" else "troop"
                 if kind == "hero":
                     count: int | None = 1
+                elif id(card) in card_meta:
+                    count = card_meta[id(card)][0]
                 else:
                     count = self._read_count(
                         img, profile, BBox(card.x, region.y, card.w, count_h)
@@ -470,9 +501,13 @@ class BBVision:
                 )
 
         # Layer 2: language-free BB generic card discovery (troop vs hero only).
-        uncovered = [card for card in cards if not overlaps_existing(card, used)]
+        uncovered = [
+            (card, count, feats)
+            for card, count, feats in zip(cards, card_counts, card_feats)
+            if not overlaps_existing(card, used)
+        ]
         if uncovered:
-            if not self._has_flexible_digits():
+            if not has_digits:
                 self.diagnostics.append(
                     "Template digit belum tersedia untuk deteksi bar pasukan Builder Base."
                 )
@@ -480,19 +515,21 @@ class BBVision:
 
             troop_idx = 0
             hero_idx = 0
-            for card in uncovered:
-                count_region = BBox(card.x, region.y, card.w, count_h)
-                count = self._read_count(img, profile, count_region)
-                feats = _card_features(img, card)
+            total_heroes = sum(1 for s in slots if s.kind == "hero")
+            for card, count, feats in uncovered:
                 if count is not None and count > 0:
                     kind = "troop"
                     resolved_count: int | None = count
                 elif _has_count_glyph(feats):
                     kind = "troop"
                     resolved_count = None
-                else:
+                elif total_heroes < BB_MAX_HERO_SLOTS:
                     kind = "hero"
                     resolved_count = 1
+                    total_heroes += 1
+                else:
+                    kind = "troop"
+                    resolved_count = None
 
                 if kind == "troop":
                     troop_idx += 1

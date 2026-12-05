@@ -213,10 +213,12 @@ def has_active_ability(name: str) -> bool:
 
 
 def bb_deploy_wave(name: str) -> int:
-    """0 = tank/opener, 1 = wall_breaker/hero, 2 = dps. unknown_hero -> 1, unit lain tak dikenal -> 2."""
+    """0 = tank/opener/unknown_troop, 1 = wall_breaker/hero, 2 = dps."""
     info = lookup_bb_unit(name)
     if info is not None:
         return info.deploy_wave
+    if is_unknown_troop(name):
+        return 0
     return 1 if is_unknown_hero(name) else 2
 
 

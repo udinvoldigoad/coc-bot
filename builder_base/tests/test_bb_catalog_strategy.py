@@ -109,6 +109,7 @@ def test_config_provenance():
     assert config.BB_SOURCE_APK_VERSION == "19.32.4"
     assert config.BB_ASSET_FINGERPRINT == "19.32.2"
     assert config.BB_LLM_MAX_ACTIONS == 18 and config.BB_SPREAD_MAX_POINTS == 4
+    assert config.BB_MAX_T_MS == 180_000 and config.BB_MAX_HERO_SLOTS == 2
     assert config.BB_HERO_MAX_ABILITY_USES_PER_STAGE == 3 and config.BB_MAX_STAGE == 2
 
 
@@ -216,7 +217,7 @@ def test_ability_and_wave_helpers():
     assert not has_active_ability("unknown_troop_1")
     assert bb_deploy_wave("boxer_giant") == 0 and bb_deploy_wave("bomber") == 1
     assert bb_deploy_wave("battle_machine") == 1 and bb_deploy_wave("night_witch") == 2
-    assert bb_deploy_wave("unknown_hero_2") == 1 and bb_deploy_wave("unknown_troop_3") == 2
+    assert bb_deploy_wave("unknown_hero_2") == 1 and bb_deploy_wave("unknown_troop_3") == 0
     assert ability_delay_ms("bomber") == config.BB_TROOP_ABILITY_DEFAULT_DELAY_MS
     assert ability_delay_ms("cannon_cart") == lookup_bb_unit("cannon_cart").ability_delay_ms
 
@@ -354,7 +355,9 @@ def test_rule_unknown_deck():
                                      ("unknown_troop_2", "troop", 2), ("unknown_troop_3", "troop", 3)])
     plan = bb_rule_based_plan(base, army)
     check_plan_invariants(plan, base, army)
-    assert first_t(plan, "unknown_hero_1") == 0  # wave 1 sebelum troop tak dikenal (wave 2)
+    # unknown_troop_* berada di wave 0 sehingga turun dulu sebelum unknown_hero_* (wave 1).
+    assert first_t(plan, "unknown_troop_1") == 0
+    assert max(first_t(plan, f"unknown_troop_{i}") for i in (1, 2, 3)) < first_t(plan, "unknown_hero_1")
     abil = [a for a in plan.actions if a.type == "hero_ability"]
     assert {a.unit for a in abil} == {"unknown_hero_1"} and len(abil) == 3
     for s in army:
@@ -503,10 +506,93 @@ def test_parse_hero_ability_capped_per_stage():
     base, army = bb_base(), bb_army([("battle_copter", "hero", 1)])
     spawns = usable_spawn_points(base, army)
     acts = [{"t_ms": 0, "type": "deploy", "unit": "battle_copter", "side": "TL"}]
-    acts += [{"t_ms": 1000 * (k + 1), "type": "hero_ability", "unit": "battle_copter"} for k in range(5)]
+    acts += [
+        {"t_ms": 4000 + k * config.BB_HERO_ABILITY_RECHARGE_MS, "type": "hero_ability", "unit": "battle_copter"}
+        for k in range(5)
+    ]
     parsed = parse_bb_plan(pj(acts), base, army, spawns)
     assert len([a for a in parsed.actions if a.type == "hero_ability"]) == 3
     assert len(parsed.dropped) == 2
+
+
+def test_parse_hero_ability_recharge_spacing():
+    base, army = bb_base(), bb_army([("battle_machine", "hero", 1)])
+    spawns = usable_spawn_points(base, army)
+    acts = [
+        {"t_ms": 0, "type": "deploy", "unit": "battle_machine", "side": "TL"},
+        {"t_ms": 4000, "type": "hero_ability", "unit": "battle_machine"},
+        {"t_ms": 4100, "type": "hero_ability", "unit": "battle_machine"},  # terlalu cepat
+        {"t_ms": 4200, "type": "hero_ability", "unit": "battle_machine"},  # terlalu cepat
+        {"t_ms": 19000, "type": "hero_ability", "unit": "battle_machine"},  # tepat +15000ms -> lolos
+        {"t_ms": 33999, "type": "hero_ability", "unit": "battle_machine"},  # 14999ms < 15000ms -> tolak
+        {"t_ms": 34000, "type": "hero_ability", "unit": "battle_machine"},  # tepat +15000ms -> lolos
+        {"t_ms": 49000, "type": "hero_ability", "unit": "battle_machine"},  # melebihi 3x -> tolak
+    ]
+    parsed = parse_bb_plan(pj(acts), base, army, spawns)
+    times = [a.t_ms for a in parsed.actions if a.type == "hero_ability"]
+    assert times == [4000, 19000, 34000]
+    assert len(parsed.dropped) == 4
+    assert sum("recharge" in msg for msg in parsed.dropped) == 3
+    assert sum("melebihi 3x" in msg for msg in parsed.dropped) == 1
+
+
+def test_parse_rejects_t_ms_above_bb_max_t_ms():
+    base, army = bb_base(), bb_army([("boxer_giant", "troop", 2), ("battle_machine", "hero", 1)])
+    spawns = usable_spawn_points(base, army)
+    acts = [
+        {"t_ms": 0, "type": "deploy", "unit": "boxer_giant", "side": "TL", "count": 2},
+        {"t_ms": config.BB_MAX_T_MS, "type": "deploy", "unit": "battle_machine", "side": "TL"},
+        {"t_ms": config.BB_MAX_T_MS + 1, "type": "wait"},
+        {"t_ms": 999_999, "type": "hero_ability", "unit": "battle_machine"},
+    ]
+    parsed = parse_bb_plan(pj(acts), base, army, spawns)
+    assert all(a.t_ms <= config.BB_MAX_T_MS for a in parsed.actions)
+    assert len(parsed.dropped) == 2
+    assert all(str(config.BB_MAX_T_MS) in msg for msg in parsed.dropped)
+
+
+def test_parse_same_t_ms_orders_deploy_before_hero_ability():
+    base, army = bb_base(), bb_army([("battle_machine", "hero", 1)])
+    spawns = usable_spawn_points(base, army)
+    # LLM menaruh hero_ability di indeks 0 sebelum deploy di indeks 1 pada t_ms yang sama.
+    acts = [
+        {"t_ms": 1000, "type": "hero_ability", "unit": "battle_machine"},
+        {"t_ms": 1000, "type": "deploy", "unit": "battle_machine", "side": "TL"},
+    ]
+    parsed = parse_bb_plan(pj(acts), base, army, spawns)
+    types = [a.type for a in parsed.actions]
+    assert types == ["deploy", "hero_ability", "end"]
+    assert parsed.actions[0].t_ms == parsed.actions[1].t_ms == 1000
+
+
+def test_parse_strips_unclosed_think_tag():
+    base, army = bb_base(), bb_army([("boxer_giant", "troop", 2)])
+    spawns = usable_spawn_points(base, army)
+    valid_json = pj([{"t_ms": 0, "type": "deploy", "unit": "boxer_giant", "side": "TL", "count": 2}])
+
+    # <think> terpotong max_tokens berisi draft JSON -> harus ditolak sebagai jawaban kosong!
+    truncated_thought = f"<think>draft awal: {valid_json} masih berpikir..."
+    with pytest.raises(PlanError):
+        parse_bb_plan(truncated_thought, base, army, spawns)
+
+    # JSON valid yang diikuti trailing <think> tak tertutup -> tetap terparse.
+    parsed = parse_bb_plan(f"{valid_json}\n<think>catatan terpotong", base, army, spawns)
+    assert any(a.type == "deploy" and a.unit == "boxer_giant" for a in parsed.actions)
+
+    # <think>...</think> tertutup diikuti JSON valid -> tetap terparse.
+    parsed2 = parse_bb_plan(f"<think>rencana</think>\n{valid_json}", base, army, spawns)
+    assert any(a.type == "deploy" and a.unit == "boxer_giant" for a in parsed2.actions)
+
+
+def test_llm_retry_skips_empty_assistant_message():
+    base, army = bb_base(), bb_army(STAGE1_ARMY)
+    llm = MockLLM("   ", GOOD_STAGE1)
+    s = BBStrategy(llm=llm)
+    s.plan_attack(base, army)
+    assert s.last_fallback_reason is None and len(llm.calls) == 2
+    retry_msgs = llm.calls[1][0]
+    assert all(m["role"] != "assistant" for m in retry_msgs)
+    assert retry_msgs[-1]["role"] == "user" and "JSON tidak valid" in retry_msgs[-1]["content"]
 
 
 def test_parse_errors():
