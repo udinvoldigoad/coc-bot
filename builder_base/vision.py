@@ -1,0 +1,550 @@
+"""OpenCV Builder Base implementation of `core.contracts.Vision`.
+
+Reuses:
+- `vision.boundary.analyze_boundary` for scenery-independent `zoom_ok`,
+  `hidden_bottom`, `spawn_points`, and `core_center`.
+- `vision.army_generic` (`detect_army_bar`, `find_filled_cards`, `card_ready`)
+  plus digit `TemplateMatcher` (`count_digit` / `loot_digit`) from `vision/templates/`.
+
+Builder Base adaptations:
+- No loot filter (`Loot(0, 0, 0)`).
+- No spells, clan castle, or siege machines: counted slots are `troop`
+  (`unknown_troop_*`), uncounted non-glyph slots are `hero` (`unknown_hero_*`).
+- `ability_ready` is evaluated conservatively on `hero` slots only (`None` when
+  uncalibrated, `bool` when calibrated or explicitly requested via helper).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import hashlib
+import json
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from core.contracts import (
+    ArmySlot,
+    BaseAnalysis,
+    BBox,
+    Corner,
+    Detection,
+    Image,
+    Loot,
+    ScreenProfile,
+)
+from vision import config as vision_config
+from vision.army_generic import (
+    _card_features,
+    _has_count_glyph,
+    card_ready,
+    detect_army_bar,
+    find_filled_cards,
+    overlaps_existing,
+)
+from vision.boundary import analyze_boundary
+from vision.buildings import hud_rectangles
+from vision.matching import TemplateMatcher, nms, overlap
+from vision.tools.auto_army import bottom_center
+from vision.tools.crop_templates import read_image
+
+from . import ui_config
+from .catalog import lookup_bb_building, lookup_bb_unit
+from .contracts import BBStage
+from .screen_state import BBScreenStateDetector
+
+_BB_UNIT_CATEGORIES: frozenset[str] = frozenset({"troop", "hero"})
+
+
+@dataclass(frozen=True)
+class _BBBuildingTemplate:
+    label: str
+    is_hall: bool
+    gray: np.ndarray
+    threshold: float
+
+
+def ability_glow_fraction(image: np.ndarray, profile: ScreenProfile, card: BBox) -> float:
+    """Fraction of pixels on the outer card border matching the BB ability-ready glow HSV."""
+    h, w = image.shape[:2]
+    x0, y0 = max(0, card.x), max(0, card.y)
+    x1, y1 = min(w, card.x + card.w), min(h, card.y + card.h)
+    crop = image[y0:y1, x0:x1]
+    if crop.shape[0] < 4 or crop.shape[1] < 4:
+        return 0.0
+    hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
+    bw = max(2, round(ui_config.BB_ABILITY_BORDER_WIDTH_REF * profile.scale))
+    bw = min(bw, crop.shape[0] // 2, crop.shape[1] // 2)
+    border_mask = np.zeros(hsv.shape[:2], dtype=bool)
+    border_mask[:bw, :] = True
+    border_mask[-bw:, :] = True
+    border_mask[:, :bw] = True
+    border_mask[:, -bw:] = True
+    glow = cv2.inRange(hsv, ui_config.BB_ABILITY_GLOW_HSV_LOW, ui_config.BB_ABILITY_GLOW_HSV_HIGH) > 0
+    return float(glow[border_mask].mean()) if border_mask.any() else 0.0
+
+
+def detect_ability_ready(
+    img: np.ndarray,
+    profile: ScreenProfile,
+    card: BBox,
+    *,
+    calibrated: bool | None = None,
+) -> bool | None:
+    """Conservatively estimate active-ability readiness on a BB army-bar card.
+
+    Returns `None` when `calibrated` (defaulting to `ui_config.BB_UI_CALIBRATED`)
+    is `False` or the card crop is invalid, preventing false positives/negatives
+    before real mid-battle BB frames are calibrated. When `calibrated=True`,
+    returns `True` iff border glow meets `BB_ABILITY_GLOW_MIN_FRAC`.
+    """
+    h, w = img.shape[:2]
+    x0, y0 = max(0, card.x), max(0, card.y)
+    x1, y1 = min(w, card.x + card.w), min(h, card.y + card.h)
+    if x1 - x0 < 4 or y1 - y0 < 4:
+        return None
+    is_cal = ui_config.BB_UI_CALIBRATED if calibrated is None else calibrated
+    if not is_cal:
+        return None
+    return ability_glow_fraction(img, profile, card) >= ui_config.BB_ABILITY_GLOW_MIN_FRAC
+
+
+def _load_bb_building_templates(buildings_dir: Path) -> list[_BBBuildingTemplate]:
+    manifest_path = Path(buildings_dir) / ui_config.BB_MANIFEST_NAME
+    if not manifest_path.is_file():
+        return []
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    if manifest.get("approved") is not True:
+        return []
+
+    root = Path(buildings_dir).resolve()
+    loaded: list[_BBBuildingTemplate] = []
+    for record in manifest.get("templates", []):
+        if not isinstance(record, dict) or record.get("approved") is not True:
+            continue
+        rel = record.get("path")
+        label = record.get("label")
+        expected_sha = record.get("sha256")
+        if not isinstance(rel, str) or not isinstance(label, str) or not label.strip():
+            continue
+        path = (root / rel).resolve()
+        if not path.is_relative_to(root) or not path.is_file():
+            continue
+        raw = path.read_bytes()
+        if not isinstance(expected_sha, str) or hashlib.sha256(raw).hexdigest() != expected_sha:
+            continue
+        gray = cv2.cvtColor(read_image(path), cv2.COLOR_BGR2GRAY)
+        if float(gray.std()) < 1.0:
+            continue
+        info = lookup_bb_building(label)
+        cat = record.get("category")
+        is_hall = (info is not None and info.name == "builder_hall") or cat == "town_hall"
+        is_def = (
+            info is not None and info.category in {"anti_ground", "anti_air", "dual_defense"}
+        ) or cat == "defense"
+        if not (is_hall or is_def):
+            continue
+        threshold = float(record.get("threshold", ui_config.BB_BUILDING_MATCH_THRESHOLD))
+        if not 0.0 < threshold <= 1.0:
+            continue
+        loaded.append(_BBBuildingTemplate(label=label, is_hall=is_hall, gray=gray, threshold=threshold))
+    return loaded
+
+
+class BBVision:
+    """Builder Base vision adapter implementing `core.contracts.Vision`."""
+
+    def __init__(
+        self,
+        bb_template_dir: Path = ui_config.BB_TEMPLATE_DIR,
+        digit_template_dir: Path = vision_config.TEMPLATE_DIR,
+        profile: ScreenProfile | None = None,
+        screen_detector: BBScreenStateDetector | None = None,
+    ) -> None:
+        self.bb_template_dir = Path(bb_template_dir)
+        self.digit_matcher = TemplateMatcher(digit_template_dir)
+        has_bb_catalog = (
+            (self.bb_template_dir / ui_config.BB_MANIFEST_NAME).is_file()
+            or (self.bb_template_dir / ui_config.BB_LABELS_NAME).is_file()
+        )
+        self.bb_unit_matcher = TemplateMatcher(self.bb_template_dir) if has_bb_catalog else None
+        self._building_templates = _load_bb_building_templates(self.bb_template_dir / "buildings")
+        self.profile = profile
+        self.screen_detector = screen_detector
+        self._lazy_screen_detector: BBScreenStateDetector | None = None
+        self.diagnostics: list[str] = []
+        self.detections: list[Detection] = []
+
+    def _profile(self, image: Image) -> ScreenProfile:
+        if (
+            not isinstance(image, np.ndarray)
+            or image.ndim != 3
+            or image.shape[2] != 3
+            or image.dtype != np.uint8
+            or not image.size
+        ):
+            raise ValueError("BBVision membutuhkan gambar BGR uint8 HxWx3, bukan frame kosong.")
+        size = (image.shape[1], image.shape[0])
+        if self.profile is not None and self.profile.screen_size != size:
+            raise ValueError("Ukuran screenshot berbeda dari ScreenProfile device.")
+        return self.profile or ScreenProfile(size)
+
+    @staticmethod
+    def _army_region(profile: ScreenProfile) -> BBox:
+        left, top = bottom_center(profile, vision_config.ARMY_LEFT, vision_config.ARMY_TOP)
+        right, bottom = bottom_center(
+            profile,
+            profile.reference_size[0] - vision_config.ARMY_RIGHT_MARGIN,
+            vision_config.ARMY_BOTTOM,
+        )
+        return BBox(left, top, max(1, right - left), max(1, bottom - top))
+
+    @staticmethod
+    def _army_icon_region(profile: ScreenProfile) -> BBox:
+        left, top = bottom_center(
+            profile, vision_config.ARMY_LEFT, vision_config.ARMY_ICON_SEARCH_TOP
+        )
+        right, bottom = bottom_center(
+            profile,
+            profile.reference_size[0] - vision_config.ARMY_RIGHT_MARGIN,
+            vision_config.ARMY_ICON_SEARCH_BOTTOM,
+        )
+        return BBox(left, top, max(1, right - left), max(1, bottom - top))
+
+    def _number(
+        self, image: np.ndarray, profile: ScreenProfile, region: BBox, category: str
+    ) -> int | None:
+        if not self.digit_matcher.has_category(category):
+            return None
+        found = self.digit_matcher.find(image, profile, {category}, region)
+        digits = sorted((d for _, d in found), key=lambda d: d.bbox.x)
+        self.detections.extend(digits)
+        if not digits:
+            return None
+        if any(
+            a.bbox.x + a.bbox.w > b.bbox.x + vision_config.DIGIT_MAX_OVERLAP * profile.scale
+            for a, b in zip(digits, digits[1:])
+        ):
+            return None
+
+        x, y = max(0, region.x), max(0, region.y)
+        right = min(image.shape[1], region.x + region.w)
+        bottom = min(image.shape[0], region.y + region.h)
+        if right <= x or bottom <= y:
+            return None
+
+        hsv = cv2.cvtColor(image[y:bottom, x:right], cv2.COLOR_BGR2HSV)
+        white = (
+            (hsv[:, :, 1] <= vision_config.DIGIT_WHITE_SATURATION)
+            & (hsv[:, :, 2] >= vision_config.DIGIT_WHITE_VALUE)
+        ).astype(np.uint8)
+        dark = hsv[:, :, 2] < vision_config.DIGIT_OUTLINE_VALUE
+        _, components, stats, _ = cv2.connectedComponentsWithStats(white)
+        row_height = float(np.median([d.bbox.h for d in digits]))
+        row_center = float(np.median([d.bbox.y + d.bbox.h / 2 - y for d in digits]))
+        radius = max(1, round(vision_config.DIGIT_OUTLINE_RADIUS * profile.scale))
+        kernel = np.ones((2 * radius + 1, 2 * radius + 1), np.uint8)
+        covered = np.zeros(white.shape, np.uint8)
+        for digit in digits:
+            b = digit.bbox
+            cv2.rectangle(covered, (b.x - x, b.y - y), (b.x + b.w - x, b.y + b.h - y), 1, -1)
+
+        for idx, (cx, cy, width, height, area) in enumerate(stats[1:], 1):
+            minimum_height = max(
+                vision_config.DIGIT_MIN_HEIGHT * profile.scale,
+                vision_config.DIGIT_HEIGHT_FRACTION * row_height,
+            )
+            if height < minimum_height or area < vision_config.DIGIT_MIN_AREA * profile.scale**2:
+                continue
+            if (
+                height > vision_config.DIGIT_MAX_HEIGHT_FRACTION * row_height
+                or width > vision_config.DIGIT_MAX_ASPECT * height
+                or abs(cy + height / 2 - row_center)
+                > vision_config.DIGIT_ROW_CENTER_TOLERANCE * row_height
+            ):
+                continue
+            glyph = components == idx
+            local = glyph[
+                max(0, cy - radius) : cy + height + radius,
+                max(0, cx - radius) : cx + width + radius,
+            ].astype(np.uint8)
+            ring = (cv2.dilate(local, kernel) > 0) & (local == 0)
+            local_dark = dark[
+                max(0, cy - radius) : cy + height + radius,
+                max(0, cx - radius) : cx + width + radius,
+            ]
+            if not ring.any() or float(local_dark[ring].mean()) < vision_config.DIGIT_OUTLINE_MIN_COVERAGE:
+                continue
+            if float(covered[glyph].mean()) < vision_config.DIGIT_COVERAGE:
+                return None
+        return int("".join(d.label for d in digits))
+
+    def _read_count(
+        self, image: np.ndarray, profile: ScreenProfile, count_region: BBox
+    ) -> int | None:
+        count = self._number(image, profile, count_region, "count_digit")
+        if count is None and self.digit_matcher.has_category("loot_digit"):
+            count = self._number(image, profile, count_region, "loot_digit")
+        return count
+
+    def _has_flexible_digits(self) -> bool:
+        labels = {
+            t.label
+            for t in self.digit_matcher.templates
+            if t.category in {"count_digit", "loot_digit"}
+        }
+        return len(labels) >= vision_config.FLEX_MIN_DIGIT_LABELS
+
+    def _match_buildings(
+        self,
+        image: np.ndarray,
+        profile: ScreenProfile,
+        center: tuple[int, int] | None,
+    ) -> tuple[Detection | None, list[Detection]]:
+        if not self._building_templates:
+            self.diagnostics.append(
+                "Template bangunan Builder Base belum tersedia; town_hall=None dan defenses kosong."
+            )
+            return None, []
+        if center is None:
+            return None, []
+
+        cx, cy = center
+        rx, ry = (round(d * profile.scale) for d in vision_config.BUILDING_SEARCH_RADIUS)
+        left, top, right, bottom = profile.insets
+        _, army_top = profile.to_screen((0, vision_config.ARMY_TOP), Corner.BOTTOM_LEFT)
+        x0 = max(left, cx - rx)
+        y0 = max(top, cy - ry)
+        x1 = min(image.shape[1] - right, cx + rx)
+        y1 = min(image.shape[0] - bottom, army_top, cy + ry)
+        if x1 <= x0 or y1 <= y0:
+            return None, []
+
+        gray = cv2.cvtColor(image[y0:y1, x0:x1], cv2.COLOR_BGR2GRAY)
+        masks = hud_rectangles(profile)
+        hall_labels = {t.label for t in self._building_templates if t.is_hall}
+        candidates: list[Detection] = []
+        for tpl in self._building_templates:
+            seen_sizes: set[tuple[int, int]] = set()
+            for scale in profile.template_scales():
+                size = (
+                    max(1, round(tpl.gray.shape[1] * scale)),
+                    max(1, round(tpl.gray.shape[0] * scale)),
+                )
+                if size in seen_sizes or size[0] > gray.shape[1] or size[1] > gray.shape[0]:
+                    continue
+                seen_sizes.add(size)
+                patch = cv2.resize(
+                    tpl.gray,
+                    size,
+                    interpolation=cv2.INTER_AREA if scale < 1.0 else cv2.INTER_LINEAR,
+                )
+                if float(patch.std()) < 1.0:
+                    continue
+                scores = cv2.matchTemplate(gray, patch, cv2.TM_CCOEFF_NORMED)
+                scores = np.nan_to_num(scores, nan=-1.0, posinf=-1.0, neginf=-1.0)
+                peaks = (scores >= tpl.threshold) & (scores == cv2.dilate(scores, None))
+                ys, xs = np.where(peaks)
+                order = np.argsort(scores[ys, xs])[::-1][: vision_config.MAX_MATCHES_PER_TEMPLATE]
+                for idx in order:
+                    px, py = int(xs[idx]), int(ys[idx])
+                    box = BBox(x0 + px, y0 + py, size[0], size[1])
+                    bx, by = box.center
+                    if abs(bx - cx) / max(1, rx) + abs(by - cy) / max(1, ry) > vision_config.BUILDING_DIAMOND_MARGIN:
+                        continue
+                    if any(
+                        box.x < mc and box.x + box.w > ma and box.y < md and box.y + box.h > mb
+                        for ma, mb, mc, md in masks
+                    ):
+                        continue
+                    candidates.append(
+                        Detection(tpl.label, box, float(np.clip(scores[py, px], 0.0, 1.0)))
+                    )
+
+        kept = nms(candidates)
+        builder_hall = next((d for d in kept if d.label in hall_labels), None)
+        defenses = [d for d in kept if d.label not in hall_labels]
+        return builder_hall, defenses
+
+    def analyze_base(self, img: Image) -> BaseAnalysis:
+        profile = self._profile(img)
+        self.diagnostics = []
+        self.detections = []
+
+        zoom_ok, hidden_bottom, spawn_points, center = analyze_boundary(img, profile)
+        if center is None:
+            self.diagnostics.append(
+                "Batas deploy Builder Base tidak cukup jelas; zoom_ok=False dan spawn point kosong."
+            )
+        builder_hall, defenses = self._match_buildings(img, profile, center)
+        self.detections.extend(defenses)
+        if builder_hall is not None:
+            self.detections.append(builder_hall)
+
+        return BaseAnalysis(
+            screen_size=profile.screen_size,
+            town_hall=builder_hall,
+            zoom_ok=zoom_ok,
+            hidden_bottom=hidden_bottom,
+            defenses=defenses,
+            spawn_points=spawn_points,
+            core_center=center,
+            loot=Loot(0, 0, 0),
+        )
+
+    def detect_army(self, img: Image) -> list[ArmySlot]:
+        profile = self._profile(img)
+        self.diagnostics = []
+        self.detections = []
+
+        bar_ok, bg_v = detect_army_bar(img, profile)
+        if not bar_ok:
+            return []
+
+        cards = find_filled_cards(img, profile, bg_v)
+        if not cards:
+            return []
+
+        region = self._army_region(profile)
+        count_h = max(1, round(vision_config.ARMY_COUNT_HEIGHT * profile.scale))
+        slots: list[ArmySlot] = []
+        used: list[BBox] = []
+
+        # Layer 1: optional approved BB unit icon templates (strictly troop/hero only).
+        if self.bb_unit_matcher is not None and any(
+            self.bb_unit_matcher.has_category(c) for c in _BB_UNIT_CATEGORIES
+        ):
+            found = self.bb_unit_matcher.find(
+                img, profile, set(_BB_UNIT_CATEGORIES), self._army_icon_region(profile)
+            )
+            for template, detection in found:
+                cx, cy = detection.bbox.center
+                card = next(
+                    (b for b in cards if b.x <= cx < b.x + b.w and b.y <= cy < b.y + b.h),
+                    None,
+                )
+                if card is None:
+                    width = max(1, round(vision_config.ARMY_SLOT_WIDTH * profile.scale))
+                    height = max(1, round(vision_config.ARMY_SLOT_HEIGHT * profile.scale))
+                    card = BBox(cx - width // 2, region.y, width, height)
+                if any(
+                    overlap(card, prev) > vision_config.NMS_IOU
+                    or prev.x <= cx < prev.x + prev.w
+                    for prev in used
+                ):
+                    continue
+                used.append(card)
+                unit_info = lookup_bb_unit(template.label)
+                canonical_name = unit_info.name if unit_info is not None else template.label
+                kind = "hero" if template.category == "hero" else "troop"
+                if kind == "hero":
+                    count: int | None = 1
+                else:
+                    count = self._read_count(
+                        img, profile, BBox(card.x, region.y, card.w, count_h)
+                    )
+                if count is None:
+                    self.diagnostics.append(
+                        f"Jumlah {canonical_name} tidak terbaca; slot tidak ready."
+                    )
+                b = detection.bbox
+                hsv = cv2.cvtColor(img[b.y : b.y + b.h, b.x : b.x + b.w], cv2.COLOR_BGR2HSV)
+                colorful = float(np.median(hsv[:, :, 1])) >= vision_config.READY_SATURATION
+                ability_ready = detect_ability_ready(img, profile, card) if kind == "hero" else None
+                slots.append(
+                    ArmySlot(
+                        name=canonical_name,
+                        kind=kind,
+                        count=count or 0,
+                        slot_pos=card.center,
+                        ready=count is not None and count > 0 and colorful,
+                        ability_ready=ability_ready,
+                    )
+                )
+                self.detections.append(
+                    Detection(f"{kind}:{canonical_name}", card, detection.confidence)
+                )
+
+        # Layer 2: language-free BB generic card discovery (troop vs hero only).
+        uncovered = [card for card in cards if not overlaps_existing(card, used)]
+        if uncovered:
+            if not self._has_flexible_digits():
+                self.diagnostics.append(
+                    "Template digit belum tersedia untuk deteksi bar pasukan Builder Base."
+                )
+                return sorted(slots, key=lambda s: s.slot_pos[0])
+
+            troop_idx = 0
+            hero_idx = 0
+            for card in uncovered:
+                count_region = BBox(card.x, region.y, card.w, count_h)
+                count = self._read_count(img, profile, count_region)
+                feats = _card_features(img, card)
+                if count is not None and count > 0:
+                    kind = "troop"
+                    resolved_count: int | None = count
+                elif _has_count_glyph(feats):
+                    kind = "troop"
+                    resolved_count = None
+                else:
+                    kind = "hero"
+                    resolved_count = 1
+
+                if kind == "troop":
+                    troop_idx += 1
+                    name = f"unknown_troop_{troop_idx}"
+                else:
+                    hero_idx += 1
+                    name = f"unknown_hero_{hero_idx}"
+
+                if resolved_count is None:
+                    self.diagnostics.append(f"Jumlah {name} tidak terbaca; slot tidak ready.")
+
+                colorful = card_ready(img, profile, card)
+                ready = resolved_count is not None and resolved_count > 0 and colorful
+                ability_ready = detect_ability_ready(img, profile, card) if kind == "hero" else None
+                slots.append(
+                    ArmySlot(
+                        name=name,
+                        kind=kind,
+                        count=resolved_count or 0,
+                        slot_pos=card.center,
+                        ready=ready,
+                        ability_ready=ability_ready,
+                    )
+                )
+                self.detections.append(Detection(f"{kind}:{name}", card, 1.0))
+
+        return sorted(slots, key=lambda s: s.slot_pos[0])
+
+    def _resolve_stage_detector(self) -> BBScreenStateDetector | None:
+        if self.screen_detector is not None:
+            return self.screen_detector
+        if self._lazy_screen_detector is not None:
+            return self._lazy_screen_detector
+        ui_dir = self.bb_template_dir / "ui"
+        if not (ui_dir / ui_config.BB_STAGE2_BANNER_ICON).is_file():
+            return None
+        self._lazy_screen_detector = BBScreenStateDetector(
+            ui_template_dir=ui_dir, profile=self.profile
+        )
+        return self._lazy_screen_detector
+
+    def detect_stage(
+        self,
+        img: Image,
+        screen_detector: BBScreenStateDetector | None = None,
+    ) -> BBStage:
+        """Return `2` when Stage 2 banner is detected on a non-modal frame, else `1`."""
+        self._profile(img)
+        detector = screen_detector if screen_detector is not None else self._resolve_stage_detector()
+        if detector is None or not detector.stage2_available:
+            return 1
+        obs = detector.classify(img, scouting_army_fn=lambda _: True)
+        if obs.state == "bb_stage_2_scouting":
+            return 2
+        return 1
