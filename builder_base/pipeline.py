@@ -22,6 +22,7 @@ import inspect
 import json
 import logging
 from pathlib import Path
+import shutil
 import time
 from typing import Any
 from uuid import uuid4
@@ -39,6 +40,17 @@ from .strategy import BBStrategy
 from .vision import BBVision
 
 logger = logging.getLogger(__name__)
+
+# Memori taktik (T51) & pembaca hasil battle (T53) opsional: modul belum ada -> None.
+try:
+    from strategy.memory import DEFAULT_MEMORY_PATH, StrategyMemory
+except ImportError:  # pragma: no cover - tergantung urutan merge
+    StrategyMemory = None
+    DEFAULT_MEMORY_PATH = Path("debug_out/strategy_memory.json")
+try:
+    from vision.result_outcome import read_battle_outcome
+except ImportError:  # pragma: no cover - tergantung urutan merge
+    read_battle_outcome = None
 
 BB_LIVE_DETECTOR_REQUIRED = (
     "Detektor layar hasil Builder Base belum dikalibrasi (template "
@@ -79,6 +91,8 @@ class BBPipeline:
     strategy: BBStrategy
     executor: BBExecutor
     screen_detector: object | None = None
+    memory: object | None = None
+    outcome_reader: Callable[..., Any] | None = None
 
 
 @dataclass
@@ -126,6 +140,49 @@ def _plan_stage(strategy, base, army, stage: int, fast_deploy: bool) -> BattlePl
     return plan_stage(base, army, stage=stage)
 
 
+def _accepts_kwarg(fn, name: str) -> bool:
+    """True bila ``fn`` mendeklarasikan parameter ``name`` secara eksplisit (bukan ``**kwargs``)."""
+    try:
+        param = inspect.signature(fn).parameters.get(name)
+    except (TypeError, ValueError):
+        return False
+    return param is not None and param.kind in (param.KEYWORD_ONLY, param.POSITIONAL_OR_KEYWORD)
+
+
+def make_memory(args) -> Any:
+    """``StrategyMemory`` sekali saat start; None bila ``--no-memory``/modul belum ada/gagal."""
+    if getattr(args, "no_memory", False) or StrategyMemory is None:
+        return None
+    path = getattr(args, "memory_file", None) or DEFAULT_MEMORY_PATH
+    try:
+        return StrategyMemory(path=path)
+    except Exception as exc:  # noqa: BLE001 - memori tidak boleh menghentikan bot
+        logger.warning("Memori taktik tidak tersedia (%s): %s", path, exc)
+        return None
+
+
+def _int_or_none(value) -> int | None:
+    try:
+        return None if value is None else int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def read_outcome(reader, frame, mode: str) -> dict | None:
+    """Baca bintang/persen dari layar hasil; error apa pun -> None (siklus tetap selesai)."""
+    if reader is None or frame is None:
+        return None
+    try:
+        outcome = reader(frame, mode=mode)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Gagal membaca hasil battle (%s): %s", mode, exc)
+        return None
+    if outcome is None:
+        return None
+    return {"stars": _int_or_none(getattr(outcome, "stars", None)),
+            "destruction_pct": _int_or_none(getattr(outcome, "destruction_pct", None))}
+
+
 def _save_png(frame, directory: Path, stem: str) -> Path:
     """Tulis PNG secara eksklusif (tidak pernah menimpa file lama)."""
     import cv2
@@ -163,8 +220,15 @@ def run_bb_once(
     sleep: Callable[[float], None] | None = None,
     capture_dir=None,
     capture_wait_s: float = BB_CAPTURE_WAIT_S,
+    memory=None,
+    outcome_reader=None,
 ) -> BBRunResult:
-    """Jalankan satu siklus battle Builder Base dan selalu tulis ``bb_cycle_<id>.json``."""
+    """Jalankan satu siklus battle Builder Base dan selalu tulis ``bb_cycle_<id>.json``.
+
+    ``memory`` (``StrategyMemory``) merekam episode setelah battle live selesai;
+    ``outcome_reader(frame, mode="builder")`` membaca bintang/persen layar hasil (default
+    ``vision.result_outcome.read_battle_outcome`` bila tersedia). Keduanya aman gagal.
+    """
     if live_capture and dry_run:
         raise ValueError("bb-live-capture wajib dipakai bersama --live")
     if live_capture and auto_nav:
@@ -198,6 +262,13 @@ def run_bb_once(
     nav_taps = 0
     nav_last_state = None
     effective_max_stage = max_stage
+    overlays: dict[str, str] = {}
+    stage_data: dict[int, dict[str, Any]] = {}
+    outcome_info: dict | None = None
+    memory_recorded = 0
+    # Frame hasil BB sudah ada dari wait_stage_outcome: membaca hasil tidak butuh screenshot.
+    reader = outcome_reader if outcome_reader is not None else read_battle_outcome
+    attack_started = started
 
     def timed(stage, operation):
         t0 = time.perf_counter()
@@ -238,9 +309,42 @@ def run_bb_once(
             base = timed(f"{key}_analyze_base", lambda: vision.analyze_base(image))
         return base, image
 
-    def record_plan(plan: BattlePlan) -> None:
-        fallback_reasons.append(getattr(strategy, "last_fallback_reason", None))
-        repairs.extend(getattr(strategy, "last_repairs", ()) or ())
+    def record_plan(plan: BattlePlan, stage: int, base, army) -> None:
+        reason = getattr(strategy, "last_fallback_reason", None)
+        stage_repairs = list(getattr(strategy, "last_repairs", ()) or ())
+        fallback_reasons.append(reason)
+        repairs.extend(stage_repairs)
+        stage_data[stage] = {"base": base, "army": army, "plan": plan,
+                             "fallback": bool(reason), "repairs": len(stage_repairs)}
+
+    def record_memory(outcome: dict | None) -> None:
+        """Rekam episode Stage 1 (dan Stage 2 bila dieksekusi); error tidak memutus siklus."""
+        nonlocal memory_recorded
+        if memory is None:
+            return
+        stars = outcome.get("stars") if outcome else None
+        pct = outcome.get("destruction_pct") if outcome else None
+        reached_stage_2 = frames.stage_2 is not None
+        episodes = []
+        if 1 in stage_data:
+            if reached_stage_2:
+                # Stage 1 100% (Stage 2 terbuka) = menang, apa pun hasil akhir Stage 2.
+                episodes.append((1, None, 100, 2))
+            else:
+                episodes.append((1, stars, pct, 1))
+        if 2 in stage_data and result.stages_played >= 2:
+            episodes.append((2, stars, pct, 2))
+        for stage, ep_stars, ep_pct, played in episodes:
+            data = stage_data[stage]
+            try:
+                memory.record_episode(
+                    mode="builder", base=data["base"], army=data["army"], plan=data["plan"],
+                    stars=ep_stars, destruction_pct=ep_pct, stage=stage, stages_played=played,
+                    fallback=data["fallback"], repairs=data["repairs"],
+                )
+                memory_recorded += 1
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Gagal merekam memori taktik BB stage %d: %s", stage, exc)
 
     def make_should_stop(stop_states) -> Callable[[], bool] | None:
         if dry_run or live_capture:
@@ -256,8 +360,20 @@ def run_bb_once(
         return should_stop
 
     def execute(plan, army, stage: int, frame, stop_states) -> None:
+        kwargs = {}
+        if _accepts_kwarg(executor.execute, "overlay_name"):
+            # Nama unik per siklus: --loop / run berulang tidak menimpa overlay lama.
+            kwargs["overlay_name"] = f"bb_stage{stage}_overlay_{cycle_id[:8]}.png"
         executor.execute(plan, army, device, dry_run=dry_run, stage=stage, frame=frame,
-                         should_stop_fn=make_should_stop(stop_states), clock=clock, sleep=sleep)
+                         should_stop_fn=make_should_stop(stop_states), clock=clock, sleep=sleep,
+                         **kwargs)
+        path = getattr(executor, "last_overlay_path", None) if kwargs else None
+        if isinstance(path, Path) and path.is_file():
+            overlays[f"stage_{stage}_overlay"] = str(path.resolve())
+            try:  # salinan "terbaru" dengan nama lama agar alat/tes lama tetap menemukannya
+                shutil.copyfile(path, path.with_name(f"bb_stage{stage}_overlay.png"))
+            except OSError as exc:
+                logger.warning("Gagal menyalin overlay terbaru BB stage %d: %s", stage, exc)
 
     try:
         # ---------- Gerbang keamanan: 0 panggilan device sebelum lolos ----------
@@ -297,6 +413,8 @@ def run_bb_once(
             machine.transition(BBBotState.BB_MATCHING, "auto-nav: mencari lawan")
             machine.transition(BBBotState.STAGE_1_SCOUTING, nav.reason)
             image = nav_frame
+        # Waktu ke aksi pertama dihitung pasca-navigasi (tanpa awan matchmaking), seperti HV.
+        attack_started = time.perf_counter()
 
         # ---------- Stage 1 ----------
         if image is None:
@@ -314,9 +432,9 @@ def run_bb_once(
             return stop("not_scouting", message=BB_NOT_SCOUTING_MESSAGE)
         result.stage_1_plan = timed("stage_1_plan", lambda: _plan_stage(
             strategy, base1, army1, 1, fast_deploy))
-        record_plan(result.stage_1_plan)
+        record_plan(result.stage_1_plan, 1, base1, army1)
         machine.transition(BBBotState.STAGE_1_ATTACKING, "rencana Stage 1 siap")
-        timings["time_to_first_action"] = time.perf_counter() - started
+        timings["time_to_first_action"] = time.perf_counter() - attack_started
         timed("stage_1_execute", lambda: execute(
             result.stage_1_plan, army1, 1, image, BB_STOP_STATES_STAGE_1))
         result.stages_played = 1
@@ -365,7 +483,7 @@ def run_bb_once(
             if _any_ready(army2):
                 result.stage_2_plan = timed("stage_2_plan", lambda: _plan_stage(
                     strategy, base2, army2, 2, fast_deploy))
-                record_plan(result.stage_2_plan)
+                record_plan(result.stage_2_plan, 2, base2, army2)
                 machine.transition(BBBotState.STAGE_2_ATTACKING, "rencana Stage 2 siap")
                 timed("stage_2_execute", lambda: execute(
                     result.stage_2_plan, army2, 2, stage2_frame, BB_STOP_STATES_STAGE_2))
@@ -379,6 +497,8 @@ def run_bb_once(
 
         if outcome == "result":
             machine.transition(BBBotState.BB_RESULT, "layar hasil Builder Base terdeteksi")
+            outcome_info = read_outcome(reader, outcome_frame, "builder")
+            record_memory(outcome_info)
             if auto_nav:
                 home_nav = bb_tap_return_home(device, screen_detector, dry_run=False,
                                               clock=clock, sleep=sleep)
@@ -453,6 +573,9 @@ def run_bb_once(
             "nav_last_state": nav_last_state,
             "capture_screenshots": capture_screenshots,
             "raw_screenshots": raw_screenshots,
+            **overlays,
+            "outcome": outcome_info,
+            "memory_episodes_recorded": memory_recorded,
             "raw_error": raw_error,
             "fallback_reasons": fallback_reasons,
             "repairs": repairs,
@@ -483,8 +606,11 @@ def build_bb_pipeline(args) -> BBPipeline:
         return client
 
     fast_deploy = bool(getattr(args, "bb_fast_deploy", False))
+    memory = make_memory(args)
+    kwargs = {"memory": memory} if memory is not None and _accepts_kwarg(BBStrategy, "memory") else {}
     strategy = BBStrategy(llm=client, total_timeout_s=timeout, llm_factory=cached_factory,
-                          context=BBBattleContext(fast_deploy=fast_deploy))
+                          context=BBBattleContext(fast_deploy=fast_deploy), **kwargs)
     return BBPipeline(ADBDevice(serial=args.serial), BBVision(), strategy,
                       BBExecutor(debug_out=args.debug_out),
-                      getattr(args, "bb_screen_detector", None))
+                      getattr(args, "bb_screen_detector", None),
+                      memory=memory, outcome_reader=read_battle_outcome)

@@ -2,7 +2,7 @@
 
 Fitur khusus Builder Base dibanding Home Village:
 - Default WAJIB ``dry_run=True`` (simpan overlay tanpa tap).
-- Menyimpan overlay per stage ke ``debug_out / f"bb_stage{stage}_overlay.png"`` tanpa
+- Menyimpan overlay per stage ke ``debug_out / (overlay_name or f"bb_stage{stage}_overlay.png")`` tanpa
   extra ``device.screenshot()`` jika ``frame`` diberikan.
 - Mendukung ``deploy``, ``hero_ability`` (re-tap slot untuk active ability troop maupun
   rechargeable hero ability berkali-kali), ``wait``, dan ``end`` (berhenti kirim aksi,
@@ -49,6 +49,7 @@ class BBExecutor:
             raise ValueError("early_stop_poll_s must be finite and > 0")
         self.debug_out = Path(debug_out)
         self.early_stop_poll_s = early_stop_poll_s
+        self.last_overlay_path: Path | None = None
 
     def execute(
         self,
@@ -62,9 +63,12 @@ class BBExecutor:
         should_stop_fn: Callable[[], bool] | None = None,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
+        overlay_name: str | None = None,
     ) -> int:
         """Jalankan ``BattlePlan`` untuk satu stage Builder Base.
 
+        ``overlay_name``: nama file overlay di ``debug_out`` (default
+        ``bb_stage{stage}_overlay.png``); path terakhir disimpan di ``last_overlay_path``.
         Mengembalikan jumlah aksi yang dieksekusi di device (0 pada ``dry_run=True``).
         """
         if stage not in (1, 2):
@@ -75,8 +79,10 @@ class BBExecutor:
             slots.setdefault(slot.name, slot)
         self._validate_units(plan, slots)
 
+        self.last_overlay_path = None
         if dry_run or frame is not None:
-            self._write_overlay(plan, slots, device, stage=stage, frame=frame)
+            self.last_overlay_path = self._write_overlay(
+                plan, slots, device, stage=stage, frame=frame, overlay_name=overlay_name)
 
         if dry_run:
             for action in plan.actions:
@@ -279,6 +285,7 @@ class BBExecutor:
         *,
         stage: int,
         frame: Image | None = None,
+        overlay_name: str | None = None,
     ) -> Path:
         image = frame.copy() if frame is not None else device.screenshot()
         markers = self._overlay_markers(plan, slots)
@@ -286,7 +293,7 @@ class BBExecutor:
             cv2.circle(image, point, TAP_MARKER_RADIUS, color, thickness=3)
 
         self.debug_out.mkdir(parents=True, exist_ok=True)
-        output = self.debug_out / f"bb_stage{stage}_overlay.png"
+        output = self.debug_out / (overlay_name or f"bb_stage{stage}_overlay.png")
         if not cv2.imwrite(str(output), image):
             raise OSError(f"Could not write Builder Base overlay to {output}")
         logger.info("BB stage=%d tap overlay saved to %s", stage, output)
