@@ -157,28 +157,65 @@ def test_invalid_image_or_profile_raises(detector):
 
 @pytest.mark.parametrize("path", RESULTS, ids=lambda p: p.name)
 @pytest.mark.parametrize(
-    "size,interp",
-    [(None, None), ((2400, 1080), cv2.INTER_CUBIC), ((1200, 540), cv2.INTER_AREA)],
+    "size,interp,expected_center",
+    [
+        (None, None, (800, 621)),
+        ((2400, 1080), cv2.INTER_CUBIC, (1200, 932)),
+        ((1200, 540), cv2.INTER_AREA, (600, 466)),
+    ],
     ids=["native_1600x720", "2400x1080", "1200x540"],
 )
-def test_result_screens_classified_as_result(detector, path, size, interp):
+def test_result_screens_classified_as_result(detector, path, size, interp, expected_center):
     raw = cv2.imread(str(path))
     assert raw is not None
     image = cv2.resize(raw, size, interpolation=interp) if size is not None else raw
     obs = detector.classify(image)
     raw_scores = detector.scores(image)
     assert obs.state == "result"
-    assert obs.confidence >= config.RESULT_MATCH_THRESHOLD
+    assert obs.confidence >= 0.90
     assert obs.action_pos == detector.result_detector.return_home_button_pos(image)
+    assert obs.action_pos is not None
+    assert abs(obs.action_pos[0] - expected_center[0]) <= 4, obs.action_pos
+    assert abs(obs.action_pos[1] - expected_center[1]) <= 4, obs.action_pos
     assert raw_scores["home"] < 0.50
     assert raw_scores["attack_menu"] < 0.50
     assert raw_scores["army_confirm"] < 0.50
 
 
+def test_local_result_no_gray_btn_screen(detector):
+    uploads = _resolve_local_uploads_dir()
+    if uploads is None:
+        pytest.skip("local gitignored user_uploads directory not present")
+    res_png = uploads / "result_no_gray_btn_001.png"
+    if not res_png.is_file():
+        pytest.skip("local result_no_gray_btn_001.png upload not present")
+
+    img_2400 = cv2.imread(str(res_png))
+    assert img_2400 is not None and img_2400.shape == (1080, 2400, 3)
+    img_1600 = cv2.resize(img_2400, (1600, 720), interpolation=cv2.INTER_AREA)
+    img_1200 = cv2.resize(img_2400, (1200, 540), interpolation=cv2.INTER_AREA)
+
+    for img, expected_center in (
+        (img_2400, (1200, 932)),
+        (img_1600, (800, 621)),
+        (img_1200, (600, 466)),
+    ):
+        obs = detector.classify(img)
+        sc = detector.scores(img)
+        assert obs.state == "result", (obs, sc)
+        assert obs.confidence >= 0.90, (obs, sc)
+        assert obs.action_pos is not None
+        assert abs(obs.action_pos[0] - expected_center[0]) <= 4, obs.action_pos
+        assert abs(obs.action_pos[1] - expected_center[1]) <= 4, obs.action_pos
+        assert sc["home"] < 0.50
+        assert sc["attack_menu"] < 0.50
+        assert sc["army_confirm"] < 0.50
+
+
 def test_all_58_enemy_bases_present():
     assert len(BASES) == 52
     assert len(BASES_ZOOMED) == 6
-    assert len(RESULTS) >= 2
+    assert len(RESULTS) >= 3
 
 
 @pytest.mark.parametrize("path", BASES + BASES_ZOOMED, ids=lambda p: f"{p.parent.name}/{p.name}")

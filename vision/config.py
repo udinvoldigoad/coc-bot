@@ -191,15 +191,31 @@ BUILDING_HUD_MASKS = (
     ((0, 875, 2400, 1080), 'BOTTOM_FULL'),
 )
 
-# Result-screen calibration from ONE real victory JPEG (1600x720); see
-# vision/templates/result/README.md. Not yet checked on defeat, lossless or 16:9.
+# Result-screen detection supports two text-free paths (see vision/templates/result/README.md):
+# 1) Legacy bottom-center right-hand gray icon button (`return_home_icon.png`).
+# 2) Top-center left golden ribbon tail (`result_ribbon_left.png`) paired with
+#    bottom-center green Return-Home button color + shape verification, covering
+#    battle-result screens that omit the right-hand gray icon button.
 RESULT_TEMPLATE_DIR = TEMPLATE_DIR / "result"
 RESULT_ICON_TEMPLATE = "return_home_icon.png"
+RESULT_RIBBON_TEMPLATE = "result_ribbon_left.png"
 RESULT_MATCH_THRESHOLD = 0.80
+RESULT_RIBBON_MATCH_THRESHOLD = 0.80
 # Reference bounds (x0, y0, x1, y1) around the text-free gray icon button
 # (ref center ~(1481, 932)). Anchored bottom-center like the army bar: x is measured
 # from the screen center, y from the bottom edge (vision.tools.auto_army.bottom_center).
 RESULT_SEARCH_REGION_REF = (1250, 780, 1720, 1080)
+# Reference bounds around the text-free left golden ribbon tail (crop [235:355, 760:895]),
+# anchored TOP_CENTER so x is measured from the safe-area horizontal center and y from top.
+RESULT_RIBBON_ANCHOR = "TOP_CENTER"
+RESULT_RIBBON_SEARCH_REGION_REF = (680, 180, 960, 410)
+# Bottom-center interior bounds and bright-green HSV/shape thresholds for the
+# Return-Home ("Ke Beranda") button (~(1200, 932) at 2400x1080).
+RESULT_GREEN_BTN_REGION_REF = (1080, 882, 1320, 982)
+RESULT_GREEN_BTN_HSV_LOW = (35, 110, 130)
+RESULT_GREEN_BTN_HSV_HIGH = (65, 255, 255)
+RESULT_GREEN_BTN_MIN_FRACTION = 0.55
+RESULT_GREEN_BTN_MIN_SPAN_FRACTION = 0.75
 
 # Layer 2 flexible army-bar detection (reference coordinates: 2400x1080).
 FLEX_MIN_DIGIT_LABELS = 5
