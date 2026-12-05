@@ -5,7 +5,8 @@ Urutan satu siklus (``run_bb_once``):
 1. Gerbang keamanan SEBELUM menyentuh device (detektor auto-nav / detektor layar hasil).
 2. Navigasi opsional ``BB_HOME -> BB_MATCHING -> STAGE_1_SCOUTING`` (``auto_nav``).
 3. Stage 1: screenshot, cek portrait, ``analyze_base`` (+ zoom_out otomatis hanya live),
-   ``detect_army`` (tanpa slot ready = bukan layar scouting, 0 tap), plan, execute.
+   ``detect_army`` (tanpa slot ready = bukan layar scouting, 0 tap), rekomendasi swap troop
+   (``swapper``; dry-run / belum dikalibrasi = 0 tap), plan, execute.
    Builder Base tidak punya loot filter / tombol Next: lawan yang didapat selalu diserang.
 4. Pasca Stage 1: dry-run selesai; ``live_capture`` menunggu lalu menyimpan screenshot hasil
    tanpa tap; live normal mem-poll Stage 2 / layar hasil, menyerang Stage 2 bila muncul,
@@ -37,6 +38,7 @@ from .navigation import bb_navigate_to_scouting, bb_tap_return_home
 from .screen_state import BBScreenStateDetector
 from .state_machine import BBBattleStateMachine, BBBotState, wait_stage_outcome
 from .strategy import BBStrategy
+from .swapper import execute_bb_swaps, plan_bb_swaps
 from .vision import BBVision
 
 logger = logging.getLogger(__name__)
@@ -266,6 +268,7 @@ def run_bb_once(
     stage_data: dict[int, dict[str, Any]] = {}
     outcome_info: dict | None = None
     memory_recorded = 0
+    stage_1_swaps: dict | None = None
     # Frame hasil BB sudah ada dari wait_stage_outcome: membaca hasil tidak butuh screenshot.
     reader = outcome_reader if outcome_reader is not None else read_battle_outcome
     attack_started = started
@@ -352,11 +355,14 @@ def run_bb_once(
 
         def should_stop() -> bool:
             frame = device.screenshot()
+            # Frame poll terakhir dipakai guard kartu mati executor (0 screenshot tambahan).
+            should_stop.last_frame = frame
             if _is_portrait(frame):
                 return True
             obs = screen_detector.classify(frame, scouting_army_fn=army_ready_fn)
             return getattr(obs, "state", "unknown") in stop_states
 
+        should_stop.last_frame = None
         return should_stop
 
     def execute(plan, army, stage: int, frame, stop_states) -> None:
@@ -430,6 +436,17 @@ def run_bb_once(
         army1 = timed("stage_1_detect_army", lambda: vision.detect_army(image))
         if not _any_ready(army1):
             return stop("not_scouting", message=BB_NOT_SCOUTING_MESSAGE)
+        try:  # swap troop pra-serangan: error apa pun tidak boleh memutus battle
+            swap_plan = plan_bb_swaps(base1, army1, stage=1, memory=memory)
+            swap_plan, swapped_army, swapped_image = execute_bb_swaps(
+                device, vision, swap_plan, army1, dry_run=dry_run, image=image, sleep=sleep)
+            if swap_plan.executed and _any_ready(swapped_army):
+                army1, image = swapped_army, swapped_image
+                frames.stage_1 = image.copy()
+            stage_1_swaps = swap_plan.to_dict()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Swap troop BB dilewati karena error: %s", exc)
+            stage_1_swaps = {"error": f"{type(exc).__name__}: {exc}"}
         result.stage_1_plan = timed("stage_1_plan", lambda: _plan_stage(
             strategy, base1, army1, 1, fast_deploy))
         record_plan(result.stage_1_plan, 1, base1, army1)
@@ -576,6 +593,7 @@ def run_bb_once(
             **overlays,
             "outcome": outcome_info,
             "memory_episodes_recorded": memory_recorded,
+            "stage_1_swaps": stage_1_swaps,
             "raw_error": raw_error,
             "fallback_reasons": fallback_reasons,
             "repairs": repairs,

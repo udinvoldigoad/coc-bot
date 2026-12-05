@@ -5,8 +5,9 @@ battle ini, lalu memotong hasil ke `max_chars` (default 320) supaya prompt tetap
 dan latensi LLM terjaga. Deterministik: input sama -> teks sama.
 
 Doktrin HV (arketipe pro): Zap-Air (Zap-Dragon/Lavaloon), Ground Smash (GoWiPe/Yeti
-Smash/Hybrid), Queen Walk, plus aturan umum funnel. Doktrin BB 2.0: anti-Crusher funnel,
-Baby Dragon spacing, Sneaky Archer stagger, cadence ability troop, dan Stage 2.
+Smash/Hybrid), Queen Walk, plus aturan umum funnel. Doktrin BB 2.0: push sinergis tank+hero+
+cannon_cart+sneaky_archer di sisi BH jauh dari Crusher, Baby Dragon flank jauh dari anti-udara,
+toggle Cannon Cart Mortar<->Wheels berpasangan, ability troop >= 4s setelah semua deploy, Stage 2.
 """
 
 from __future__ import annotations
@@ -131,25 +132,26 @@ def _builder_rules(base: BaseAnalysis, army: list[ArmySlot], units: set[str], st
     if stage >= 2:
         lead = "/".join(tanks) if tanks else "unit tersehat"
         rules.append(f"STAGE2: buka dgn {lead}, lindungi survivor rapuh, serang sisi O.T.T.O Outpost.")
-    tank_txt = "/".join(tanks) if tanks else "tank"
-    line = f"Tank {tank_txt} duluan"
+    push = tanks + [u for u in ("cannon_cart", "sneaky_archer") if u in units]
+    line = ("+".join(push) if push else "Tank") + " push bareng sisi BH"
     if "crusher" in defs:
-        line += " di sisi JAUH dari Crusher"
+        line += ", JAUH dari Crusher"
     n_slots = len([s for s in army if s.ready and s.count > 0])
     if n_slots >= 3:
         line += "; funnel 2 sudut"
     rules.append(line + ".")
+    if "cannon_cart" in units:
+        rules.append("cannon_cart TOGGLE: Mortar lalu Wheels ~9s, akhiri Wheels.")
     if "baby_dragon" in units:
         away = [x for x in ("air_bombs", "firecrackers") if x in defs]
-        txt = "Baby Dragon sebar lebar (bukan 1 titik)"
+        txt = "Baby Dragon flank lebar"
         if away:
             txt += " jauh dari " + "/".join("AirBombs" if a == "air_bombs" else "Firecrackers" for a in away)
-        rules.append(txt + "; ability Fiery Sneeze.")
+        rules.append(txt + ".")
     if "sneaky_archer" in units:
-        rules.append("Sneaky Archer stagger 1.2-1.8s (rantai Cloak).")
-    abil = [u for u in ("cannon_cart", "boxer_giant") if u in units]
-    if abil:
-        rules.append(f"troop_ability {'/'.join(abil)} 2.0-3.5s setelah deploy.")
+        rules.append("Sneaky Archer stagger 1.2-1.8s.")
+    if units & {"cannon_cart", "boxer_giant", "baby_dragon"}:
+        rules.append("Ability troop >=4s stlh SEMUA deploy.")
     if units & {"battle_machine", "battle_copter"}:
         rules.append("Hero ability tiap ~15s.")
     return rules

@@ -310,13 +310,16 @@ def test_rule_stage1_order_abilities_end():
 
     abil = [a for a in plan.actions if a.type == "hero_ability"]
     troop_abil = [a.unit for a in abil if a.unit != "battle_machine"]
-    assert sorted(troop_abil) == ["bomber", "boxer_giant", "cannon_cart"]  # 1x masing-masing
+    # T56: bomber/boxer 1x, Cannon Cart toggle Mortar<->Wheels 4x (genap, berakhir Wheels)
+    assert sorted(troop_abil) == ["bomber", "boxer_giant"] + ["cannon_cart"] * 4
     assert not {"raged_barbarian", "beta_minion"} & set(troop_abil)
     for a in abil:
         last_deploy = max(d.t_ms for d in plan.actions if d.type == "deploy" and d.unit == a.unit)
         assert a.t_ms > last_deploy
     t_bomber = max(a.t_ms for a in plan.actions if a.type == "deploy" and a.unit == "bomber")
-    assert first_t(plan, "bomber", "hero_ability") == t_bomber + config.BB_TROOP_ABILITY_DEFAULT_DELAY_MS
+    last = max(d.t_ms for d in plan.actions if d.type == "deploy")
+    assert first_t(plan, "bomber", "hero_ability") == max(t_bomber + config.BB_TROOP_ABILITY_DEFAULT_DELAY_MS,
+                                                          last + 800)
 
     t_hero = first_t(plan, "battle_machine")
     hero_t = [a.t_ms for a in abil if a.unit == "battle_machine"]

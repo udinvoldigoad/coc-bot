@@ -19,6 +19,16 @@ Pro-player (T52):
   (Tantrum), Sneaky Archer 2 gelombang (Cloak), Cannon Cart di belakang tank.
 - `BBStrategy(memory=...)`: `recall_for_prompt("builder", ...)` disisipkan ke prompt LLM.
 
+Pro micro (T56):
+- Ability troop baru dipicu setelah SEMUA deploy selesai (>= deploy terakhir + 800 ms) dan
+  setelah unit berjalan masuk jangkauan (boxer_giant +4000 ms, baby_dragon +4200 ms); ability
+  hero digeser keluar dari jendela burst deploy: tidak ada tap ability di tengah sebaran.
+- Cannon Cart = TOGGLE Mortar<->Wheels: siklus Wheels->Mortar->Wheels->Mortar->Wheels (4 tap,
+  fast_deploy 2 tap), selalu berakhir mobile di Wheels. Toggle tunggal dari LLM dinormalisasi.
+- Push sinergis: tank + hero + cannon_cart + sneaky_archer di sisi ground (dekat Builder Hall,
+  jauh dari Crusher/Roaster; Sneaky di tepi luar sisi itu sebagai funnel), unit udara
+  (baby_dragon dll.) di sisi flank udara (utamakan tetangga, jauhi Air Bombs/Firecrackers).
+
 Semua titik deploy lolos safe-zone HUD (`strategy.hud.SafeZone`). Plan selalu diakhiri
 tepat satu `Action("end")`: executor berhenti mengirim aksi, BUKAN menekan Akhiri Serangan.
 """
@@ -54,6 +64,18 @@ BB_ACTION_TYPES = ("deploy", "hero_ability", "wait")
 HERO_ABILITY_NOTE = "hero ability"
 
 _ACTION_ORDER: dict[str, int] = {"deploy": 0, "wait": 1, "hero_ability": 2}
+
+# ---------- Konstanta pro micro T56 (sengaja di sini, bukan config.py) ----------
+BB_MICRO_ABILITY_DELAY_MS: dict[str, int] = {"boxer_giant": 4000, "baby_dragon": 4200}
+BB_MICRO_AFTER_LAST_DEPLOY_MS = 800      # ability troop >= deploy terakhir + ini
+BB_CC_FIRST_MORTAR_DELAY_MS = 4500       # Wheels -> Mortar pertama setelah deploy Cannon Cart
+BB_CC_AFTER_LAST_DEPLOY_MS = 1200
+BB_CC_MORTAR_HOLD_MS = 9000              # lama Mortar Mode sebelum kembali ke Wheels
+BB_CC_WHEELS_ROLL_MS = 6000              # lama maju di Wheels sebelum Mortar berikutnya
+BB_CC_TOGGLES = 4                        # genap: selalu berakhir di Wheels
+BB_CC_FAST_TOGGLES = 2
+BB_AIR_FLANK_NONADJ_PENALTY = 2.0        # flank udara: sisi tidak bertetangga dengan ground
+BB_AIR_FLANK_SAME_SIDE_PENALTY = 1.0     # flank udara = sisi ground (boleh, tapi kurang disukai)
 _CLOSED_THINK_RE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
 _UNCLOSED_THINK_RE = re.compile(r"<think>.*$", re.DOTALL | re.IGNORECASE)
 
@@ -115,7 +137,6 @@ _ADJACENT: dict[Side, tuple[Side, Side]] = {
     Side.BOTTOM_LEFT: (Side.TOP_LEFT, Side.BOTTOM_RIGHT),
     Side.BOTTOM_RIGHT: (Side.TOP_RIGHT, Side.BOTTOM_LEFT),
 }
-_FLANK_ROLES = frozenset({"ranged_dps", "air_dps"})
 
 
 def _side_centers(spawns: list[SpawnPoint]) -> dict[Side, Point]:
@@ -222,9 +243,20 @@ def pick_flank_side(base: BaseAnalysis, spawns: list[SpawnPoint], primary: Side,
     return best if threats.get(best, 0) <= threats.get(primary, 0) else None
 
 
-def _flank_unit(slot: ArmySlot) -> bool:
-    info = lookup_bb_unit(slot.name)
-    return slot.kind == "troop" and info is not None and info.role in _FLANK_ROLES
+def pick_air_flank_side(base: BaseAnalysis, spawns: list[SpawnPoint], ground: Side) -> Side:
+    """Sisi flank unit udara: skor udara (anti Air Bombs/Firecrackers, dekat BH) terkecil,
+    utamakan tetangga sisi ground (tank menarik aggro) dibanding sisi seberang / sisi sama."""
+    scores = bb_score_sides(base, spawns, air=True)
+    if not scores:
+        return ground
+    order = list(Side)
+
+    def key(side: Side) -> tuple[float, int]:
+        pen = 0.0 if side in _ADJACENT[ground] else (
+            BB_AIR_FLANK_SAME_SIDE_PENALTY if side == ground else BB_AIR_FLANK_NONADJ_PENALTY)
+        return (round(scores[side] + pen, 6), order.index(side))
+
+    return min(scores, key=key)
 
 
 def _is_air_unit(name: str) -> bool:
@@ -342,57 +374,130 @@ def auto_troop_ability(slot: ArmySlot) -> bool:
     return is_unknown_troop(slot.name) and (slot.count == 1 or getattr(slot, "ability_ready", None) is True)
 
 
+def _shift_out_of_bursts(t: int, bursts: list[_Burst]) -> int:
+    """Geser t keluar dari jendela burst deploy [start, end) mana pun (tanpa interleave).
+
+    t == end aman: pada t sama deploy selalu diurutkan sebelum ability."""
+    moved = True
+    while moved:
+        moved = False
+        for b in bursts:
+            if b.scheduled and b.start <= t < b.end:
+                t, moved = b.end + config.BB_SPREAD_STEP_MS, True
+    return t
+
+
+def _troop_ability_delay(unit: str) -> int:
+    name = _unit_name(unit)
+    if name in BB_MICRO_ABILITY_DELAY_MS:
+        return BB_MICRO_ABILITY_DELAY_MS[name]
+    return ability_delay_ms(unit) if lookup_bb_unit(unit) else config.BB_TROOP_ABILITY_DEFAULT_DELAY_MS
+
+
+def cannon_cart_toggle_times(first_t: int, deploy_end: int, last_deploy: int, fast: bool) -> list[int]:
+    """Siklus Wheels->Mortar->Wheels(->Mortar->Wheels): jumlah tap selalu genap, berakhir Wheels.
+
+    Pasangan yang melewati BB_MAX_T_MS dibuang utuh (tidak pernah berhenti di Mortar).
+    """
+    t = max(first_t, deploy_end + BB_CC_FIRST_MORTAR_DELAY_MS, last_deploy + BB_CC_AFTER_LAST_DEPLOY_MS)
+    times: list[int] = []
+    for k in range(BB_CC_FAST_TOGGLES if fast else BB_CC_TOGGLES):
+        if k:
+            t += BB_CC_MORTAR_HOLD_MS if k % 2 else BB_CC_WHEELS_ROLL_MS
+        times.append(t)
+    while times and times[-1] > config.BB_MAX_T_MS:
+        times = times[:-2]
+    return times
+
+
 def _schedule_abilities(bursts: list[_Burst], slots: dict[str, ArmySlot], fast: bool,
                         llm_abilities: list[tuple[int, tuple[int, ...], str]] | None
                         ) -> list[tuple[int, int, tuple[int, ...], Action]]:
-    """Ability setelah deploy selesai (posisi burst final).
+    """Ability setelah deploy selesai (posisi burst final), tanpa interleave dengan deploy.
 
     llm_abilities None (rule-based): hero 3x (fast 1x) dari deploy hero. Dari LLM: digeser
     ke >= akhir deploy unit itu dan jarak recharge hero dijaga. Troop ber-ability yang belum
-    punya ability otomatis dapat 1x di akhir deploy + delay. Semua dijepit <= BB_MAX_T_MS.
+    punya ability otomatis dapat 1x. Ability troop >= max(akhir deploy unit + delay pro,
+    deploy terakhir + BB_MICRO_AFTER_LAST_DEPLOY_MS); ability hero digeser keluar burst.
+    Cannon Cart dinormalisasi ke siklus toggle genap (`cannon_cart_toggle_times`).
+    Semua dijepit <= BB_MAX_T_MS.
     """
     deploy_start: dict[str, int] = {}
     deploy_end: dict[str, int] = {}
     for b in bursts:
         deploy_start[b.unit] = min(deploy_start.get(b.unit, b.start), b.start)
         deploy_end[b.unit] = max(deploy_end.get(b.unit, b.end), b.end)
+    last_deploy = max(deploy_end.values()) if deploy_end else 0
     prio = _ACTION_ORDER["hero_ability"]
     out: list[tuple[int, int, tuple[int, ...], Action]] = []
     has_ability: set[str] = set()
+    cc_first: dict[str, tuple[int, tuple[int, ...]]] = {}
+
+    def troop_t(unit: str, t: int) -> int:
+        return max(t, deploy_end[unit] + _troop_ability_delay(unit), last_deploy + BB_MICRO_AFTER_LAST_DEPLOY_MS)
+
+    def hero_times(unit: str, raw: list[int]) -> list[int]:
+        kept: list[int] = []
+        for t in sorted(raw):
+            t = max(t, deploy_end[unit])
+            if kept:
+                t = max(t, kept[-1] + config.BB_HERO_ABILITY_RECHARGE_MS)
+            t = _shift_out_of_bursts(t, bursts)
+            if t > config.BB_MAX_T_MS:
+                log.warning("ability %s digeser melewati BB_MAX_T_MS, dibuang", unit)
+                continue
+            kept.append(t)
+        return kept
+
     if llm_abilities is None:
         for h, (unit, slot) in enumerate(slots.items()):
             if slot.kind == "hero" and unit in deploy_start:
-                times = _hero_ability_times(deploy_start[unit], fast)
-                kept = [t for t in times if t <= config.BB_MAX_T_MS]
+                kept = hero_times(unit, _hero_ability_times(deploy_start[unit], fast))
                 for k, ta in enumerate(kept, 1):
                     out.append((ta, prio, (10_000, h, k), Action(ta, "hero_ability", unit,
                                                               note=_hero_ability_note(k, len(kept)))))
                 has_ability.add(unit)
     else:
-        last: dict[str, int] = {}
+        hero_raw: dict[str, list[tuple[int, tuple[int, ...]]]] = {}
         for t, order, unit in sorted(llm_abilities):
             if unit not in deploy_end:
                 continue
-            t = max(t, deploy_end[unit])
-            hero = slots[unit].kind == "hero"
-            if hero and unit in last:
-                t = max(t, last[unit] + config.BB_HERO_ABILITY_RECHARGE_MS)
+            if slots[unit].kind == "hero":
+                hero_raw.setdefault(unit, []).append((t, order))
+                continue
+            has_ability.add(unit)
+            if _unit_name(unit) == "cannon_cart":
+                cc_first.setdefault(unit, (t, order))
+                continue
+            if unit in {a.unit for *_, a in out}:
+                continue  # troop ability non-toggle: 1x
+            t = troop_t(unit, t)
             if t > config.BB_MAX_T_MS:
                 log.warning("ability %s digeser melewati BB_MAX_T_MS, dibuang", unit)
                 continue
-            last[unit] = t
-            note = HERO_ABILITY_NOTE if hero else _troop_ability_note(unit)
-            out.append((t, prio, order, Action(t, "hero_ability", unit, note=note)))
+            out.append((t, prio, order, Action(t, "hero_ability", unit, note=_troop_ability_note(unit))))
+        for unit, items in hero_raw.items():
+            kept = hero_times(unit, [t for t, _ in items])
+            for ta, (_, order) in zip(kept, items):
+                out.append((ta, prio, order, Action(ta, "hero_ability", unit, note=HERO_ABILITY_NOTE)))
             has_ability.add(unit)
     for n, (unit, end) in enumerate(sorted(deploy_end.items(), key=lambda x: (x[1], x[0]))):
         slot = slots.get(unit)
         if slot is None or unit in has_ability or not auto_troop_ability(slot):
             continue
-        delay = ability_delay_ms(unit) if lookup_bb_unit(unit) else config.BB_TROOP_ABILITY_DEFAULT_DELAY_MS
-        ta = end + max(1, delay)
+        if _unit_name(unit) == "cannon_cart":
+            cc_first[unit] = (0, (20_000, n))
+            continue
+        ta = troop_t(unit, end + 1)
         if ta > config.BB_MAX_T_MS:
             continue
         out.append((ta, prio, (20_000, n), Action(ta, "hero_ability", unit, note=_troop_ability_note(unit))))
+    for unit, (first, order) in cc_first.items():
+        times = cannon_cart_toggle_times(first, deploy_end[unit], last_deploy, fast)
+        for k, ta in enumerate(times):
+            mode = "Mortar" if k % 2 == 0 else "Wheels"
+            out.append((ta, prio, order + (k,), Action(ta, "hero_ability", unit,
+                                                      note=f"Cannon Cart {mode} {k + 1}/{len(times)}")))
     return out
 
 
@@ -409,22 +514,57 @@ def _rule_sort_key(item: tuple[int, ArmySlot]) -> tuple[int, int, int]:
     return (bb_deploy_wave(slot.name), 0 if _is_tank(slot.name) else 1, i)
 
 
+def _sneaky_edge_points(ordered: list[SpawnPoint], count: int) -> list[tuple[SpawnPoint, int]] | None:
+    """Sneaky Archer di TEPI LUAR sisi push (funnel): separuh titik di ujung kiri, separuh di
+    ujung kanan sisi itu, sehingga hero & tank tergiring masuk ke core. None = spawn kurang."""
+    k = max(1, min(config.BB_SPREAD_MAX_POINTS, count))
+    if k < 2 or len(ordered) < k:
+        return None
+    half = k // 2
+    pts = ordered[:half] + ordered[len(ordered) - (k - half):]
+    return spread_deploy(pts, count)
+
+
+def bb_push_sides(base: BaseAnalysis, army: list[ArmySlot], spawns: list[SpawnPoint]
+                  ) -> tuple[Side | None, Side | None]:
+    """(sisi push ground, sisi flank udara) pro T56.
+
+    Ada unit ground (tank/hero/cannon_cart/sneaky_archer/...) -> sisi ground = skor ground
+    (dekat Builder Hall, jauh Crusher/Roaster); unit udara -> `pick_air_flank_side`. Army
+    tanpa unit ground: semua di sisi skor udara. Flank None kalau tidak ada unit udara.
+    """
+    usable = _ready(army)
+    ground = [s for s in usable if not _is_air_unit(s.name)]
+    air = [s for s in usable if _is_air_unit(s.name)]
+    if not ground:
+        return pick_pro_side(base, spawns, True), None
+    side = pick_pro_side(base, spawns, False)
+    if side is None or not air:
+        return side, None
+    if len({sp.side for sp in spawns}) < 2:
+        return side, side
+    return side, pick_air_flank_side(base, spawns, side)
+
+
 def bb_rule_based_plan(base: BaseAnalysis, army: list[ArmySlot], ctx: BBBattleContext | None = None,
                        reason: str = "", stage: BBStage | None = None) -> BattlePlan:
     """Timeline offline pro: wave 0 (tank memimpin) -> wave 1 (wall_breaker/hero) -> wave 2 (dps).
 
-    Sisi utama dari skor pro (anti-Crusher/anti-Air Bombs, dekat Builder Hall). Army >= 3 slot
-    troop: DPS ranged/udara diapit ke sisi tetangga (funnel 2 sisi). Tiap unit disebar penuh
-    sebelum unit berikut (tanpa interleave), lalu ability troop (1x) & hero (3x, fast 1x).
+    Push sinergis (T56): tank + hero + cannon_cart + sneaky_archer (tepi luar) di sisi ground
+    (anti-Crusher/Roaster, dekat Builder Hall); unit udara di flank udara (anti Air Bombs/
+    Firecrackers, utamakan tetangga). Tiap unit disebar penuh sebelum unit berikut (tanpa
+    interleave), lalu ability troop setelah semua deploy, toggle Cannon Cart genap, hero 3x.
     """
     ctx = ctx or BBBattleContext()
     if stage is not None:
         ctx = replace(ctx, stage=stage)
     prefix = f"BB stage {ctx.stage} " + (f"fallback rule-based ({reason})" if reason else "rule-based")
     spawns = usable_spawn_points(base, army)
-    side = pick_pro_side(base, spawns, is_air_army(army))
+    side, flank = bb_push_sides(base, army, spawns)
     if side is None:
         return BattlePlan([Action(0, "end")], reasoning=f"{prefix}: tidak ada spawn point yang bisa dipakai")
+    if flank == side:
+        flank = None
 
     ordered = side_spawns_sorted(spawns, side)
     mid = ordered[len(ordered) // 2].pos
@@ -435,25 +575,23 @@ def bb_rule_based_plan(base: BaseAnalysis, army: list[ArmySlot], ctx: BBBattleCo
     usable = _ready(army)
     seq = [s for _, s in sorted(enumerate(usable), key=_rule_sort_key)]
     step = config.BB_FAST_STEP_MS if ctx.fast_deploy else config.BB_RULE_STEP_MS
-
-    flank: Side | None = None
-    troop_slots = {s.name for s in usable if s.kind == "troop"}
-    flankers = [s for s in usable if _flank_unit(s)]
-    if (len(troop_slots) >= config.BB_FUNNEL_MIN_TROOP_SLOTS and len({sp.side for sp in spawns}) >= 2
-            and flankers and len(flankers) < len(usable)):
-        flank = pick_flank_side(base, spawns, side, all(_is_air_unit(s.name) for s in flankers))
     flank_ordered = side_spawns_sorted(spawns, flank) if flank is not None else []
 
     bursts: list[_Burst] = []
     t = 0
     for n, slot in enumerate(seq):
+        on_flank = flank is not None and _is_air_unit(slot.name)
+        unit_side, src = (flank, flank_ordered) if on_flank else (side, ordered)
         if slot.kind == "hero":
-            pos = zone.safe_group([mid], side, slot.name)[0]
-            taps = [(pos, 1, _deploy_note(slot.name, side))]
+            pos = zone.safe_group([src[len(src) // 2].pos if on_flank else mid], unit_side, slot.name)[0]
+            taps = [(pos, 1, _deploy_note(slot.name, unit_side))]
         else:
-            src = flank_ordered if flank is not None and _flank_unit(slot) else ordered
-            pts = zone.safe_pairs(bb_spread_targets(src, slot.count, base, army, unit=slot.name), slot.name)
-            taps = _taps(slot.name, pts, False)
+            pairs = None
+            if _unit_name(slot.name) == "sneaky_archer" and not ctx.fast_deploy:
+                pairs = _sneaky_edge_points(src, slot.count)
+            if pairs is None:
+                pairs = bb_spread_targets(src, slot.count, base, army, unit=slot.name)
+            taps = _taps(slot.name, zone.safe_pairs(pairs, slot.name), False)
         new = _unit_bursts(slot.name, t, (n,), taps, ctx.fast_deploy, len(bursts))
         bursts.extend(new)
         t += (len(new[0].taps) - 1) * config.BB_SPREAD_STEP_MS + step
@@ -462,9 +600,9 @@ def bb_rule_based_plan(base: BaseAnalysis, army: list[ArmySlot], ctx: BBBattleCo
     slots = {s.name: s for s in reversed(usable)}
     keyed = _burst_actions(bursts) + _schedule_abilities(bursts, slots, ctx.fast_deploy, None)
     actions = [a for *_, a in sorted(keyed, key=lambda x: x[:3])]
-    end_t = actions[-1].t_ms if actions else 0
+    end_t = max((a.t_ms for a in actions), default=0)
     actions.append(Action(end_t, "end"))
-    where = side.value + (f", flank DPS {SIDE_ABBR[flank]}" if flank is not None else "")
+    where = side.value + (f", flank DPS udara {SIDE_ABBR[flank]}" if flank is not None else "")
     return BattlePlan(actions, reasoning=f"{prefix}: serang dari {where}")
 
 
@@ -476,18 +614,19 @@ Aturan:
 - TIDAK ADA spell/clan castle di Builder Base: hanya type deploy, hero_ability, wait.
 - unit HANYA dari army. Pakai SEMUA slot: total count per unit = army.
 - deploy: "side" {sides}. Troop otomatis disebar; cukup 1 deploy per unit. Hero 1 titik.
-- hero_ability: untuk hero (charge terisi ulang, maks {hero_uses}x per stage, jeda >= {recharge} ms) dan troop di "ability" (1x, beberapa detik setelah troop itu di-deploy). Selalu SETELAH unit itu di-deploy.
+- hero_ability: untuk hero (charge terisi ulang, maks {hero_uses}x per stage, jeda >= {recharge} ms) dan troop di "ability" (1x, >= 4 dtk setelah troop itu di-deploy DAN setelah SEMUA deploy selesai). Selalu SETELAH unit itu di-deploy.
+- cannon_cart = TOGGLE Mortar<->Wheels: JANGAN tap 1x saja (macet diam di Mortar). Tiap tap Mortar dipasangkan tap balik Wheels ~9 dtk kemudian; akhiri di Wheels. Bot melengkapi siklusnya.
 - t_ms naik, tanpa end. Maks {max_actions} action. Tanpa note. reasoning 1 kalimat pendek.
 Format:
 {example}
 Tips pro:
-- Sisi: utamakan weak, hindari threat tinggi. "pro" = saran sisi masuk (entry) & sisi apit DPS (flank).
+- Sisi: utamakan weak, hindari threat tinggi. "pro" = sisi push ground (entry) & sisi flank udara (flank).
 - Ground masuk dekat Builder Hall, jauhi Crusher/Roaster. Udara (baby_dragon/beta_minion/drop_ship) jauhi Air Bombs/Firecrackers.
 - Tank dulu (boxer_giant memimpin), cannon_cart sedikit di belakang tank, lalu wall breaker/hero, lalu dps.
-- Funnel 2 sisi: tank+hero di entry, dps ranged/udara di flank; jangan tumpuk semua unit di 1 titik.
+- Funnel 2 sisi: boxer_giant+battle_machine+cannon_cart+sneaky_archer push BARENG di entry (sneaky di tepi luar sisi itu), baby_dragon/udara flank lebar di sisi flank; jangan tumpuk semua unit di 1 titik.
 - baby_dragon disebar lebar (Tantrum), sneaky_archer 2 gelombang (Cloak): bot mengatur titiknya.
 - Unit berikut mulai SETELAH unit sebelumnya selesai disebar (~200 ms per titik); jangan tumpang tindih.
-- Ability troop 1x 2-3 dtk setelah deploy; hero tiap recharge. Bot menambah ability troop yang lupa.
+- Ability troop 1x >= 4 dtk setelah deploy & setelah semua deploy (jangan saat masih deploy); hero tiap recharge. Bot menambah ability troop yang lupa.
 - Stage 2: army sedikit (survivor), jangan dibuang; habisi sisa bangunan."""
 
 
@@ -540,14 +679,11 @@ def build_bb_payload(base: BaseAnalysis, army: list[ArmySlot], spawns: list[Spaw
     air = is_air_army(army)
     if air:
         payload["air"] = 1
-    entry = pick_pro_side(base, spawns, air)
+    entry, flank = bb_push_sides(base, army, spawns)
     if entry is not None:
         pro: dict[str, str] = {"entry": SIDE_ABBR[entry]}
-        flankers = [s for s in ready if _flank_unit(s)]
-        if len({s.name for s in ready if s.kind == "troop"}) >= config.BB_FUNNEL_MIN_TROOP_SLOTS and flankers:
-            fl = pick_flank_side(base, spawns, entry, all(_is_air_unit(s.name) for s in flankers))
-            if fl is not None:
-                pro["flank"] = SIDE_ABBR[fl]
+        if flank is not None and flank != entry:
+            pro["flank"] = SIDE_ABBR[flank]
         payload["pro"] = pro
     if base.hidden_bottom:
         payload["hidden_bottom"] = 1
@@ -709,7 +845,7 @@ def parse_bb_plan(text: str, base: BaseAnalysis, army: list[ArmySlot], spawns: l
     reasons = [f"actions[{i}]: {m}" for i, m in sorted(dropped, key=lambda x: x[0])]
     for d in reasons:
         log.warning("repair BB: action dibuang, %s", d)
-    actions.append(Action(actions[-1].t_ms if actions else 0, "end"))
+    actions.append(Action(max((a.t_ms for a in actions), default=0), "end"))
     return ParsedPlan(actions, reasoning, tuple(reasons))
 
 

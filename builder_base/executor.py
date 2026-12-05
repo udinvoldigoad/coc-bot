@@ -10,6 +10,10 @@ Fitur khusus Builder Base dibanding Home Village:
 - Early-stop saat menunggu jeda panjang (mis. +15 detik recharge hero): memotong sleep
   ke interval poll ``<= 1.0s`` dan memeriksa ``should_stop_fn()`` agar tidak men-tap
   slot ability ketika layar sudah pindah ke Stage 2 atau layar hasil.
+- Guard kartu mati (T56): sebelum re-tap slot ``hero_ability`` (ability hero, active ability
+  troop, toggle Mortar<->Wheels Cannon Cart), frame terakhir yang sudah di-poll (``latest_frame_fn``
+  atau frame milik ``should_stop_fn``) dicek; kartu abu-abu murni (saturasi ~0) = unit mati,
+  tap dilewati. Tanpa frame poll (dry-run / fast run) tidak ada screenshot tambahan.
 """
 
 from __future__ import annotations
@@ -21,8 +25,9 @@ from pathlib import Path
 import time
 
 import cv2
+import numpy as np
 
-from core.contracts import Action, ArmySlot, BattlePlan, Device, Image, Point
+from core.contracts import Action, ArmySlot, BattlePlan, Device, Image, Point, ScreenProfile
 from executor.config import (
     DEBUG_OUT,
     REPEAT_TAP_DELAY_MS,
@@ -34,6 +39,33 @@ logger = logging.getLogger(__name__)
 
 BB_EARLY_STOP_POLL_S: float = 1.0
 BB_EARLY_STOP_MAX_FAILURES: int = 3
+# Kartu BB mati = abu-abu murni (S ~ 0). p75 saturasi artwork di bawah ini = kartu mati.
+BB_DEAD_CARD_MAX_SAT_P75: float = 22.0
+# Kotak artwork kartu relatif ke slot_pos (koordinat referensi 2400x1080, diskalakan).
+BB_CARD_ART_HALF_W: int = 44
+BB_CARD_ART_DY: tuple[int, int] = (-30, 60)
+
+
+def _is_slot_card_alive(frame: Image | None, slot_pos: Point, profile: ScreenProfile | None = None) -> bool:
+    """True bila artwork kartu di sekitar ``slot_pos`` berwarna (p75 saturasi >= ambang).
+
+    Frame kosong/tidak valid -> True (ragu = tetap tap, perilaku lama).
+    """
+    if frame is None or getattr(frame, "ndim", 0) != 3 or frame.shape[2] < 3:
+        return True
+    h, w = frame.shape[:2]
+    if profile is None:
+        profile = ScreenProfile(screen_size=(w, h))
+    scale = profile.scale
+    x, y = slot_pos
+    x0 = max(0, int(round(x - BB_CARD_ART_HALF_W * scale)))
+    x1 = min(w, int(round(x + BB_CARD_ART_HALF_W * scale)))
+    y0 = max(0, int(round(y + BB_CARD_ART_DY[0] * scale)))
+    y1 = min(h, int(round(y + BB_CARD_ART_DY[1] * scale)))
+    if x1 - x0 < 4 or y1 - y0 < 4:
+        return True
+    hsv = cv2.cvtColor(np.ascontiguousarray(frame[y0:y1, x0:x1, :3]), cv2.COLOR_BGR2HSV)
+    return float(np.percentile(hsv[:, :, 1], 75)) >= BB_DEAD_CARD_MAX_SAT_P75
 
 
 class BBExecutor:
@@ -64,11 +96,14 @@ class BBExecutor:
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
         overlay_name: str | None = None,
+        latest_frame_fn: Callable[[], Image | None] | None = None,
     ) -> int:
         """Jalankan ``BattlePlan`` untuk satu stage Builder Base.
 
         ``overlay_name``: nama file overlay di ``debug_out`` (default
         ``bb_stage{stage}_overlay.png``); path terakhir disimpan di ``last_overlay_path``.
+        ``latest_frame_fn``: frame terakhir yang sudah di-poll pemanggil (mis. oleh
+        ``should_stop_fn``), dipakai guard kartu mati sebelum tap ``hero_ability``.
         Mengembalikan jumlah aksi yang dieksekusi di device (0 pada ``dry_run=True``).
         """
         if stage not in (1, 2):
@@ -104,6 +139,10 @@ class BBExecutor:
                     action.note,
                 )
             return 0
+
+        if latest_frame_fn is None and should_stop_fn is not None and hasattr(should_stop_fn, "last_frame"):
+            # should_stop_fn pipeline menyimpan frame poll terakhirnya: 0 screenshot tambahan.
+            latest_frame_fn = lambda: getattr(should_stop_fn, "last_frame", None)  # noqa: E731
 
         executed = 0
         started_at = clock()
@@ -171,6 +210,10 @@ class BBExecutor:
                     )
                     continue
 
+                if action.type == "hero_ability" and not self._card_alive(latest_frame_fn, slot):
+                    logger.info("BB stage=%d skip ability %s (kartu mati/grayscale)", stage, slot.name)
+                    continue
+
                 device.tap(*slot.slot_pos)
                 if action.type == "deploy":
                     if SLOT_SELECT_DELAY_MS > 0:
@@ -195,6 +238,17 @@ class BBExecutor:
                 )
 
         return executed
+
+    @staticmethod
+    def _card_alive(latest_frame_fn: Callable[[], Image | None] | None, slot: ArmySlot) -> bool:
+        if latest_frame_fn is None:
+            return True
+        try:
+            frame = latest_frame_fn()
+        except Exception as exc:  # noqa: BLE001 - guard tidak boleh memutus battle
+            logger.warning("BB latest_frame_fn gagal, ability tetap ditap: %s", exc)
+            return True
+        return _is_slot_card_alive(frame, slot.slot_pos)
 
     def _wait_until(
         self,

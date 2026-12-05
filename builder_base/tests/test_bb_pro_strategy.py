@@ -9,7 +9,8 @@ import math
 from builder_base import config
 from builder_base.catalog import ability_delay_ms
 from builder_base.contracts import BBBattleContext
-from builder_base.strategy import (BBStrategy, bb_rule_based_plan, bb_score_sides, bb_spread_targets,
+from builder_base.strategy import (BB_MICRO_AFTER_LAST_DEPLOY_MS, BBStrategy, bb_rule_based_plan,
+                                   cannon_cart_toggle_times, bb_score_sides, bb_spread_targets,
                                    build_bb_messages, parse_bb_plan, pick_bb_side, pick_flank_side,
                                    pick_pro_side)
 from builder_base.tests.test_bb_catalog_strategy import (MockLLM, bb_army, bb_base, check_plan_invariants,
@@ -176,10 +177,15 @@ def test_llm_auto_troop_ability_known_and_unknown_single():
     plan = s.plan_attack(base, army)
     check_plan_invariants(plan, base, army)
     assert_no_interleave(plan)
-    for unit in ("boxer_giant", "cannon_cart"):
-        assert abilities(plan, unit) == [deploy_end(plan, unit) + ability_delay_ms(unit)]
-    assert abilities(plan, "unknown_troop_1") == [deploy_end(plan, "unknown_troop_1")
-                                                  + config.BB_TROOP_ABILITY_DEFAULT_DELAY_MS]
+    last = max(a.t_ms for a in deploys(plan))
+    # T56: ability troop >= max(akhir deploy unit + delay pro, deploy terakhir + 800 ms).
+    assert abilities(plan, "boxer_giant") == [max(deploy_end(plan, "boxer_giant") + 4000,
+                                                  last + BB_MICRO_AFTER_LAST_DEPLOY_MS)]
+    assert abilities(plan, "cannon_cart") == cannon_cart_toggle_times(0, deploy_end(plan, "cannon_cart"), last, False)
+    assert len(abilities(plan, "cannon_cart")) == 4
+    assert abilities(plan, "unknown_troop_1") == [max(deploy_end(plan, "unknown_troop_1")
+                                                      + config.BB_TROOP_ABILITY_DEFAULT_DELAY_MS,
+                                                      last + BB_MICRO_AFTER_LAST_DEPLOY_MS)]
     assert abilities(plan, "unknown_troop_2") == []   # count > 1: camp generik, tanpa ability
     assert abilities(plan, "raged_barbarian") == []   # pasif
     payload = json.loads(llm.calls[0][0][1]["content"])
@@ -226,12 +232,16 @@ def test_llm_ability_not_duplicated_and_shifted_after_serialized_deploy():
 def test_abilities_strictly_after_deploy_end_rule_based():
     base, army = bb_base(), bb_army(PRO_ARMY)
     plan = bb_rule_based_plan(base, army)
-    for unit in ("boxer_giant", "baby_dragon", "cannon_cart"):
+    last = max(a.t_ms for a in deploys(plan))
+    for unit, delay in (("boxer_giant", 4000), ("baby_dragon", 4200)):
         t = abilities(plan, unit)
-        assert len(t) == 1 and t[0] == deploy_end(plan, unit) + ability_delay_ms(unit) > deploy_end(plan, unit)
+        assert len(t) == 1 and t[0] == max(deploy_end(plan, unit) + delay, last + BB_MICRO_AFTER_LAST_DEPLOY_MS)
+        assert t[0] >= deploy_end(plan, unit) + ability_delay_ms(unit)
+    cc = abilities(plan, "cannon_cart")
+    assert len(cc) == 4 and cc[0] >= deploy_end(plan, "cannon_cart") + 4500
     assert abilities(plan, "sneaky_archer") == []
     hero_start = min(a.t_ms for a in deploys(plan) if a.unit == "battle_machine")
-    assert abilities(plan, "battle_machine")[0] == hero_start + config.BB_HERO_FIRST_ABILITY_DELAY_MS
+    assert abilities(plan, "battle_machine")[0] >= hero_start + config.BB_HERO_FIRST_ABILITY_DELAY_MS
     assert all(a.t_ms <= config.BB_MAX_T_MS for a in plan.actions)
 
 
@@ -280,15 +290,17 @@ def test_weak_side_still_wins():
 
 
 def test_two_side_funnel_rule_based():
+    # T56: tank + hero + cannon_cart + sneaky_archer push bareng; baby_dragon flank udara tetangga.
     base, army = bb_base(), bb_army(PRO_ARMY)
     plan = bb_rule_based_plan(base, army)
-    entry = {side_of(a) for a in deploys(plan) if a.unit in ("boxer_giant", "battle_machine")}
-    dps = {side_of(a) for a in deploys(plan) if a.unit in ("sneaky_archer", "baby_dragon", "cannon_cart")}
-    assert len(entry) == 1 and len(dps) == 1 and entry != dps
+    entry = {side_of(a) for a in deploys(plan)
+             if a.unit in ("boxer_giant", "battle_machine", "cannon_cart", "sneaky_archer")}
+    air = {side_of(a) for a in deploys(plan) if a.unit == "baby_dragon"}
+    assert len(entry) == 1 and len(air) == 1 and entry != air
     abbr_side = {v: k for k, v in SIDE_ABBR.items()}
-    (e,), (f,) = entry, dps
-    assert pick_flank_side(base, usable_spawn_points(base, army), abbr_side[e], air=False) is not None
-    assert f"flank DPS {f}" in plan.reasoning
+    (e,), (f,) = entry, air
+    assert abbr_side[f] in (Side.TOP_RIGHT, Side.BOTTOM_LEFT, Side.BOTTOM_RIGHT, Side.TOP_LEFT)
+    assert f"flank DPS udara {f}" in plan.reasoning
 
 
 def test_no_funnel_when_flank_more_dangerous_or_small_army():
@@ -354,7 +366,7 @@ def test_cannon_cart_trails_tank_and_boxer_leads():
     assert deploys(plan)[0].unit == "boxer_giant" and deploys(plan)[0].t_ms == 0
     cc = min(a.t_ms for a in deploys(plan) if a.unit == "cannon_cart")
     assert cc >= deploy_end(plan, "boxer_giant") + config.BB_CANNON_CART_TRAIL_MS
-    assert len(abilities(plan, "cannon_cart")) == 1 and len(abilities(plan, "boxer_giant")) == 1
+    assert len(abilities(plan, "cannon_cart")) == 4 and len(abilities(plan, "boxer_giant")) == 1
     rule = bb_rule_based_plan(base, army)  # boxer di urutan army ke-2 tetap memimpin
     assert deploys(rule)[0].unit == "boxer_giant" and deploys(rule)[0].t_ms == 0
 
