@@ -1,7 +1,7 @@
-"""Detect visible red deployment edges without reading localized UI text.
+"""Detect deployment envelopes without reading localized UI text.
 
-Boundary estimates are conservative. Missing side evidence never produces a
-fabricated spawn point. Bottom occlusion is independent of zoom validity.
+Bottom occlusion and calibrated camera validity are independent of the spawn
+mask. At maximum zoom only, a transparent outline can use the outer map strip.
 """
 
 from __future__ import annotations
@@ -177,7 +177,8 @@ def zoom_from_upper_edges(fits: dict[Side, tuple[float, float]], profile: Screen
                 and right_x <= profile.screen_size[0] - right - clearance)
 
 
-def analyze_boundary(image: np.ndarray, profile: ScreenProfile):
+def _calibrated_boundary(image: np.ndarray, profile: ScreenProfile):
+    """Retain the original HSV camera/occlusion calibration unchanged."""
     height, width = image.shape[:2]
     left, top, right, bottom = profile.insets
     _, army_top = profile.to_screen((0, config.ARMY_TOP), Corner.BOTTOM_LEFT)
@@ -256,37 +257,196 @@ def analyze_boundary(image: np.ndarray, profile: ScreenProfile):
         for c in contours
     )
     hidden_bottom = bool(bar_visible and not visible_closed_boundary)
-    spawn_points: list[SpawnPoint] = []
-    spacing = config.SPAWN_SPACING * profile.scale
-    distance = config.SPAWN_DISTANCE * profile.scale
-    for side, group in groups.items():
-        if side not in fits:
+    return zoom_ok, hidden_bottom, [], center
+
+
+def _spawn_envelopes(image: np.ndarray, profile: ScreenProfile, zoom_ok: bool = False):
+    """Find supported outer runs in isometric coordinates, never internal taps.
+
+    Local red excess survives the scouting alpha pulse even when red over a
+    bright surface has a yellow HSV hue. It does not assume a scenery color.
+    Camera classification deliberately retains its separately calibrated mask.
+    """
+    height, width = image.shape[:2]
+    left, top, right, bottom = profile.insets
+    _, army_top = profile.to_screen((0, config.ARMY_TOP), Corner.BOTTOM_LEFT)
+    army_top = min(height - bottom, army_top)
+    b, g, r = cv2.split(image.astype(np.float32))
+    excess = r - (g + b) * 0.5
+    kernel = max(3, round(config.BOUNDARY_RED_BLUR * profile.scale) | 1)
+    contrast = excess - cv2.blur(excess, (kernel, kernel))
+    dx, dy = (max(1, round(v * profile.scale)) for v in config.BOUNDARY_RED_RIDGE_OFFSET)
+    # A thin ridge is redder than BOTH flanks. A forest path or a scenery
+    # border can have high local contrast on one flank, but is not a ridge.
+    ridges = []
+    for offset in (dx, -dx):
+        before = np.roll(excess, (dy, offset), axis=(0, 1))
+        after = np.roll(excess, (-dy, -offset), axis=(0, 1))
+        ridges.append((excess - before > config.BOUNDARY_RED_RIDGE)
+                      & (excess - after > config.BOUNDARY_RED_RIDGE))
+    local = ((contrast > config.BOUNDARY_RED_CONTRAST)
+             & (ridges[0] | ridges[1])
+             & (r > b + config.BOUNDARY_RED_BLUE_MARGIN)
+             & (r > config.BOUNDARY_RED_MIN_VALUE)).astype(np.uint8) * 255
+    hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
+    mask = cv2.bitwise_or(local, cv2.inRange(hsv, config.DEPLOY_HSV_LOW, config.DEPLOY_HSV_HIGH))
+    mask[:top] = 0
+    mask[army_top:] = 0
+    mask[:, :left] = 0
+    if right:
+        mask[:, width - right:] = 0
+    ui_rects = []
+    for a, b, c, d in config.BOUNDARY_UI_MASKS:
+        corner = profile.nearest_corner(((a + c) // 2, (b + d) // 2))
+        ax, ay = profile.to_screen((a, b), corner)
+        bx, by = profile.to_screen((c, d), corner)
+        ui_rects.append((ax, ay, bx, by))
+        cv2.rectangle(mask, (ax, ay), (bx, by), 0, -1)
+    lines = cv2.HoughLinesP(mask, 1, np.pi / 180,
+                           max(1, round(config.BOUNDARY_HOUGH_THRESHOLD * profile.scale)),
+                           minLineLength=max(1, round(config.DEPLOY_LINE_MIN_LENGTH * profile.scale)),
+                           maxLineGap=max(1, round(config.DEPLOY_LINE_MAX_GAP * profile.scale)))
+    # At the calibrated camera the village is centered in the safe viewport.
+    # A bounded diamond excludes forest fences without using their colors.
+    cx, cy = (left + width - right) / 2, (top + height - bottom) / 2
+    m = config.BOUNDARY_ISOMETRIC_SLOPE
+    minimum = config.BOUNDARY_OUTWARD_MIN * profile.scale
+    maximum = config.BOUNDARY_OUTWARD_MAX * profile.scale
+    groups = {side: [] for side in Side}
+    points = []
+    radius = max(1, round(profile.scale))
+    supported = cv2.dilate(mask, np.ones((2 * radius + 1, 2 * radius + 1), np.uint8))
+    for x1, y1, x2, y2 in ([] if lines is None else lines.reshape(-1, 4).astype(float)):
+        if x1 == x2:
             continue
-        for x1, y1, x2, y2, _ in group:
-            direction = np.array([x2 - x1, y2 - y1], float)
-            length = float(np.linalg.norm(direction))
-            normal = np.array([-direction[1], direction[0]]) / length
-            midpoint = np.array([(x1 + x2) / 2, (y1 + y2) / 2])
-            if np.dot(normal, midpoint - center_array) < 0:
-                normal *= -1
-            for fraction in np.linspace(0.15, 0.85, max(1, int(length / spacing))):
-                candidate = np.array([x1, y1]) + fraction * direction + normal * distance
-                x, y = (round(float(v)) for v in candidate)
-                if not (left + margin <= x < width - right - margin and top + margin <= y < army_top - margin):
+        slope = (y2 - y1) / (x2 - x1)
+        if abs(abs(slope) - m) > config.BOUNDARY_LINE_SLOPE_TOLERANCE:
+            continue
+        # Hough's gap allowance also links scattered scenery texture. Require
+        # a nearly continuous thin run, not just votes somewhere along a line.
+        count = max(2, round(math.hypot(x2 - x1, y2 - y1)))
+        xs = np.linspace(x1, x2, count).astype(int)
+        ys = np.linspace(y1, y2, count).astype(int)
+        if np.mean(supported[ys, xs] > 0) < config.BOUNDARY_LINE_COVERAGE:
+            continue
+        mx, my = (x1 + x2) / 2, (y1 + y2) / 2
+        u, v = my - cy - m * (mx - cx), my - cy + m * (mx - cx)
+        outward = abs(u if slope > 0 else v)
+        if not minimum <= outward <= maximum:
+            continue
+        # Also bound the other axis: peripheral forest diagonals are not village.
+        if max(abs(y - cy - m * (x - cx)) for x, y in ((x1, y1), (x2, y2))) > maximum:
+            continue
+        if max(abs(y - cy + m * (x - cx)) for x, y in ((x1, y1), (x2, y2))) > maximum:
+            continue
+        side = ((Side.TOP_RIGHT if u < 0 else Side.BOTTOM_LEFT) if slope > 0
+                else (Side.TOP_LEFT if v < 0 else Side.BOTTOM_RIGHT))
+        upper = side in (Side.TOP_LEFT, Side.TOP_RIGHT)
+        on_right = side in (Side.TOP_RIGHT, Side.BOTTOM_RIGHT)
+        if (upper and my > cy) or (not upper and my < cy):
+            continue
+        if (on_right and mx < cx) or (not on_right and mx > cx):
+            continue
+        groups[side].append((outward, x1, y1, x2, y2))
+        points.extend(((x1, y1), (x2, y2)))
+    hull = cv2.convexHull(np.asarray(points, np.float32)) if points else None
+    result = []
+    spacing = config.SPAWN_SPACING * profile.scale
+    margin = config.DEPLOY_EDGE_MARGIN * profile.scale
+    cluster = config.BOUNDARY_OUTER_CLUSTER * profile.scale
+    for side, group in groups.items():
+        # Search from the outside in; a long internal wall cannot outvote a
+        # supported outer boundary. Nearby duplicate Hough runs do not add span.
+        chosen = None
+        for anchor in sorted(group, reverse=True):
+            inliers = [s for s in group if anchor[0] - cluster <= s[0] <= anchor[0]]
+            intervals = sorted((min(s[1], s[3]), max(s[1], s[3])) for s in inliers)
+            coverage = 0.0
+            end = -float('inf')
+            for a, b in intervals:
+                coverage += max(0, b - max(a, end))
+                end = max(end, b)
+            if coverage * math.hypot(1, m) >= config.BOUNDARY_OUTER_SUPPORT * profile.scale:
+                chosen = inliers
+                break
+        # Parallel support of the entire valid red hull makes the connecting
+        # chord safe as well, not merely its sampled endpoints.
+        positive = side in (Side.BOTTOM_LEFT, Side.BOTTOM_RIGHT)
+        slope = m if side in (Side.TOP_RIGHT, Side.BOTTOM_LEFT) else -m
+        sign = 1 if positive else -1
+        if chosen is None:
+            if not zoom_ok:
+                continue
+            # During the near-transparent phase, use the calibrated outer map
+            # strip only at the already-verified maximum camera zoom. This is
+            # independent of scenery color and never certifies camera zoom.
+            outward = config.BOUNDARY_FALLBACK_OUTWARD * profile.scale
+            if any(sign * (y - cy - slope * (x - cx)) >= outward - margin for x, y in points):
+                continue
+            if side in (Side.TOP_LEFT, Side.BOTTOM_LEFT):
+                start, stop = cx - outward / m, cx
+            else:
+                start, stop = cx, cx + outward / m
+        else:
+            outward = max(s[0] for s in chosen)
+            outward = max(outward, max(sign * (y - cy - slope * (x - cx)) for x, y in points))
+            outward += config.SPAWN_DISTANCE * profile.scale * math.hypot(1, m)
+            # Project staggered credible runs onto the same outer support.
+            start = min(min(s[1], s[3]) for s in group)
+            stop = max(max(s[1], s[3]) for s in group)
+        intercept = cy - slope * cx + sign * outward
+        if stop - start < config.BOUNDARY_OUTER_MIN_SPAN * profile.scale:
+            continue
+        step = spacing / math.hypot(1, m)
+        for x in np.arange(start, stop + 0.5, step):
+            x, y = round(float(x)), round(float(slope * x + intercept))
+            if not (left + margin <= x < width - right - margin and top + margin <= y < army_top - margin):
+                continue
+            if positive and y < config.BOUNDARY_SIDE_BOTTOM_LIMIT * height:
+                continue
+            if not positive and y > config.BOUNDARY_SIDE_TOP_LIMIT * height:
+                continue
+            if any(a <= x <= c and b <= y <= d for a, b, c, d in ui_rects):
+                continue
+            if hull is not None and cv2.pointPolygonTest(hull, (float(x), float(y)), False) >= 0:
+                continue
+            if chosen is None:
+                # A builder hut or scenery obstacle can intrude into the map
+                # strip. Require a quiet local surface for fallback taps; this
+                # uses color variation, never a particular ground color.
+                radius = max(1, round(config.BOUNDARY_GROUND_PATCH_RADIUS * profile.scale))
+                patch = image[max(top, y - radius):min(army_top, y + radius + 1),
+                              max(left, x - radius):min(width - right, x + radius + 1)]
+                if np.max(cv2.meanStdDev(patch)[1]) > config.BOUNDARY_GROUND_MAX_STD:
                     continue
-                if any(np.hypot(x - sp.pos[0], y - sp.pos[1]) < spacing for sp in spawn_points):
-                    continue
-                if cv2.pointPolygonTest(hull, (float(x), float(y)), False) >= 0:
-                    continue
-                # Never suggest a tap under a fixed scouting UI overlay.
-                occluded = False
-                for a, b, c, d in config.BOUNDARY_UI_MASKS:
-                    corner = profile.nearest_corner(((a + c) // 2, (b + d) // 2))
-                    ax, ay = profile.to_screen((a, b), corner)
-                    bx, by = profile.to_screen((c, d), corner)
-                    if ax <= x <= bx and ay <= y <= by:
-                        occluded = True
-                        break
-                if not occluded:
-                    spawn_points.append(SpawnPoint(len(spawn_points), (x, y), side))
-    return zoom_ok, hidden_bottom, spawn_points, center
+            if any(math.hypot(x - sp.pos[0], y - sp.pos[1]) < margin for sp in result):
+                continue
+            result.append(SpawnPoint(len(result), (x, y), side))
+    return result
+
+
+def analyze_boundary(image: np.ndarray, profile: ScreenProfile):
+    zoom_ok, hidden_bottom, _, center = _calibrated_boundary(image, profile)
+    spawns = _spawn_envelopes(image, profile, zoom_ok)
+    # Downsampling can erase the narrow HSV band altogether (026/027 at
+    # 1200x540). Only when that original calibration has NO geometry, recover
+    # it from supported local-red upper runs, retaining both original camera
+    # checks. This never allows a fallback strip to certify its own zoom.
+    if profile.scale < 1 and center is None:
+        fits = {}
+        distance = config.SPAWN_DISTANCE * profile.scale * math.hypot(1, config.BOUNDARY_ISOMETRIC_SLOPE)
+        for side in (Side.TOP_LEFT, Side.TOP_RIGHT):
+            group = [s.pos for s in spawns if s.side == side]
+            if len(group) < 2:
+                continue
+            slope = config.BOUNDARY_ISOMETRIC_SLOPE * (-1 if side == Side.TOP_LEFT else 1)
+            fits[side] = (slope, float(np.median([y - slope * x for x, y in group])) + distance)
+        left, top, right, bottom = profile.insets
+        _, army_top = profile.to_screen((0, config.ARMY_TOP), Corner.BOTTOM_LEFT)
+        if zoom_from_upper_edges(fits, profile) and not oversized_landmark(image, profile, army_top):
+            zoom_ok = True
+            height, width = image.shape[:2]
+            center = (round((left + width - right) / 2), round((top + height - bottom) / 2))
+            bar = cv2.cvtColor(image[army_top:height - bottom, left:width - right], cv2.COLOR_BGR2HSV)
+            hidden_bottom = bool(bar.size and np.mean(bar[:, :, 1] > config.READY_SATURATION) > .25)
+    return zoom_ok, hidden_bottom, spawns, center
