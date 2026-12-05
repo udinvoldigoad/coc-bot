@@ -109,9 +109,11 @@ def test_bb_count_reader_only_uses_right_header(monkeypatch,count):
 
 
 STAGE1 = [("hero",1,True),("troop",1,True),("troop",1,True),("troop",4,True),("troop",1,True)]
+STAGE1_ARCHER = [("hero",1,True),("troop",1,True),("troop",4,True),("troop",4,True),("troop",1,True)]
 STAGE2 = [("hero",1,True),("troop",1,False),("troop",1,True),("troop",2,True),("troop",1,False)]
 NAMES_TWO_GIANT = ["battle_machine", "boxer_giant", "boxer_giant_2", "baby_dragon", "cannon_cart"]
 NAMES_TWO_BABY = ["battle_machine", "boxer_giant", "baby_dragon", "baby_dragon_2", "cannon_cart"]
+NAMES_ARCHER = ["battle_machine", "boxer_giant", "sneaky_archer", "baby_dragon", "cannon_cart"]
 
 
 @real_capture
@@ -120,6 +122,7 @@ NAMES_TWO_BABY = ["battle_machine", "boxer_giant", "baby_dragon", "baby_dragon_2
     ("bb_stage2_scouting_001.jpg", STAGE2, NAMES_TWO_BABY),
     ("bb_stage1_scouting_001.png", STAGE1[:3]+[("troop",0,False)]+STAGE1[4:], NAMES_TWO_GIANT),
     ("bb_stage1_forest_001.png", STAGE1, NAMES_TWO_BABY),
+    ("bb_stage1_forest_004.png", STAGE1_ARCHER, NAMES_ARCHER),
 ])
 @pytest.mark.parametrize("size", [None,(2400,1080),(1600,720),(1200,540)])
 def test_private_real_army_and_cave(filename,expected,expected_names,size,tmp_path):
@@ -146,7 +149,7 @@ def test_private_real_army_and_cave(filename,expected,expected_names,size,tmp_pa
 
 
 @real_capture
-@pytest.mark.parametrize("filename", ["bb_stage1_scouting_002.jpg","bb_stage2_scouting_001.jpg","bb_stage1_forest_001.png"])
+@pytest.mark.parametrize("filename", ["bb_stage1_scouting_002.jpg","bb_stage2_scouting_001.jpg","bb_stage1_forest_001.png","bb_stage1_forest_004.png"])
 @pytest.mark.parametrize("size", [(2400,1080),(1600,720),(1200,540)])
 def test_private_zoomed_cave_rejected(filename,size):
     path = BB_CAPTURES_DIR / filename

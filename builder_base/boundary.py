@@ -69,6 +69,88 @@ def _is_forest_flank(patch: np.ndarray | None) -> bool:
     )
 
 
+def _edge_patch(
+    hsv: np.ndarray, profile: ScreenProfile, rect_ref: tuple[int, int, int, int],
+) -> np.ndarray | None:
+    """Clamped flank patch supporting both 20:9 and narrower 16:9 viewports."""
+    h, w = hsv.shape[:2]
+    left_in, top_in, right_in, bottom_in = profile.insets
+    x0, y0 = bottom_center(profile, rect_ref[0], rect_ref[1])
+    x1, y1 = bottom_center(profile, rect_ref[2], rect_ref[3])
+    width = max(1, x1 - x0)
+    if x0 < left_in:
+        x0 = left_in
+        x1 = min(w - right_in, x0 + width)
+    if x1 > w - right_in:
+        x1 = w - right_in
+        x0 = max(left_in, x1 - width)
+    y0 = max(top_in, y0)
+    y1 = min(h - bottom_in, y1)
+    if x1 <= x0 or y1 <= y0:
+        return None
+    return hsv[y0:y1, x0:x1]
+
+
+def _scan_forest_diamond(
+    hsv: np.ndarray, profile: ScreenProfile,
+) -> tuple[tuple[int, int], tuple[int, int], tuple[int, int]] | None:
+    """Measure exact left/right pine-tree edges so camera pan & zoom stay centered.
+
+    Scanning from outer pine forest inward (instead of requiring continuous grass)
+    is immune to corner buildings like Clock Towers sitting near the grass tip.
+    """
+    _, y0 = bottom_center(profile, 0, config.BB_FOREST_SCAN_Y[0])
+    _, y1 = bottom_center(profile, 0, config.BB_FOREST_SCAN_Y[1])
+    y0 = max(0, y0)
+    y1 = min(hsv.shape[0], y1)
+    if y1 <= y0:
+        return None
+    strip = hsv[y0:y1, :]
+    h_lo, h_hi = config.BB_FOREST_TREE_HUE
+    s_lo, s_hi = config.BB_FOREST_TREE_SAT
+    tree = (
+        (strip[:, :, 0] >= h_lo)
+        & (strip[:, :, 0] <= h_hi)
+        & (strip[:, :, 1] >= s_lo)
+        & (strip[:, :, 1] <= s_hi)
+        & (strip[:, :, 2] <= config.BB_FOREST_TREE_MAX_VALUE)
+    )
+    tree_col = tree.mean(axis=0)
+    win = max(5, round(24 * profile.scale))
+    t_smooth = np.convolve(tree_col, np.ones(win, dtype=np.float32) / win, mode="same")
+    w = hsv.shape[1]
+    mid = w // 2
+    # Walk inward from outer pine-forest bands on each side, stopping at the first
+    # clear transition out of forest so interior tree obstacles never shrink the diamond.
+    start_l = min(mid - 1, round(160 * profile.scale))
+    start_r = max(mid, w - round(160 * profile.scale))
+    left_band = np.where(t_smooth[:mid] >= 0.45)[0]
+    right_band = np.where(t_smooth[mid:] >= 0.45)[0]
+    if not left_band.size or not right_band.size:
+        return None
+    seed_l = int(left_band[0]) if left_band[0] >= start_l else start_l
+    after_l = np.where(t_smooth[seed_l:mid] < 0.40)[0]
+    seed_r = mid + int(right_band[-1]) if (mid + int(right_band[-1])) <= start_r else start_r
+    before_r = np.where(t_smooth[mid:seed_r + 1] < 0.40)[0]
+    if not after_l.size or not before_r.size:
+        return None
+    x_left_px = seed_l + int(after_l[0])
+    x_right_px = mid + int(before_r[-1])
+    scx_ref, _ = bottom_center(profile, config.BB_MAX_ZOOM_CENTER[0], 0)
+    x_left_ref = round((x_left_px - scx_ref) / profile.scale) + config.BB_MAX_ZOOM_CENTER[0]
+    x_right_ref = round((x_right_px - scx_ref) / profile.scale) + config.BB_MAX_ZOOM_CENTER[0]
+    rx_cliff = (x_right_ref - x_left_ref) // 2
+    min_rx, max_rx = config.BB_FOREST_RX_BOUNDS
+    if not (min_rx <= rx_cliff <= max_rx):
+        return None
+    cx = (x_left_ref + x_right_ref) // 2
+    cy = config.BB_MAX_ZOOM_CENTER[1]
+    ry_cliff = round(rx_cliff * config.BB_ISOMETRIC_Y_RATIO)
+    rx_outer = max(1, rx_cliff - config.BB_FOREST_OUTER_INSET)
+    ry_outer = round(rx_outer * config.BB_ISOMETRIC_Y_RATIO)
+    return (cx, cy), (rx_cliff, ry_cliff), (rx_outer, ry_outer)
+
+
 def _detect_bb_geometry(
     hsv: np.ndarray, profile: ScreenProfile,
 ) -> tuple[tuple[int, int], tuple[int, int], tuple[int, int]] | None:
@@ -95,10 +177,13 @@ def _detect_bb_geometry(
         return config.BB_CAVE_CENTER, config.BB_CAVE_CLIFF_RADII, config.BB_CAVE_OUTER_RADII
 
     forest_far = [
-        _is_forest_flank(_patch(hsv, profile, rect))
+        _is_forest_flank(_edge_patch(hsv, profile, rect))
         for rect in config.BB_FOREST_FAR_FLANK_RECTS
     ]
     if all(forest_far):
+        scanned = _scan_forest_diamond(hsv, profile)
+        if scanned is not None:
+            return scanned
         forest_mid = [
             _is_forest_flank(_patch(hsv, profile, rect))
             for rect in config.BB_FOREST_MID_FLANK_RECTS
