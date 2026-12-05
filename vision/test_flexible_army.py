@@ -1,6 +1,6 @@
 """Flexible 2-layer army-bar detection and 0-9 count-digit fallback tests.
 
-Uses only real committed screenshots from tests/fixtures/; no synthetic images.
+Uses real screenshots from tests/fixtures/ and optional local live captures.
 """
 
 from __future__ import annotations
@@ -10,10 +10,12 @@ import shutil
 from pathlib import Path
 
 import cv2
+import numpy as np
 import pytest
 
 from core.contracts import BBox, ScreenProfile
 from vision import Vision, config
+from vision.army_generic import artwork_ready, card_ready
 from vision.tools.crop_templates import read_image
 
 EXPECTED_ARMY = [
@@ -252,3 +254,57 @@ def test_result_victory_screen_returns_zero_slots(runtime_vision, size):
     if image.shape[1::-1] != size:
         image = cv2.resize(image, size, interpolation=cv2.INTER_CUBIC)
     assert runtime_vision.detect_army(image) == []
+
+
+LOCAL_UPLOADS = Path(r"D:\Orca-Project\Clash-of-Clans-AutoPilot\integration\debug_out\user_uploads")
+
+
+@pytest.mark.parametrize("name,spell_counts", [
+    ("live4_haze_001.png", [3, 2, 1, 1]),
+    ("live_farm1_001.png", [3, 2, 1, 1]),
+    ("live4_run2_001.png", [3, 2, 1]),
+])
+def test_optional_live_cloud_fade_and_wide_deck(runtime_vision, name, spell_counts):
+    path = LOCAL_UPLOADS / name
+    if not path.is_file():
+        pytest.skip("Optional local live capture unavailable")
+    army = runtime_vision.detect_army(read_image(path))
+    assert [(s.name, s.kind, s.count) for s in army] == [
+        ("yeti", "troop", 30),
+        ("unknown_troop_1", "troop", 5),
+        ("wall_breaker", "troop", 6),
+        ("unknown_troop_2", "troop", 18),
+        ("unknown_troop_3", "troop", 10),
+        ("unknown_cc_1", "clan_castle", 1),
+        ("barbarian_king", "hero", 1),
+        ("archer_queen", "hero", 1),
+        *[(f"unknown_spell_{i}", "spell", count) for i, count in enumerate(spell_counts, 1)],
+    ]
+    assert all(s.ready and s.ability_ready is None for s in army)
+
+
+@pytest.mark.parametrize("name", [
+    "result_victory_001.jpg", "result_defeat_001.jpg", "home_attack_btn_001.jpg",
+    "home_village_001.png", "attack_menu_001.jpg", "army_confirm_001.png",
+])
+def test_optional_local_negative_screen(runtime_vision, name):
+    path = LOCAL_UPLOADS / name
+    if not path.is_file():
+        pytest.skip("Optional local negative capture unavailable")
+    assert runtime_vision.detect_army(read_image(path)) == []
+
+
+@pytest.mark.parametrize("saturation", [0, 10])
+def test_depleted_artwork_stays_unready(base_001, saturation):
+    # Desaturate a real screenshot to exercise the depleted-card condition.
+    hsv = cv2.cvtColor(base_001, cv2.COLOR_BGR2HSV)
+    hsv[:, :, 1] = np.minimum(hsv[:, :, 1], saturation)
+    depleted = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    profile = ScreenProfile(base_001.shape[1::-1])
+    assert not artwork_ready(depleted[940:1016, 432:546])
+    assert not card_ready(depleted, profile, BBox(425, 899, 128, 168))
+
+
+@pytest.mark.parametrize("value", [0, 20])
+def test_empty_dark_buffer_returns_zero_slots(runtime_vision, base_001, value):
+    assert runtime_vision.detect_army(np.full_like(base_001, value)) == []

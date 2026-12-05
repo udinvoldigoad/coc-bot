@@ -13,6 +13,7 @@ from executor.config import (
     NAV_MAX_UNKNOWN_POLLS,
     NAV_POLL_S,
     NAV_RETURN_HOME_TIMEOUT_S,
+    NAV_SCOUTING_SETTLE_S,
     NAV_STEP_DELAY_S,
 )
 
@@ -72,6 +73,7 @@ def navigate_to_scouting(
     device, detector, *, is_scouting_fn, dry_run: bool = True,
     max_steps: int = NAV_MAX_STEPS, step_delay_s: float = NAV_STEP_DELAY_S,
     poll_s: float = NAV_POLL_S, max_unknown_polls: int = NAV_MAX_UNKNOWN_POLLS,
+    settle_s: float = NAV_SCOUTING_SETTLE_S,
     clock=time.monotonic, sleep=time.sleep,
 ) -> tuple[NavResult, Image | None]:
     """Follow known UI buttons; unknown frames are only inspected or polled.
@@ -104,6 +106,13 @@ def navigate_to_scouting(
             sleep(step_delay_s)
         else:
             if obs.state == "unknown" and is_scouting_fn(frame):
+                if taps > 0 and not dry_run and settle_s > 0:
+                    sleep(settle_s)
+                    fresh = device.screenshot()
+                    if fresh.shape[0] > fresh.shape[1]:
+                        return NavResult("portrait", steps, taps, "unknown", "layar portrait"), None
+                    if is_scouting_fn(fresh):
+                        frame = fresh
                 return NavResult("scouting", steps, taps, "scouting",
                                  "layar scouting terdeteksi"), frame
             unknown_polls += 1

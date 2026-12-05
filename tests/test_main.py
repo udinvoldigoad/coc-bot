@@ -959,10 +959,11 @@ def test_loop_live_auto_nav_two_full_cycles(tmp_path, monkeypatch):
     home_after_frame = base_frame.copy()
 
     # One full cycle: home -> attack_menu -> scouting -> attack -> result -> Return Home -> home.
-    # FakeDevice wraps over the 6 frames cleanly for 2 full cycles (12 screenshots total).
+    # Include the settled scouting capture: 7 frames per cycle, 14 screenshots total.
     frames = [
         home_frame,
         attack_menu_frame,
+        scouting_frame,
         scouting_frame,
         result_wait_frame,
         result_nav_frame,
@@ -1037,9 +1038,9 @@ def test_loop_live_auto_nav_two_full_cycles(tmp_path, monkeypatch):
         NAV_BUTTONS["result"],
     ]
     assert device.taps == expected_cycle_taps * 2
-    # 6 screenshots per cycle (nav_frame reused directly without an extra screenshot).
+    # 7 screenshots per cycle, including the scouting settle capture.
     screenshot_calls = sum(1 for call in device.calls if call.name == "screenshot")
-    assert screenshot_calls == 12
+    assert screenshot_calls == 14
 
 
 def test_loop_live_auto_nav_permanent_unknown_stops_cycle_one_without_taps(tmp_path, monkeypatch):

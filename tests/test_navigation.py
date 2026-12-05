@@ -89,7 +89,66 @@ def test_full_route(frame):
     assert result == NavResult("scouting", 4, 4, "scouting", "layar scouting terdeteksi")
     assert returned is scouting
     assert device.taps == list(BUTTONS.values())
-    assert timer.delays == [1.5, 1.5, 1.5, 1.5, 1.0, 1.0]
+    assert timer.delays == [1.5, 1.5, 1.5, 1.5, 1.0, 1.0, 1.0]
+    assert device.screenshots == 8
+
+
+@pytest.mark.parametrize("fresh_state", ["scouting", "unknown", "portrait"])
+def test_settle_after_navigation_uses_fresh_scouting_or_safe_original(frame, fresh_state):
+    scouting = frame.copy()
+    fresh = cv2.rotate(frame, cv2.ROTATE_90_CLOCKWISE) if fresh_state == "portrait" else frame.copy()
+    device = Device([frame, scouting, fresh])
+    timer = Clock()
+    inspected = []
+
+    def is_scouting(image):
+        inspected.append(image)
+        return image is scouting or (image is fresh and fresh_state == "scouting")
+
+    result, returned = navigate_to_scouting(
+        device, Detector(["home", "unknown"]), is_scouting_fn=is_scouting,
+        dry_run=False, clock=timer, sleep=timer.sleep,
+    )
+    assert timer.delays == [1.5, 1.0]
+    assert device.taps == [BUTTONS["home"]]
+    assert device.screenshots == 3
+    assert result.taps == 1
+    if fresh_state == "portrait":
+        assert result.status == "portrait"
+        assert returned is None
+        assert len(inspected) == 1
+    else:
+        assert result.status == "scouting"
+        assert returned is (fresh if fresh_state == "scouting" else scouting)
+        assert len(inspected) == 2
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_already_scouting_has_no_settle(frame, dry_run):
+    device = Device([frame])
+    timer = Clock()
+    result, returned = navigate_to_scouting(
+        device, Detector(["scouting"]), is_scouting_fn=lambda _: True,
+        dry_run=dry_run, clock=timer, sleep=timer.sleep,
+    )
+    assert result.status == "scouting"
+    assert returned is frame
+    assert device.screenshots == 1
+    assert device.taps == timer.delays == []
+
+
+def test_settle_can_be_disabled(frame):
+    device = Device([frame])
+    timer = Clock()
+    detector = Detector(["home", "scouting"])
+    result, returned = navigate_to_scouting(
+        device, detector, is_scouting_fn=lambda _: detector.last == "scouting",
+        dry_run=False, settle_s=0, clock=timer, sleep=timer.sleep,
+    )
+    assert result.status == "scouting"
+    assert returned is frame
+    assert timer.delays == [1.5]
+    assert device.screenshots == 2
 
 
 @pytest.mark.parametrize("state", BUTTONS)

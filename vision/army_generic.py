@@ -125,6 +125,10 @@ def find_filled_cards(image: np.ndarray, profile: ScreenProfile, bg_v: float) ->
     by1 = min(band_h, max(by0 + 1, round(config.FLEX_CARD_BOTTOM_BORDER_Y[1] * scale)))
     bot_dark = (v[by0:by1, :].min(axis=0) < config.FLEX_CARD_BOTTOM_DARK_VALUE).astype(np.float32)
     cs_bot = np.concatenate([[0.0], np.cumsum(bot_dark)])
+    # A cloud veil lifts the black bottom border. Only accept that brighter
+    # border with nearly continuous sides and a clearly filled interior.
+    bot_haze = (v[by0:by1, :].min(axis=0) < config.FLEX_CARD_HAZE_BOTTOM_VALUE).astype(np.float32)
+    cs_haze = np.concatenate([[0.0], np.cumsum(bot_haze)])
 
     pad = max(2, round(3 * scale))
     inner_span = max(1, w_px - 2 * pad)
@@ -140,7 +144,11 @@ def find_filled_cards(image: np.ndarray, profile: ScreenProfile, bg_v: float) ->
             continue
         bot_d = float((cs_bot[rx - pad] - cs_bot[lx + pad]) / inner_span)
         if bot_d < config.FLEX_CARD_MIN_BOTTOM_DARK:
-            continue
+            haze_d = float((cs_haze[rx - pad] - cs_haze[lx + pad]) / inner_span)
+            if (min(le_s, re_s) < config.FLEX_CARD_HAZE_MIN_EDGE
+                or inner_b < config.FLEX_CARD_HAZE_MIN_INNER_BRIGHT
+                or haze_d < config.FLEX_CARD_MIN_BOTTOM_DARK):
+                continue
         candidates.append((le_s + re_s + inner_b + bot_d, lx, rx))
 
     kept: list[tuple[float, int, int]] = []
@@ -172,6 +180,16 @@ def overlaps_existing(card: BBox, used: list[BBox]) -> bool:
     return False
 
 
+def artwork_ready(artwork: np.ndarray) -> bool:
+    """Share readiness between template and generic cards, including cloud fade."""
+    if not artwork.size:
+        return False
+    saturation = cv2.cvtColor(artwork, cv2.COLOR_BGR2HSV)[:, :, 1]
+    return (float(np.median(saturation)) >= config.READY_SATURATION
+            or float(np.percentile(saturation, 75)) >= max(
+                config.READY_SATURATION, config.READY_SATURATION_P75))
+
+
 def card_ready(image: np.ndarray, profile: ScreenProfile, card: BBox) -> bool:
     """Evaluate card saturation on the unit artwork window (matches Layer 1 readiness)."""
     h, w = image.shape[:2]
@@ -184,8 +202,7 @@ def card_ready(image: np.ndarray, profile: ScreenProfile, card: BBox) -> bool:
     y1 = min(h, icon_bot)
     if x1 <= x0 or y1 <= y0:
         return False
-    hsv = cv2.cvtColor(image[y0:y1, x0:x1], cv2.COLOR_BGR2HSV)
-    return float(np.median(hsv[:, :, 1])) >= config.READY_SATURATION
+    return artwork_ready(image[y0:y1, x0:x1])
 
 
 def _card_features(image: np.ndarray, card: BBox) -> dict[str, float]:
@@ -195,7 +212,7 @@ def _card_features(image: np.ndarray, card: BBox) -> dict[str, float]:
     crop = image[y0:y1, x0:x1]
     if not crop.size:
         return {
-            "hdr_blue": 0.0, "hdr_purple": 0.0, "cc_cyan": 0.0,
+            "hdr_blue": 0.0, "hdr_purple": 0.0, "cc_cyan": 0.0, "lower_cyan": 0.0,
             "br_green": 0.0, "hr_white": 0.0, "hr_dark": 0.0,
         }
     hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
@@ -205,6 +222,7 @@ def _card_features(image: np.ndarray, card: BBox) -> dict[str, float]:
     top_half = hsv[int(ch * 0.05):max(1, int(ch * 0.55)), int(cw * 0.08):max(1, int(cw * 0.92))]
     br = hsv[int(ch * 0.68):max(1, int(ch * 0.95)), int(cw * 0.42):max(1, int(cw * 0.95))]
     hr = hsv[int(ch * 0.02):max(1, int(ch * 0.22)), int(cw * 0.45):max(1, int(cw * 0.95))]
+    lower = hsv[int(ch * 0.65):max(1, int(ch * 0.95)), int(cw * 0.05):max(1, int(cw * 0.95))]
 
     hr_white = float(
         np.mean((hr[:, :, 1] <= config.FLEX_COUNT_GLYPH_WHITE_S) & (hr[:, :, 2] >= config.FLEX_COUNT_GLYPH_WHITE_V))
@@ -215,6 +233,7 @@ def _card_features(image: np.ndarray, card: BBox) -> dict[str, float]:
         "hdr_blue": _hsv_fraction(hdr, config.FLEX_TROOP_HDR_HSV),
         "hdr_purple": _hsv_fraction(hdr, config.FLEX_SPELL_HDR_HSV),
         "cc_cyan": _hsv_fraction(top_half, config.FLEX_CC_CYAN_HSV),
+        "lower_cyan": _hsv_fraction(lower, config.FLEX_CC_CYAN_HSV),
         "br_green": _hsv_fraction(br, config.FLEX_CC_SWAP_GREEN_HSV),
         "hr_white": hr_white,
         "hr_dark": hr_dark,
@@ -226,7 +245,8 @@ def _is_clan_castle(feats: dict[str, float]) -> bool:
         return True
     return (
         feats["cc_cyan"] >= config.FLEX_CC_COMBO_CYAN_MIN
-        and feats["br_green"] >= config.FLEX_CC_COMBO_GREEN_MIN
+        and (feats["br_green"] >= config.FLEX_CC_COMBO_GREEN_MIN
+             or feats["lower_cyan"] >= config.FLEX_CC_LOWER_CYAN_MIN)
         and feats["hdr_purple"] < config.FLEX_CC_MAX_SPELL_HDR
     )
 
