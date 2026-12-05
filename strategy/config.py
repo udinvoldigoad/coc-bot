@@ -29,6 +29,9 @@ LLM_MAX_TOKENS = 900           # 18 action ringkas ~450 token + cadangan untuk m
 LLM_MAX_ACTIONS = 18           # action dari LLM (sebelum ekspansi); cukup 14 slot army + 4 hero_ability; sisanya dipotong
 NOTE_MAX_WORDS = 4            # (tidak dipakai lagi: note diisi kode, lihat strategy/notes.py)
 REASONING_MAX_SENTENCES = 1
+# Batas atas t_ms action LLM: di bawah timer battle CoC (180 dtk). Action dengan t_ms lebih
+# besar (halusinasi, mis. 1e9) dibuang saat repair supaya executor tidak menunggu selamanya.
+MAX_T_MS = 170_000
 
 # ---------- Deploy tersebar ----------
 
@@ -123,3 +126,7 @@ LIGHTNING_ASSUMED_TH = 11
 # sebagai jaminan kehancuran AD dan agar tidak tampak tersebar ke TH/core. Bila rest >= 2
 # (mis. bawa 5 butuh 3), tetap 3 ke AD + 2 sisa ke target lain.
 LIGHTNING_SINGLE_SPARE_TO_AD = True
+# Titik zap AD digeser safe-zone HUD (AD di bawah tombol/bar army). Bila geseran lebih jauh
+# dari radius ini (px referensi tinggi 1080, diskalakan tinggi layar), zap tidak mengenai AD:
+# AD itu dianggap tidak terjangkau (tidak diberi zap "ke AD").
+LIGHTNING_REACH_REF = 80

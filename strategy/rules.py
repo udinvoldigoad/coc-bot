@@ -10,7 +10,8 @@
 - Spell: rage/haste/heal/clone ke titik jalur (PATH, config.RULE_PATH_SPELL_INDEX), spell
   PATH lain dari katalog (jump/invisibility/recall) serta spell tak dikenal di luar katalog
   (`unknown_spell_*`, dll) ke PATH config.RULE_CATALOG_PATH_INDEX, sisanya ke defense
-  terdekat jalur spawn -> core (kalau tidak ada defense: ke core).
+  terdekat jalur spawn -> core, satu defense per spell; defense habis (atau tidak ada) -> core.
+  Spell defense non-lightning tidak diarahkan ke AD yang akan hancur oleh lightning.
 - Semua titik lolos safe-zone HUD (strategy/hud.py); note deterministik (strategy/notes.py);
   lightning ke Air Defense kalau terdeteksi.
 - Diakhiri Action "end": executor berhenti mengirim aksi, BUKAN tombol Akhiri Serangan.
@@ -28,7 +29,7 @@ from .geometry import (centroid, core_target, defenses_by_path_distance, path_po
                        spread_targets, usable_spawn_points)
 from .hud import SafeZone
 from .notes import (HERO_ABILITY_NOTE, deploy_notes, label_abbr, lightning_to_air_defense, single_note,
-                    spell_note)
+                    spell_note, zapped_air_defenses)
 
 _DEPLOY_ORDER = ("siege", "troop", "clan_castle")
 
@@ -51,7 +52,8 @@ def rule_based_plan(base: BaseAnalysis, army: list[ArmySlot], reason: str = "") 
     zone = SafeZone(base, army)
     mid = side_spawns[len(side_spawns) // 2].pos
     origin: Point = centroid(sp.pos for sp in side_spawns) or mid
-    core = core_target(base) or origin
+    core_pt = core_target(base)
+    core = core_pt or origin
     usable = [s for s in army if s.ready and s.count > 0]
 
     actions: list[Action] = []
@@ -85,19 +87,27 @@ def rule_based_plan(base: BaseAnalysis, army: list[ArmySlot], reason: str = "") 
     if actions:
         t_spell = config.RULE_SPELL_DELAY_MS
         defenses = defenses_by_path_distance(base, origin, core)
-        d_idx = 0
+        doomed = zapped_air_defenses(base, army, origin, zone)
+        spare = [d for d in defenses if all(d is not x for x in doomed)]
+        used: list = []  # defense yang sudah jadi target spell (satu spell per defense)
         for slot in (s for s in usable if s.kind == "spell"):
             path_n = config.RULE_PATH_SPELL_INDEX.get(slot.name)
             if path_n is None and (is_path_spell(slot.name) or lookup_unit(slot.name) is None):
                 path_n = config.RULE_CATALOG_PATH_INDEX
             if path_n is not None:
                 pos, note = path_point(origin, core, path_n), spell_note(slot.name, f"PATH{path_n}")
-            elif defenses:
-                d = defenses[min(d_idx, len(defenses) - 1)]
-                d_idx += 1
-                pos, note = d.bbox.center, spell_note(slot.name, label_abbr(d.label))
             else:
-                pos, note = core, spell_note(slot.name, "core")
+                # lightning: AD yang akan di-zap dulu (notes.lightning_to_air_defense yang memutuskan)
+                pool = (doomed + spare if doomed else defenses) if slot.name in config.LIGHTNING_UNITS else spare
+                d = next((x for x in pool if all(x is not u for u in used)), None)
+                if d is not None:
+                    used.append(d)
+                elif core_pt is None and pool:
+                    d = pool[-1]  # tanpa core: tetap ke defense terakhir
+                if d is not None:
+                    pos, note = d.bbox.center, spell_note(slot.name, label_abbr(d.label))
+                else:
+                    pos, note = core, spell_note(slot.name, "core")
             pos = zone.safe_point(pos, slot.name)
             actions.append(Action(t_spell, "spell", slot.name, pos, slot.count, note))
             t_spell += config.RULE_STEP_MS
