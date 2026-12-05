@@ -123,6 +123,9 @@ def bb_spread_targets(ordered: list[SpawnPoint], count: int, base: BaseAnalysis,
     k = max(1, min(config.BB_SPREAD_MAX_POINTS, count))
     side = ordered[0].side
     if k > 1 and _unit_name(unit) == "baby_dragon":
+        if len(ordered) >= 2 * k:
+            picks = [ordered[round(i * (len(ordered) - 1) / (k - 1))] for i in range(k)]
+            return spread_deploy(picks, count)
         return spread_deploy([SpawnPoint(-1, p, side) for p in line_points(ordered, k, base, army)], count)
     if len(ordered) >= k:
         return spread_deploy(spread_window(ordered, count, anchor, max_points=config.BB_SPREAD_MAX_POINTS), count)
