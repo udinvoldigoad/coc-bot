@@ -11,6 +11,7 @@ import logging
 import math
 from pathlib import Path
 import statistics
+import sys
 import time
 from uuid import uuid4
 
@@ -447,13 +448,119 @@ def make_parser():
     parser.add_argument("--serial", help="ADB device serial")
     parser.add_argument("--debug-out", default=config.DEBUG_OUT, help="direktori overlay dan JSON")
     parser.add_argument("--report-timing", metavar="DIR", help="tabel rata-rata/median JSON siklus; tanpa device/LLM")
+    parser.add_argument("--mode", choices=("home", "builder"), default="home",
+                        help="mode desa: home (default) atau builder (Desa Tukang)")
+    parser.add_argument("--bb-fast-deploy", action="store_true",
+                        help="khusus --mode builder: deploy cepat tanpa tunggu 3x recharge hero")
+    parser.add_argument("--bb-max-stage", type=int, choices=(1, 2), default=2,
+                        help="khusus --mode builder: batas stage (1 atau 2, default 2)")
+    parser.add_argument("--bb-live-capture", action="store_true",
+                        help="khusus --mode builder --live: satu siklus untuk tangkap screenshot hasil BB")
     return parser
 
 
+def _bb_flags_used(argv, args) -> list[str]:
+    """Flag --bb-* yang diberikan user (termasuk --bb-max-stage eksplisit bernilai default)."""
+    used = [flag for flag, on in (("--bb-fast-deploy", args.bb_fast_deploy),
+                                  ("--bb-live-capture", args.bb_live_capture)) if on]
+    tokens = list(argv) if argv is not None else sys.argv[1:]
+    if args.bb_max_stage != 2 or any(t == "--bb-max-stage" or t.startswith("--bb-max-stage=")
+                                     for t in tokens):
+        used.append("--bb-max-stage")
+    return used
+
+
+def main_builder(args, *, input_fn=input, max_cycles=None, bb_screen_detector_factory=None) -> int:
+    """Jalur --mode builder: gerbang detektor -> konfirmasi "ya" -> satu pipeline, loop siklus."""
+    from builder_base.pipeline import (BB_LIVE_DETECTOR_REQUIRED, BB_NAV_DETECTOR_REQUIRED,
+                                       build_bb_pipeline, run_bb_once)
+
+    args.bb_screen_detector = None
+    needs_nav = args.auto_nav
+    needs_result = args.live and not args.bb_live_capture
+    if needs_nav or needs_result:
+        message = BB_NAV_DETECTOR_REQUIRED if needs_nav else BB_LIVE_DETECTOR_REQUIRED
+        try:
+            if bb_screen_detector_factory is None:
+                from builder_base.screen_state import BBScreenStateDetector
+                bb_screen_detector_factory = BBScreenStateDetector
+            detector = bb_screen_detector_factory()
+        except Exception:
+            logger.exception("Gagal memuat detektor layar Builder Base")
+            print(message)
+            return 1
+        if needs_nav and not getattr(detector, "available", False):
+            print(BB_NAV_DETECTOR_REQUIRED)
+            return 1
+        if needs_result:
+            gate = getattr(detector, "result_available", None)
+            if not (getattr(detector, "available", False) if gate is None else gate):
+                print(BB_LIVE_DETECTOR_REQUIRED)
+                return 1
+        args.bb_screen_detector = detector
+    if args.live:
+        if args.bb_live_capture:
+            prompt = ('Mode live Builder Base (capture) mengirim aksi serang ke HP lalu menyimpan '
+                      'screenshot hasil tanpa tap kembali. Ketik persis "ya": ')
+        elif args.auto_nav:
+            prompt = ('Mode live Builder Base + auto-nav mengirim aksi serang dan navigasi UI '
+                      'otomatis ke HP. Ketik persis "ya": ')
+        else:
+            prompt = 'Mode live Builder Base mengirim aksi ke HP. Ketik persis "ya": '
+        try:
+            confirmed = input_fn(prompt) == "ya"
+        except (EOFError, KeyboardInterrupt):
+            confirmed = False
+        if not confirmed:
+            print("Mode live dibatalkan.")
+            return 1
+    try:
+        pipeline = build_bb_pipeline(args)
+        cycles = 0
+        while max_cycles is None or cycles < max_cycles:
+            result = run_bb_once(pipeline.device, pipeline.vision, pipeline.strategy, pipeline.executor,
+                                 dry_run=not args.live, debug_out=args.debug_out,
+                                 screen_detector=pipeline.screen_detector,
+                                 auto_nav=args.auto_nav, live_capture=args.bb_live_capture,
+                                 max_stage=args.bb_max_stage, fast_deploy=args.bb_fast_deploy)
+            cycles += 1
+            if result.exit_code or not args.loop:
+                return result.exit_code
+            if max_cycles is None or cycles < max_cycles:
+                time.sleep(config.LOOP_DELAY_S)
+        return 0
+    except KeyboardInterrupt:
+        logger.info("Dihentikan oleh user")
+        return 130
+    except Exception:
+        logger.exception("Pipeline Builder Base gagal")
+        return 1
+
+
 def main(argv=None, *, input_fn=input, max_cycles=None,
-         result_detector_factory=None, screen_detector_factory=None) -> int:
+         result_detector_factory=None, screen_detector_factory=None,
+         bb_screen_detector_factory=None) -> int:
     parser = make_parser()
     args = parser.parse_args(argv)
+    if args.mode != "builder":
+        bb_flags = _bb_flags_used(argv, args)
+        if bb_flags:
+            parser.error(f"{', '.join(bb_flags)} hanya untuk --mode builder")
+    else:
+        if args.report_timing:
+            parser.error("--report-timing hanya untuk --mode home")
+        if args.live_wait_fixed:
+            parser.error("--live-wait-fixed hanya untuk --mode home; "
+                         "pakai --mode builder --live --bb-live-capture")
+        if args.bb_live_capture and not args.live:
+            parser.error("--bb-live-capture wajib dipakai bersama --live")
+        if args.bb_live_capture and args.loop:
+            parser.error("--bb-live-capture hanya satu siklus; tidak boleh bersama --loop")
+        if args.bb_live_capture and args.auto_nav:
+            parser.error("--bb-live-capture tidak boleh bersama --auto-nav")
+        logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+        return main_builder(args, input_fn=input_fn, max_cycles=max_cycles,
+                            bb_screen_detector_factory=bb_screen_detector_factory)
     if args.report_timing:
         if args.live or args.live_wait_fixed or args.loop or args.auto_nav:
             parser.error("--report-timing tidak boleh bersama --live, --live-wait-fixed, --loop, atau --auto-nav")
