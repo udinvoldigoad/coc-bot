@@ -94,33 +94,48 @@ def test_full_route(frame):
 
 
 @pytest.mark.parametrize("fresh_state", ["scouting", "unknown", "portrait"])
-def test_settle_after_navigation_uses_fresh_scouting_or_safe_original(frame, fresh_state):
+def test_settle_after_navigation_uses_fresh_scouting_or_continues_polling(frame, fresh_state):
     scouting = frame.copy()
     fresh = cv2.rotate(frame, cv2.ROTATE_90_CLOCKWISE) if fresh_state == "portrait" else frame.copy()
-    device = Device([frame, scouting, fresh])
+    settled_later = frame.copy()
+    frames = [frame, scouting, fresh] if fresh_state != "unknown" else [frame, scouting, fresh, settled_later, settled_later]
+    device = Device(frames)
     timer = Clock()
     inspected = []
 
     def is_scouting(image):
         inspected.append(image)
-        return image is scouting or (image is fresh and fresh_state == "scouting")
+        return (
+            image is scouting
+            or (image is fresh and fresh_state == "scouting")
+            or image is settled_later
+        )
 
     result, returned = navigate_to_scouting(
         device, Detector(["home", "unknown"]), is_scouting_fn=is_scouting,
         dry_run=False, clock=timer, sleep=timer.sleep,
     )
-    assert timer.delays == [1.5, 1.0]
     assert device.taps == [BUTTONS["home"]]
-    assert device.screenshots == 3
     assert result.taps == 1
     if fresh_state == "portrait":
+        assert timer.delays == [1.5, 1.0]
+        assert device.screenshots == 3
         assert result.status == "portrait"
         assert returned is None
         assert len(inspected) == 1
-    else:
+    elif fresh_state == "scouting":
+        assert timer.delays == [1.5, 1.0]
+        assert device.screenshots == 3
         assert result.status == "scouting"
-        assert returned is (fresh if fresh_state == "scouting" else scouting)
+        assert returned is fresh
         assert len(inspected) == 2
+    else:
+        # fresh failed is_scouting_fn: must NOT return pre-settle scouting frame; polls again and settles cleanly.
+        assert timer.delays == [1.5, 1.0, 1.0, 1.0]
+        assert device.screenshots == 5
+        assert result.status == "scouting"
+        assert returned is settled_later
+        assert returned is not scouting
 
 
 @pytest.mark.parametrize("dry_run", [False, True])
@@ -170,7 +185,7 @@ def test_permanent_unknown(frame):
     assert (result.steps, result.taps) == (0, 0)
     assert device.screenshots == 4
     assert device.taps == []
-    assert returned is None
+    assert returned is frame
 
 
 def test_repeated_home_stops_at_tap_budget(frame):
@@ -179,7 +194,7 @@ def test_repeated_home_stops_at_tap_budget(frame):
     assert result.status == "timeout"
     assert (result.steps, result.taps) == (3, 3)
     assert device.taps == [BUTTONS["home"]] * 3
-    assert returned is None
+    assert returned is frame
 
 
 def test_unknown_budget_resets_after_button(frame):
@@ -226,7 +241,7 @@ def test_unavailable_detector_never_reads_device(helper):
      (["result"], True, "dry_run_nav", 0, 1),
      (["attack_menu"], False, "timeout", 0, 1),
      (["army_confirm"], False, "timeout", 0, 1),
-     (["unknown"], False, "timeout", 0, 1)],
+     (["unknown"], False, "timeout", 0, 4)],
 )
 def test_return_home(frame, states, dry_run, status, taps, screenshots, caplog):
     device = Device([frame])
@@ -264,3 +279,61 @@ def test_nav_result_is_frozen():
     result = NavResult("home", 0, 0, "home", "sudah di home")
     with pytest.raises(FrozenInstanceError):
         result.status = "timeout"
+
+
+def test_settle_runs_after_unknown_polls_without_taps(frame):
+    clouds = frame.copy()
+    fog_opening = frame.copy()
+    settled = frame.copy()
+    device = Device([clouds, fog_opening, settled])
+    timer = Clock()
+    result, returned = navigate_to_scouting(
+        device,
+        Detector(["unknown", "unknown"]),
+        is_scouting_fn=lambda img: img is fog_opening or img is settled,
+        dry_run=False,
+        clock=timer,
+        sleep=timer.sleep,
+    )
+    assert result == NavResult("scouting", 0, 0, "scouting", "layar scouting terdeteksi")
+    assert device.taps == []
+    assert timer.delays == [1.0, 1.0]
+    assert device.screenshots == 3
+    assert returned is settled
+
+
+def test_settle_fog_false_positive_times_out_with_last_frame(frame):
+    fog_frame = frame.copy()
+    post_settle = frame.copy()
+    device = Device([frame, fog_frame, post_settle])
+    timer = Clock()
+    result, returned = navigate_to_scouting(
+        device,
+        Detector(["home", "unknown", "unknown"]),
+        is_scouting_fn=lambda img: img is fog_frame,
+        dry_run=False,
+        max_unknown_polls=2,
+        clock=timer,
+        sleep=timer.sleep,
+    )
+    assert result.status == "timeout"
+    assert returned is post_settle
+    assert returned is not fog_frame
+
+
+def test_return_home_retries_initial_unknown_frames_before_tapping_result(frame):
+    device = Device([frame])
+    timer = Clock()
+    result = tap_return_home(
+        device,
+        Detector(["unknown", "unknown", "result", "home"]),
+        dry_run=False,
+        timeout_s=5,
+        poll_s=1,
+        clock=timer,
+        sleep=timer.sleep,
+    )
+    assert result == NavResult("home", 1, 1, "home", "layar home terdeteksi")
+    assert device.taps == [BUTTONS["result"]]
+    assert device.screenshots == 4
+    assert timer.delays == [1.0, 1.0, 1.0]
