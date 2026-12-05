@@ -22,6 +22,18 @@ from executor.navigation import navigate_to_scouting, tap_return_home
 from executor.state_machine import BattleStateMachine, BotState, wait_for_result
 
 logger = logging.getLogger(__name__)
+
+# Memori taktik (T51) & pembaca hasil battle (T53) opsional: modul belum ada -> None.
+try:
+    from strategy.memory import DEFAULT_MEMORY_PATH, StrategyMemory
+except ImportError:  # pragma: no cover - tergantung urutan merge
+    StrategyMemory = None
+    DEFAULT_MEMORY_PATH = Path("debug_out/strategy_memory.json")
+try:
+    from vision.result_outcome import read_battle_outcome
+except ImportError:  # pragma: no cover - tergantung urutan merge
+    read_battle_outcome = None
+
 LIVE_DETECTOR_REQUIRED = "detektor layar hasil belum aktif, tambahkan fixture results/"
 NAV_DETECTOR_REQUIRED = "detektor UI auto-nav belum aktif, pastikan template UI dan fixture results/ tersedia"
 NOT_SCOUTING_MESSAGE = "Bukan layar scouting musuh (bar pasukan siap tidak terdeteksi)."
@@ -100,6 +112,53 @@ class Pipeline:
     executor: Executor
     result_detector: object | None = None
     screen_detector: object | None = None
+    memory: object | None = None
+    outcome_reader: object | None = None
+
+
+def make_memory(args):
+    """``StrategyMemory`` sekali saat start; None bila ``--no-memory``/modul belum ada/gagal."""
+    if getattr(args, "no_memory", False) or StrategyMemory is None:
+        return None
+    path = getattr(args, "memory_file", None) or DEFAULT_MEMORY_PATH
+    try:
+        return StrategyMemory(path=path)
+    except Exception as exc:  # noqa: BLE001 - memori tidak boleh menghentikan bot
+        logger.warning("Memori taktik tidak tersedia (%s): %s", path, exc)
+        return None
+
+
+def _int_or_none(value):
+    try:
+        return None if value is None else int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def read_outcome(reader, frame, mode):
+    """Baca bintang/persen dari layar hasil; error apa pun -> None (siklus tetap selesai)."""
+    if reader is None or frame is None:
+        return None
+    try:
+        outcome = reader(frame, mode=mode)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Gagal membaca hasil battle (%s): %s", mode, exc)
+        return None
+    if outcome is None:
+        return None
+    return {"stars": _int_or_none(getattr(outcome, "stars", None)),
+            "destruction_pct": _int_or_none(getattr(outcome, "destruction_pct", None))}
+
+
+def _own_attr(obj, name):
+    """Atribut yang benar-benar di-set (dataclass/namespace); Mock tanpa atribut -> None."""
+    return getattr(obj, "__dict__", {}).get(name)
+
+
+def memory_report(path) -> str:
+    if StrategyMemory is None:
+        return "Memori taktik belum tersedia (strategy.memory tidak ditemukan)."
+    return StrategyMemory(path=path).report()
 
 
 def timing_report(directory):
@@ -154,7 +213,7 @@ def timing_report(directory):
 def run_once(device, vision, strategy, executor, *, dry_run=True,
              debug_out=config.DEBUG_OUT, result_detector=None, live_wait_fixed=False,
              clock=None, sleep=None, results_dir=None,
-             auto_nav=False, screen_detector=None) -> RunResult:
+             auto_nav=False, screen_detector=None, memory=None, outcome_reader=None) -> RunResult:
     """Inspect one base and always write a report, including early stops.
 
     The army bar is checked before loot: without a ready slot the screen is
@@ -164,6 +223,9 @@ def run_once(device, vision, strategy, executor, *, dry_run=True,
     and zoom again before considering a base.
     Raw PNG encoding/writing is deferred to finally, after execute or an early
     stop; only a frame copy is retained before vision to preserve raw pixels.
+    ``memory``/``outcome_reader``: after a live result screen, one read-only screenshot is
+    read as ``outcome_reader(frame, mode="home")`` and recorded via
+    ``memory.record_episode``; any failure there never breaks the cycle.
     """
     if live_wait_fixed and dry_run:
         raise ValueError("live-wait-fixed wajib dipakai bersama --live")
@@ -194,6 +256,37 @@ def run_once(device, vision, strategy, executor, *, dry_run=True,
     zoom_out_attempts = 0
     nav_taps = 0
     nav_last_state = None
+    army = None
+    outcome_info = None
+    memory_recorded = False
+    reader = outcome_reader if outcome_reader is not None else (
+        read_battle_outcome if memory is not None else None)
+
+    def record_outcome():
+        """One read-only screenshot of the result screen -> outcome + memory episode."""
+        nonlocal outcome_info, memory_recorded
+        if memory is None and reader is None:
+            return
+        frame = None
+        if reader is not None:
+            try:
+                frame = device.screenshot()
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Gagal screenshot layar hasil: %s", exc)
+        outcome_info = read_outcome(reader, frame, "home")
+        if memory is None:
+            return
+        try:
+            memory.record_episode(
+                mode="home", base=base, army=army, plan=result.plan,
+                stars=(outcome_info or {}).get("stars"),
+                destruction_pct=(outcome_info or {}).get("destruction_pct"),
+                fallback=bool(getattr(strategy, "last_fallback_reason", None)),
+                repairs=len(list(getattr(strategy, "last_repairs", ()) or ())),
+            )
+            memory_recorded = True
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Gagal merekam memori taktik: %s", exc)
 
     def timed(stage, operation):
         start = time.perf_counter()
@@ -359,6 +452,7 @@ def run_once(device, vision, strategy, executor, *, dry_run=True,
                 wait_duration = clock() - wait_started
             if found_result:
                 machine.transition(BotState.RESULT, "result screen detected")
+                record_outcome()
                 if auto_nav:
                     home_nav = tap_return_home(
                         device, screen_detector, dry_run=False, clock=clock, sleep=sleep,
@@ -443,6 +537,8 @@ def run_once(device, vision, strategy, executor, *, dry_run=True,
             "nav_last_state": nav_last_state,
             "fallback_reason": getattr(strategy, "last_fallback_reason", None) if result.plan else None,
             "repairs": list(getattr(strategy, "last_repairs", ())) if result.plan else [],
+            "outcome": outcome_info,
+            "memory_recorded": memory_recorded,
             "error": error,
         }
         summary_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")
@@ -474,11 +570,15 @@ def build_pipeline(args) -> Pipeline:
             raise failure
         return client
 
+    memory = make_memory(args)
+    kwargs = {"memory": memory} if memory is not None and _accepts_kwarg(LLMStrategy, "memory") else {}
     return Pipeline(ADBDevice(serial=args.serial), Vision(),
-                    LLMStrategy(llm=client, total_timeout_s=timeout, llm_factory=cached_factory),
+                    LLMStrategy(llm=client, total_timeout_s=timeout, llm_factory=cached_factory,
+                                **kwargs),
                     Executor(debug_out=args.debug_out),
                     getattr(args, "result_detector", None),
-                    getattr(args, "screen_detector", None))
+                    getattr(args, "screen_detector", None),
+                    memory=memory, outcome_reader=read_battle_outcome)
 
 
 def make_parser():
@@ -502,7 +602,23 @@ def make_parser():
                         help="khusus --mode builder: batas stage (1 atau 2, default 2)")
     parser.add_argument("--bb-live-capture", action="store_true",
                         help="khusus --mode builder --live: satu siklus untuk tangkap screenshot hasil BB")
+    parser.add_argument("--memory-file", type=Path, default=Path(DEFAULT_MEMORY_PATH),
+                        help="file JSON memori taktik (home & builder)")
+    parser.add_argument("--no-memory", action="store_true",
+                        help="matikan recall & rekam memori taktik")
+    parser.add_argument("--report-memory", action="store_true",
+                        help="cetak ringkasan memori taktik lalu keluar; tanpa device/LLM")
     return parser
+
+
+def _loop_memory_kwargs(pipeline) -> dict:
+    """memory/outcome_reader pipeline untuk run_once/run_bb_once (satu instance per sesi --loop)."""
+    kwargs = {}
+    for name in ("memory", "outcome_reader"):
+        value = _own_attr(pipeline, name)
+        if value is not None:
+            kwargs[name] = value
+    return kwargs
 
 
 def _bb_flags_used(argv, args) -> list[str]:
@@ -568,7 +684,8 @@ def main_builder(args, *, input_fn=input, max_cycles=None, bb_screen_detector_fa
                                  dry_run=not args.live, debug_out=args.debug_out,
                                  screen_detector=pipeline.screen_detector,
                                  auto_nav=args.auto_nav, live_capture=args.bb_live_capture,
-                                 max_stage=args.bb_max_stage, fast_deploy=args.bb_fast_deploy)
+                                 max_stage=args.bb_max_stage, fast_deploy=args.bb_fast_deploy,
+                                 **_loop_memory_kwargs(pipeline))
             cycles += 1
             if result.exit_code or not args.loop:
                 return result.exit_code
@@ -588,6 +705,14 @@ def main(argv=None, *, input_fn=input, max_cycles=None,
          bb_screen_detector_factory=None) -> int:
     parser = make_parser()
     args = parser.parse_args(argv)
+    if args.report_memory:
+        if args.live or args.loop or args.auto_nav or args.live_wait_fixed or args.bb_live_capture:
+            parser.error("--report-memory tidak boleh bersama --live, --loop, --auto-nav, "
+                         "--live-wait-fixed, atau --bb-live-capture")
+        if args.no_memory:
+            parser.error("--report-memory tidak boleh bersama --no-memory")
+        print(memory_report(args.memory_file))
+        return 0
     if args.mode != "builder":
         bb_flags = _bb_flags_used(argv, args)
         if bb_flags:
@@ -665,7 +790,8 @@ def main(argv=None, *, input_fn=input, max_cycles=None,
                               result_detector=pipeline.result_detector,
                               live_wait_fixed=args.live_wait_fixed,
                               auto_nav=args.auto_nav,
-                              screen_detector=pipeline.screen_detector)
+                              screen_detector=pipeline.screen_detector,
+                              **_loop_memory_kwargs(pipeline))
             cycles += 1
             if result.exit_code or not args.loop:
                 return result.exit_code
