@@ -33,6 +33,7 @@ from executor.config import (
 logger = logging.getLogger(__name__)
 
 BB_EARLY_STOP_POLL_S: float = 1.0
+BB_EARLY_STOP_MAX_FAILURES: int = 3
 
 
 class BBExecutor:
@@ -69,7 +70,9 @@ class BBExecutor:
         if stage not in (1, 2):
             raise ValueError(f"Builder Base stage harus 1 atau 2, dapat {stage!r}")
 
-        slots = {slot.name: slot for slot in army}
+        slots: dict[str, ArmySlot] = {}
+        for slot in army:
+            slots.setdefault(slot.name, slot)
         self._validate_units(plan, slots)
 
         if dry_run or frame is not None:
@@ -98,6 +101,7 @@ class BBExecutor:
 
         executed = 0
         started_at = clock()
+        stop_failures = [0]
 
         for action in plan.actions:
             if action.type == "end":
@@ -115,6 +119,7 @@ class BBExecutor:
                 should_stop_fn=should_stop_fn,
                 clock=clock,
                 sleep=sleep,
+                _failure_state=stop_failures,
             ):
                 logger.info(
                     "BB stage=%d early stop before t=%d ms: type=%s unit=%s note=%s",
@@ -192,10 +197,12 @@ class BBExecutor:
         should_stop_fn: Callable[[], bool] | None,
         clock: Callable[[], float],
         sleep: Callable[[float], None],
+        _failure_state: list[int] | None = None,
     ) -> bool:
         """Tunggu hingga ``target_time``; potong sleep jika jeda > poll_s & ada ``should_stop_fn``.
 
-        Mengembalikan ``True`` jika berhenti awal karena ``should_stop_fn()`` bernilai True.
+        Mengembalikan ``True`` jika berhenti awal karena ``should_stop_fn()`` bernilai True
+        atau gagal beruntun ``>= BB_EARLY_STOP_MAX_FAILURES`` kali.
         """
         remaining = target_time - clock()
         if remaining <= 0:
@@ -206,10 +213,37 @@ class BBExecutor:
             sleep(remaining)
             return False
 
+        failures = _failure_state if _failure_state is not None else [0]
+        last_check_time: float | None = None
+
+        def check_stop() -> bool:
+            nonlocal last_check_time
+            try:
+                stopped = bool(should_stop_fn())
+            except Exception as exc:  # noqa: BLE001 - glitch ADB tidak langsung crash siklus
+                failures[0] += 1
+                last_check_time = clock()
+                logger.warning(
+                    "BB should_stop_fn gagal (%d/%d): %s",
+                    failures[0],
+                    BB_EARLY_STOP_MAX_FAILURES,
+                    exc,
+                )
+                if failures[0] >= BB_EARLY_STOP_MAX_FAILURES:
+                    logger.warning(
+                        "BB early stop setelah %d kegagalan should_stop_fn beruntun",
+                        failures[0],
+                    )
+                    return True
+                return False
+            failures[0] = 0
+            last_check_time = clock()
+            return stopped
+
         remaining_budget = remaining
         max_chunks = math.ceil(remaining / poll_s)
         for _ in range(max_chunks):
-            if should_stop_fn():
+            if check_stop():
                 return True
             clock_remaining = target_time - clock()
             effective = min(clock_remaining, remaining_budget)
@@ -219,7 +253,9 @@ class BBExecutor:
             sleep(chunk)
             remaining_budget -= chunk
 
-        return bool(should_stop_fn())
+        if last_check_time is None or (clock() - last_check_time) >= poll_s - 1e-9:
+            return check_stop()
+        return False
 
     @classmethod
     def _validate_units(cls, plan: BattlePlan, slots: dict[str, ArmySlot]) -> None:

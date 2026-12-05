@@ -42,6 +42,14 @@ def base_001() -> np.ndarray:
 
 
 @pytest.fixture(scope="module")
+def bb_scouting_frame(base_001: np.ndarray) -> np.ndarray:
+    """In-memory spell-free slice of real `base_001.png` (3 troops + 2 heroes, 0 fake PNGs)."""
+    img = base_001.copy()
+    img[896:1075, 1135:1565] = base_001[896:1075, 1565:1995]
+    return img
+
+
+@pytest.fixture(scope="module")
 def zoom_001() -> np.ndarray:
     return read_image(ZOOM_001_PATH)
 
@@ -293,12 +301,51 @@ def test_bb_vision_analyze_base_on_real_scouting_and_zoomed_fixtures(base_001, z
 
 
 @pytest.mark.parametrize("size", [(2400, 1080), (1600, 720)])
-def test_bb_vision_detect_army_never_emits_spell_or_cc_and_integrates_strategy(base_001, size):
+def test_bb_vision_rejects_intact_home_village_frame_with_spells(base_001, size):
     vision = BBVision()
     frame = base_001 if size == (2400, 1080) else cv2.resize(base_001, size, interpolation=cv2.INTER_AREA)
 
     army = vision.detect_army(frame)
-    assert len(army) == 8
+    assert army == []
+    assert vision.detections == []
+    assert "Layar tampak seperti Home Village (kartu spell/CC), bukan Builder Base" in vision.diagnostics
+
+
+def test_bb_vision_rejects_clan_castle_cyan_card(bb_scouting_frame, monkeypatch):
+    import builder_base.vision as bb_vision_mod
+
+    orig_features = bb_vision_mod._card_features
+    calls = 0
+
+    def fake_features(image, card):
+        nonlocal calls
+        calls += 1
+        feats = orig_features(image, card)
+        # Simulasikan slot ke-4 (hero tanpa count) sebagai kartu Clan Castle cyan.
+        if calls == 4:
+            return {**feats, "cc_cyan": 0.48, "hdr_purple": 0.0, "hr_white": 0.0, "hr_dark": 0.0}
+        return feats
+
+    monkeypatch.setattr(bb_vision_mod, "_card_features", fake_features)
+    vision = BBVision()
+    assert vision.detect_army(bb_scouting_frame) == []
+    assert vision.detections == []
+    assert "Layar tampak seperti Home Village (kartu spell/CC), bukan Builder Base" in vision.diagnostics
+
+
+@pytest.mark.parametrize("size", [(2400, 1080), (1600, 720)])
+def test_bb_vision_detect_army_never_emits_spell_or_cc_and_integrates_strategy(
+    bb_scouting_frame, size
+):
+    vision = BBVision()
+    frame = (
+        bb_scouting_frame
+        if size == (2400, 1080)
+        else cv2.resize(bb_scouting_frame, size, interpolation=cv2.INTER_AREA)
+    )
+
+    army = vision.detect_army(frame)
+    assert len(army) == 5
     assert all(slot.kind in {"troop", "hero"} for slot in army)
     assert not any(slot.kind in {"spell", "clan_castle", "siege"} for slot in army)
     assert [(s.name, s.kind, s.count) for s in army] == [
@@ -307,9 +354,6 @@ def test_bb_vision_detect_army_never_emits_spell_or_cc_and_integrates_strategy(b
         ("unknown_troop_3", "troop", 5),
         ("unknown_hero_1", "hero", 1),
         ("unknown_hero_2", "hero", 1),
-        ("unknown_troop_4", "troop", 2),
-        ("unknown_troop_5", "troop", 1),
-        ("unknown_troop_6", "troop", 4),
     ]
     assert all(s.ready and s.ability_ready is None for s in army)
 
@@ -318,6 +362,9 @@ def test_bb_vision_detect_army_never_emits_spell_or_cc_and_integrates_strategy(b
     plan = bb_rule_based_plan(base, army)
     assert plan.actions[-1].type == "end"
     assert any(a.type == "deploy" for a in plan.actions)
+    first_troop_t = min(a.t_ms for a in plan.actions if a.type == "deploy" and a.unit == "unknown_troop_1")
+    first_hero_t = min(a.t_ms for a in plan.actions if a.type == "deploy" and a.unit == "unknown_hero_1")
+    assert first_troop_t < first_hero_t
 
 
 def test_bb_vision_detect_army_returns_zero_slots_on_result_and_black_screens(
@@ -353,7 +400,7 @@ def test_bb_vision_ability_ready_helper_and_stage_detection(base_001, tmp_path):
         BBVision(profile=ScreenProfile((1200, 540))).analyze_base(base_001)
 
 
-def test_bb_vision_unreadable_count_stays_troop_not_hero(base_001, tmp_path):
+def test_bb_vision_unreadable_count_stays_troop_not_hero(bb_scouting_frame, tmp_path):
     # Copy real digit templates into tmp_path excluding '9' so slot 0 (x9) is unreadable.
     src = vision_config.TEMPLATE_DIR
     catalog = json.loads((src / vision_config.LABELS_NAME).read_text(encoding="utf-8"))
@@ -374,13 +421,37 @@ def test_bb_vision_unreadable_count_stays_troop_not_hero(base_001, tmp_path):
     )
 
     vision = BBVision(digit_template_dir=tmp_path)
-    army = vision.detect_army(base_001)
-    assert len(army) == 8
+    army = vision.detect_army(bb_scouting_frame)
+    assert len(army) == 5
     assert army[0].name == "unknown_troop_1"
     assert army[0].kind == "troop"
     assert army[0].count == 0
     assert army[0].ready is False
     assert any("tidak terbaca" in msg for msg in vision.diagnostics)
+
+
+def test_bb_vision_caps_unknown_hero_at_two(bb_scouting_frame, monkeypatch):
+    import builder_base.vision as bb_vision_mod
+
+    vision = BBVision()
+    monkeypatch.setattr(vision, "_read_count", lambda *a, **k: None)
+    monkeypatch.setattr(bb_vision_mod, "_has_count_glyph", lambda _f: False)
+    monkeypatch.setattr(bb_vision_mod, "_is_clan_castle", lambda _f: False)
+
+    army = vision.detect_army(bb_scouting_frame)
+    assert len(army) == 5
+    heroes = [s for s in army if s.kind == "hero"]
+    troops = [s for s in army if s.kind == "troop"]
+    assert [(h.name, h.count, h.ready) for h in heroes] == [
+        ("unknown_hero_1", 1, True),
+        ("unknown_hero_2", 1, True),
+    ]
+    assert [(t.name, t.count, t.ready) for t in troops] == [
+        ("unknown_troop_1", 0, False),
+        ("unknown_troop_2", 0, False),
+        ("unknown_troop_3", 0, False),
+    ]
+    assert sum("tidak terbaca" in msg for msg in vision.diagnostics) == 3
 
 
 def test_bb_vision_optional_approved_building_manifest_in_tmp_path(base_001, tmp_path):

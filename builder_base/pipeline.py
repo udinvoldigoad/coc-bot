@@ -197,6 +197,7 @@ def run_bb_once(
     zoom_out_attempts = 0
     nav_taps = 0
     nav_last_state = None
+    effective_max_stage = max_stage
 
     def timed(stage, operation):
         t0 = time.perf_counter()
@@ -224,9 +225,12 @@ def run_bb_once(
             zoom_out_attempts += 1
             try:
                 device.zoom_out()
-            except (NotImplementedError, RuntimeError) as exc:
-                logger.warning("BB zoom_out otomatis gagal (percobaan %d): %s", attempts, exc)
+            except NotImplementedError as exc:
+                logger.warning("BB zoom_out otomatis tidak didukung (percobaan %d): %s", attempts, exc)
                 break
+            except RuntimeError as exc:
+                logger.warning("BB zoom_out otomatis gagal (percobaan %d): %s", attempts, exc)
+                continue
             image = timed(f"{key}_screenshot", device.screenshot)
             setattr(frames, key, image.copy())
             if _is_portrait(image):
@@ -265,6 +269,13 @@ def run_bb_once(
             screen_detector = screen_detector or BBScreenStateDetector()
             if not _result_gate(screen_detector):
                 return stop("detector_unavailable", message=BB_LIVE_DETECTOR_REQUIRED)
+            if max_stage >= 2 and getattr(screen_detector, "stage2_available", None) is False:
+                logger.warning(
+                    "Template Stage 2 Builder Base (bb_stage2_banner_icon.png) belum tersedia; "
+                    "effective_max_stage diturunkan dari %d ke 1.",
+                    max_stage,
+                )
+                effective_max_stage = 1
 
         # ---------- Navigasi opsional ----------
         image = None
@@ -334,7 +345,7 @@ def run_bb_once(
 
         outcome, outcome_frame = timed("stage_1_wait", lambda: wait_stage_outcome(
             device, screen_detector,
-            is_stage2_scouting_fn=is_stage2_scouting if max_stage >= 2 else None,
+            is_stage2_scouting_fn=is_stage2_scouting if effective_max_stage >= 2 else None,
             timeout_s=BB_STAGE_WAIT_TIMEOUT_S, clock=clock, sleep=sleep,
         ))
 
@@ -383,7 +394,12 @@ def run_bb_once(
             machine.abort("layar portrait saat menunggu hasil")
             return stop("portrait", message=PORTRAIT_MESSAGE)
         machine.abort("timeout menunggu layar hasil / Stage 2")
-        return stop("completed", 0)
+        return stop("timeout", 1)
+    except KeyboardInterrupt:
+        result.status, result.exit_code = "interrupted", 130
+        error = "KeyboardInterrupt"
+        machine.abort("dihentikan oleh pengguna (KeyboardInterrupt)")
+        raise
     except Exception as exc:
         error = f"{type(exc).__name__}: {exc}"
         machine.abort("dibatalkan karena error")
@@ -418,6 +434,7 @@ def run_bb_once(
             "status": result.status,
             "stages_played": result.stages_played,
             "max_stage": max_stage,
+            "effective_max_stage": effective_max_stage,
             "fast_deploy": fast_deploy,
             "state": machine.state.value,
             "state_history": [initial.value] + [str(event.current) for event in machine.history],

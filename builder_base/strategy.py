@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import logging
 import math
+import re
 import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
@@ -41,6 +42,16 @@ log = logging.getLogger(__name__)
 BB_DEPLOY_KINDS: frozenset[str] = frozenset({"troop", "hero"})
 BB_ACTION_TYPES = ("deploy", "hero_ability", "wait")
 HERO_ABILITY_NOTE = "hero ability"
+
+_ACTION_ORDER: dict[str, int] = {"deploy": 0, "wait": 1, "hero_ability": 2}
+_CLOSED_THINK_RE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
+_UNCLOSED_THINK_RE = re.compile(r"<think>.*$", re.DOTALL | re.IGNORECASE)
+
+
+def _strip_think(text: str) -> str:
+    """Buang blok `<think>...</think>` maupun `<think>` tak tertutup akibat `max_tokens`."""
+    cleaned = _CLOSED_THINK_RE.sub("", text)
+    return _UNCLOSED_THINK_RE.sub("", cleaned)
 
 
 # ---------- Helper ----------
@@ -174,7 +185,7 @@ def bb_rule_based_plan(base: BaseAnalysis, army: list[ArmySlot], ctx: BBBattleCo
                                       note=_troop_ability_note(slot.name)))
         t += step
 
-    actions.sort(key=lambda a: a.t_ms)  # stabil
+    actions.sort(key=lambda a: (a.t_ms, _ACTION_ORDER.get(a.type, 2)))  # stabil
     end_t = actions[-1].t_ms if actions else 0
     actions.append(Action(end_t, "end"))
     return BattlePlan(actions, reasoning=f"{prefix}: serang dari {side.value}")
@@ -310,7 +321,7 @@ def parse_bb_plan(text: str, base: BaseAnalysis, army: list[ArmySlot], spawns: l
 
     PlanError hanya kalau JSON rusak/struktur salah atau tidak ada satu pun deploy valid.
     """
-    data = extract_json(text)
+    data = extract_json(_strip_think(text))
     if isinstance(data, list):
         data = {"actions": data}
     if not isinstance(data, dict) or not isinstance(data.get("actions"), list):
@@ -339,24 +350,36 @@ def parse_bb_plan(text: str, base: BaseAnalysis, army: list[ArmySlot], spawns: l
         else:
             items.append((_as_int(raw["t_ms"]), i, raw))  # type: ignore[arg-type]
 
-    # hero_ability hanya setelah unit di-deploy; hero maks N kali per stage.
+    # hero_ability hanya setelah unit di-deploy; hero maks N kali per stage dengan jeda recharge.
+    ordered_items = sorted(items, key=lambda x: (x[0], _ACTION_ORDER[x[2]["type"]], x[1]))
     deployed_at: dict[str, int] = {}
-    for t, _, r in sorted(items, key=lambda x: (x[0], x[1])):
+    for t, _, r in ordered_items:
         if r["type"] == "deploy":
             deployed_at.setdefault(r["unit"], t)
     kept, uses = [], Counter()
-    for t, i, r in sorted(items, key=lambda x: (x[0], x[1])):
+    last_hero_ability_t: dict[str, int] = {}
+    for t, i, r in ordered_items:
         if r["type"] == "hero_ability":
-            dt = deployed_at.get(r["unit"])
+            unit = r["unit"]
+            dt = deployed_at.get(unit)
             if dt is None or dt > t:
-                dropped.append((i, f"hero_ability {r['unit']!r} sebelum unit itu di-deploy"))
+                dropped.append((i, f"hero_ability {unit!r} sebelum unit itu di-deploy"))
                 continue
-            if slots[r["unit"]].kind == "hero":
-                uses[r["unit"]] += 1
-                if uses[r["unit"]] > config.BB_HERO_MAX_ABILITY_USES_PER_STAGE:
-                    dropped.append((i, f"hero_ability {r['unit']!r} melebihi "
+            if slots[unit].kind == "hero":
+                prev_t = last_hero_ability_t.get(unit)
+                if prev_t is not None and (t - prev_t) < config.BB_HERO_ABILITY_RECHARGE_MS:
+                    dropped.append((
+                        i,
+                        f"hero_ability {unit!r} terlalu cepat ({t - prev_t} ms < recharge "
+                        f"{config.BB_HERO_ABILITY_RECHARGE_MS} ms)",
+                    ))
+                    continue
+                if uses[unit] >= config.BB_HERO_MAX_ABILITY_USES_PER_STAGE:
+                    dropped.append((i, f"hero_ability {unit!r} melebihi "
                                        f"{config.BB_HERO_MAX_ABILITY_USES_PER_STAGE}x per stage"))
                     continue
+                uses[unit] += 1
+                last_hero_ability_t[unit] = t
         kept.append((t, i, r))
     items = kept
 
@@ -368,14 +391,15 @@ def parse_bb_plan(text: str, base: BaseAnalysis, army: list[ArmySlot], spawns: l
         raise PlanError([f"actions[{i}]: {m}" for i, m in sorted(dropped)]
                         + ["plan wajib punya minimal satu deploy yang valid"])
 
-    keyed: list[tuple[int, int, int, Action]] = []
+    keyed: list[tuple[int, int, int, int, Action]] = []
     for t, i, r in items:
         typ, unit = r["type"], r.get("unit")
+        prio = _ACTION_ORDER[typ]
         if typ == "wait":
-            keyed.append((t, i, 0, Action(t, "wait", note="tunggu")))
+            keyed.append((t, prio, i, 0, Action(t, "wait", note="tunggu")))
         elif typ == "hero_ability":
             note = HERO_ABILITY_NOTE if slots[unit].kind == "hero" else _troop_ability_note(unit)
-            keyed.append((t, i, 0, Action(t, "hero_ability", unit, note=note)))
+            keyed.append((t, prio, i, 0, Action(t, "hero_ability", unit, note=note)))
         else:
             pts = deploy_pts[i]
             single = slots[unit].kind in config.BB_SINGLE_POINT_KINDS
@@ -384,8 +408,8 @@ def parse_bb_plan(text: str, base: BaseAnalysis, army: list[ArmySlot], spawns: l
                 tj = t + j * config.BB_SPREAD_STEP_MS
                 cum += n
                 note = _deploy_note(unit, sp.side) if single else _deploy_note(unit, sp.side, cum, total)
-                keyed.append((tj, i, j, Action(tj, "deploy", unit, sp.pos, n, note)))
-    actions = [a for *_, a in sorted(keyed, key=lambda x: x[:3])]
+                keyed.append((tj, prio, i, j, Action(tj, "deploy", unit, sp.pos, n, note)))
+    actions = [a for *_, a in sorted(keyed, key=lambda x: x[:4])]
     reasons = [f"actions[{i}]: {m}" for i, m in sorted(dropped, key=lambda x: x[0])]
     for d in reasons:
         log.warning("repair BB: action dibuang, %s", d)
@@ -406,6 +430,8 @@ def _check_bb_action(raw: Any, slots: dict[str, ArmySlot], used: dict[str, int],
     t = _as_int(raw.get("t_ms"))
     if t is None or t < 0:
         return "t_ms wajib integer >= 0"
+    if t > config.BB_MAX_T_MS:
+        return f"t_ms {t} melebihi batas maksimum {config.BB_MAX_T_MS}"
     if typ == "wait":
         return None
     unit = raw.get("unit")
@@ -521,7 +547,10 @@ class BBStrategy:
             except PlanError as e:
                 last_err = e
                 log.info("LLM BB percobaan %d invalid: %s", attempt, e)
-                messages = messages + [{"role": "assistant", "content": resp.text}, bb_retry_message(e.errors)]
+                if resp.text and resp.text.strip():
+                    messages = messages + [{"role": "assistant", "content": resp.text}, bb_retry_message(e.errors)]
+                else:
+                    messages = messages + [bb_retry_message(e.errors)]
                 continue
             self.last_repairs = list(parsed.dropped)
             return BattlePlan(parsed.actions, reasoning=f"BB stage {ctx.stage}: {parsed.reasoning or 'LLM'}")

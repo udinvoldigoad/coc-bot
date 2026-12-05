@@ -633,6 +633,143 @@ def test_bb_executor_early_stop_stalled_clock_is_bounded():
     assert len(sleeps) == 4  # 0.08 settle + 3 x 1.0s poll chunks
 
 
+def test_bb_executor_should_stop_exception_resilience_and_3x_stop(caplog):
+    army = _sample_bb_army()
+    plan = BattlePlan([
+        Action(0, "deploy", "battle_machine", (800, 350), count=1),
+        Action(4000, "hero_ability", "battle_machine"),
+        Action(10000, "hero_ability", "battle_machine"),
+        Action(10000, "end"),
+    ])
+
+    # 1) 2 glitch ADB lalu pulih -> counter reset, timeline selesai tanpa crash.
+    outcomes = [
+        RuntimeError("adb glitch 1"),
+        RuntimeError("adb glitch 2"),
+        False,
+        RuntimeError("adb glitch 3"),
+        False,
+    ]
+    idx = 0
+
+    def flaky_stop() -> bool:
+        nonlocal idx
+        item = outcomes[idx] if idx < len(outcomes) else False
+        idx += 1
+        if isinstance(item, Exception):
+            raise item
+        return item
+
+    clock1 = FakeClock()
+    dev1 = FakeDevice()
+    with caplog.at_level(logging.WARNING, logger="builder_base.executor"):
+        executed1 = BBExecutor().execute(
+            plan,
+            army,
+            dev1,
+            dry_run=False,
+            should_stop_fn=flaky_stop,
+            clock=clock1,
+            sleep=clock1.sleep,
+        )
+    assert executed1 == 3
+    assert dev1.taps == [(500, 1000), (800, 350), (500, 1000), (500, 1000)]
+    assert "should_stop_fn gagal (2/3)" in caplog.text
+
+    # 2) 3 kegagalan beruntun -> early stop aman tanpa crash.
+    caplog.clear()
+    calls = 0
+
+    def dead_adb() -> bool:
+        nonlocal calls
+        calls += 1
+        raise RuntimeError(f"adb dead #{calls}")
+
+    clock2 = FakeClock()
+    dev2 = FakeDevice()
+    with caplog.at_level(logging.WARNING, logger="builder_base.executor"):
+        executed2 = BBExecutor().execute(
+            plan,
+            army,
+            dev2,
+            dry_run=False,
+            should_stop_fn=dead_adb,
+            clock=clock2,
+            sleep=clock2.sleep,
+        )
+    assert executed2 == 1  # hanya deploy awal; hero_ability t=4000 dibatalkan
+    assert calls == 3
+    assert dev2.taps == [(500, 1000), (800, 350)]
+    assert "3 kegagalan should_stop_fn beruntun" in caplog.text
+
+
+def test_bb_executor_skips_redundant_should_stop_after_deadline():
+    army = _sample_bb_army()
+    plan = BattlePlan([
+        Action(0, "wait"),
+        Action(2500, "wait"),
+        Action(2500, "end"),
+    ])
+    clock = FakeClock()
+    check_times: list[float] = []
+
+    def record_stop() -> bool:
+        check_times.append(clock.now)
+        return False
+
+    executed = BBExecutor(early_stop_poll_s=1.0).execute(
+        plan,
+        army,
+        FakeDevice(),
+        dry_run=False,
+        should_stop_fn=record_stop,
+        clock=clock,
+        sleep=clock.sleep,
+    )
+    assert executed == 2
+    # Cek dilakukan di t=0.0, 1.0, 2.0; TIDAK cek ulang di t=2.5 (baru 0.5s < 1.0s).
+    assert check_times == [pytest.approx(0.0), pytest.approx(1.0), pytest.approx(2.0)]
+
+    # Simulasikan latency ADB 0.8s per cek: cek ke-2 selesai lewat deadline -> 0 cek tambahan.
+    clock2 = FakeClock()
+    check_times2: list[float] = []
+
+    def slow_stop() -> bool:
+        check_times2.append(clock2.now)
+        clock2.now += 0.8
+        return False
+
+    plan2 = BattlePlan([Action(0, "wait"), Action(2000, "wait"), Action(2000, "end")])
+    BBExecutor(early_stop_poll_s=1.0).execute(
+        plan2,
+        army,
+        FakeDevice(),
+        dry_run=False,
+        should_stop_fn=slow_stop,
+        clock=clock2,
+        sleep=clock2.sleep,
+    )
+    assert len(check_times2) == 2
+
+
+def test_bb_executor_dedupes_duplicate_army_slots_first_wins():
+    dup_army = [
+        ArmySlot("boxer_giant", "troop", 2, (200, 1000), ready=True),
+        ArmySlot("boxer_giant", "troop", 2, (999, 1000), ready=True),
+    ]
+    plan = BattlePlan([
+        Action(0, "deploy", "boxer_giant", (750, 380), count=1),
+        Action(100, "end"),
+    ])
+    clock = FakeClock()
+    device = FakeDevice()
+    executed = BBExecutor().execute(
+        plan, dup_army, device, dry_run=False, clock=clock, sleep=clock.sleep
+    )
+    assert executed == 1
+    assert device.taps == [(200, 1000), (750, 380)]
+
+
 def test_bb_executor_stops_at_end_and_ignores_actions_after_end():
     army = _sample_bb_army()
     plan = BattlePlan([

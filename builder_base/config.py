@@ -24,6 +24,8 @@ BB_LLM_TOTAL_TIMEOUT_S = 25.0    # total semua percobaan (deadline keras)
 BB_LLM_MIN_ATTEMPT_S = 1.0       # sisa waktu di bawah ini: jangan coba lagi
 BB_LLM_RETRIES_ON_INVALID = 1    # retry hanya kalau JSON rusak / tidak ada deploy valid
 BB_REASONING_MAX_SENTENCES = 1
+BB_MAX_T_MS = 180_000            # batas atas timestamp action LLM (3 menit per stage)
+BB_MAX_HERO_SLOTS = 2            # Builder Base maksimal punya 1-2 slot hero
 
 # ---------- Deploy tersebar ----------
 
