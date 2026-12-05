@@ -144,9 +144,9 @@ def test_spells_consistent_with_config():
         assert lookup_unit(name).spell_target == "path", name
     for name in config.DEFENSE_TARGET_SPELLS | config.LIGHTNING_UNITS:
         assert lookup_unit(name).spell_target == "defense", name
-    for name in ("earthquake", "poison", "overgrowth", "skeleton", "bat"):
+    for name in ("earthquake", "overgrowth", "skeleton", "bat"):
         assert lookup_unit(name).spell_target == "defense" and is_defense_spell(name), name
-    for name in ("invisibility", "jump", "recall"):
+    for name in ("invisibility", "jump", "recall", "poison"):
         assert lookup_unit(name).spell_target == "path" and is_path_spell(name), name
     for name in ("lightning", "freeze"):
         assert not is_path_spell(name) and is_defense_spell(name)
@@ -246,7 +246,7 @@ def test_fake_llm_yeti_spread_outside_hud():
 
 # ---------- routing spell katalog (rule-based + parser) ----------
 
-@pytest.mark.parametrize("spell", ["jump", "invisibility", "recall"])
+@pytest.mark.parametrize("spell", ["jump", "invisibility", "recall", "poison"])
 def test_catalog_path_spells_routed_to_path(spell):
     base = _deck_base()
     army = _army(_DECK + [(spell, "spell", 1)])
@@ -263,7 +263,7 @@ def test_catalog_path_spells_routed_to_path(spell):
     assert spell in next(l for l in system.splitlines() if l.startswith("- spell: target"))
 
 
-@pytest.mark.parametrize("spell", ["earthquake", "poison"])
+@pytest.mark.parametrize("spell", ["earthquake", "overgrowth"])
 def test_catalog_defense_spells_not_path(spell):
     base = _deck_base()
     army = _army(_DECK + [(spell, "spell", 1)])

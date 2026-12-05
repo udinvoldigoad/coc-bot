@@ -5,7 +5,8 @@ Format note:
 - deploy hero/siege/cc  : "<unit> sisi <S>"
 - spell                 : "<unit> ke <target>"   target = AD/TH/core/PATH1/label defense
 - lightning cadangan AD : "lightning ke AD (+1 cadangan)" (bila LIGHTNING_SINGLE_SPARE_TO_AD & sisa 1)
-- lightning tidak ke AD : "lightning bukan ke AD: butuh N, ada M" / "lightning sisa ke X: AD butuh N, sisa R"
+- lightning tidak ke AD : "lightning bukan ke AD: butuh N, ada M" / "lightning bukan ke AD: AD tidak terjangkau"
+                          / "lightning sisa ke X: AD butuh N, sisa R"
 - hero_ability          : "hero ability"
 - wait                  : "tunggu"
 """
@@ -20,6 +21,7 @@ from core.contracts import Action, ArmySlot, BaseAnalysis, Detection, Point, Sid
 
 from . import config
 from . import game_data
+from .catalog import is_defense_spell
 from .geometry import SIDE_ABBR, centroid, core_target, defenses_by_path_distance
 from .hud import SafeZone
 
@@ -107,9 +109,100 @@ def _log_unverified_once(need: int, th: int, known: bool) -> None:
                 need, config.LIGHTNING_SPELL_LEVEL, th, "" if known else " asumsi", game_data.SOURCE_ACCESSED)
 
 
-def _in_ad(p: Point | None, ads: list[Detection]) -> bool:
+def _in_ad(p: Point | None, ads: list[Detection], zone: SafeZone | None = None) -> bool:
+    """p di bbox salah satu AD, atau (dengan `zone`) sama dengan titik AD setelah digeser HUD."""
     return p is not None and any(d.bbox.x <= p[0] <= d.bbox.x + d.bbox.w and d.bbox.y <= p[1] <= d.bbox.y + d.bbox.h
+                                 or (zone is not None and p == zone.safe_point(d.bbox.center))
                                  for d in ads)
+
+
+def _reach_px(base: BaseAnalysis) -> float:
+    return config.LIGHTNING_REACH_REF * base.screen_size[1] / config.REFERENCE_HEIGHT
+
+
+def _zap_point(ad: Detection, base: BaseAnalysis, zone: SafeZone, unit: str) -> Point | None:
+    """Titik zap AD setelah safe-zone HUD; None bila geserannya > radius splash lightning
+    (AD di bawah HUD, zap akan jatuh di rumput)."""
+    c = ad.bbox.center
+    pos = zone.safe_point(c, f"{unit} ke AD")
+    if math.dist(pos, c) > _reach_px(base):
+        log.info("AD %s tidak terjangkau %s: titik aman %s terlalu jauh", c, unit, pos)
+        return None
+    return pos
+
+
+def _assign_zaps(ads: list[Detection], total: int, need: int, base: BaseAnalysis, zone: SafeZone,
+                 unit: str) -> list[tuple[Detection, Point]]:
+    """(AD, titik zap) yang menerima `need` zap: urut `ads`, AD tak terjangkau dilewati."""
+    out: list[tuple[Detection, Point]] = []
+    if need <= 0:
+        return out
+    for ad in ads:
+        if len(out) >= total // need:
+            break
+        pos = _zap_point(ad, base, zone, unit)
+        if pos is not None:
+            out.append((ad, pos))
+    return out
+
+
+def zapped_air_defenses(base: BaseAnalysis, army: list[ArmySlot], origin: Point,
+                        zone: SafeZone | None = None, th_level: int | None = None) -> list[Detection]:
+    """AD yang akan hancur oleh lightning di army (>= zap per AD, terjangkau), AD terdekat
+    `origin` dulu. Dipakai rule-based supaya spell defense lain tidak dilempar ke AD itu."""
+    ads = air_defenses(base)
+    totals: dict[str, int] = defaultdict(int)
+    for s in army:
+        if s.ready and s.kind == "spell" and s.name in config.LIGHTNING_UNITS:
+            totals[s.name] += s.count
+    if not ads or not totals:
+        return []
+    need = ad_zaps_needed(base, th_level)[0]
+    ads = sorted(ads, key=lambda d: math.dist(d.bbox.center, origin))
+    zone = zone or SafeZone(base, army)
+    out: list[Detection] = []
+    for unit, total in totals.items():
+        for ad, _ in _assign_zaps(ads, total, need, base, zone, unit):
+            if all(ad is not x for x in out):
+                out.append(ad)
+    return out
+
+
+def _hits(p: Point | None, d: Detection, zone: SafeZone) -> bool:
+    return _in_ad(p, [d], zone)
+
+
+def _redirect_off_doomed(actions: list[Action], doomed: list[Detection], base: BaseAnalysis, origin: Point,
+                         zone: SafeZone) -> list[Action]:
+    """Spell defense non-lightning yang jatuh di AD yang sudah hancur oleh lightning dipindah ke
+    defense tersisa berikutnya (dekat jalur deploy -> core, yang belum jadi target spell lain),
+    atau ke core bila tidak ada defense tersisa."""
+    if not doomed:
+        return actions
+    core = core_target(base) or origin
+    remaining = [d for d in defenses_by_path_distance(base, origin, core) if all(d is not x for x in doomed)]
+
+    def movable(a: Action) -> bool:
+        return (a.type == "spell" and a.unit not in config.LIGHTNING_UNITS and is_defense_spell(a.unit)
+                and any(_hits(a.pos, d, zone) for d in doomed))
+
+    taken = [d for d in remaining if any(a.type == "spell" and not movable(a) and _hits(a.pos, d, zone)
+                                         for a in actions)]
+    out: list[Action] = []
+    for a in actions:
+        if not movable(a):
+            out.append(a)
+            continue
+        free = [d for d in remaining if all(d is not x for x in taken)]
+        if free or remaining:
+            d = (free or remaining)[0]
+            taken.append(d)
+            pos, label = zone.safe_point(d.bbox.center, a.unit), label_abbr(d.label)
+        else:
+            pos, label = zone.safe_point(core, a.unit), "core"
+        log.info("%s dipindah dari AD yang hancur oleh lightning ke %s", a.unit, label)
+        out.append(Action(a.t_ms, "spell", a.unit, pos, a.count, spell_note(a.unit, label)))
+    return out
 
 
 def _other_target(old: list[Action], ads: list[Detection], base: BaseAnalysis, origin: Point,
@@ -117,7 +210,7 @@ def _other_target(old: list[Action], ads: list[Detection], base: BaseAnalysis, o
     """Target lightning selain AD: target lama (LLM/rule) yang bukan AD, else defense non-AD
     terdekat jalur deploy -> core, else core."""
     for a in old:
-        if not _in_ad(a.pos, ads):
+        if not _in_ad(a.pos, ads, zone):
             label = a.note.split(" ke ", 1)[1] if " ke " in a.note else "target"
             return a.pos, label  # type: ignore[return-value]
     core = core_target(base) or origin
@@ -143,6 +236,10 @@ def lightning_to_air_defense(actions: list[Action], base: BaseAnalysis, army: li
       `k >= 1`), 1 zap cadangan digabung ke AD pertama (`count = N + 1`, note
       `"lightning ke AD (+1 cadangan)"`); bila sisa >= 2 (atau flag False), sisa ke target
       lain dengan note `"lightning sisa ke X: AD butuh N, sisa R"`.
+    - AD yang titik zap-nya digeser safe-zone HUD lebih jauh dari config.LIGHTNING_REACH_REF
+      (diskalakan) dianggap tidak terjangkau: dilewati (tidak ada zap palsu "ke AD").
+    - Spell defense non-lightning (earthquake, freeze, ...) yang jatuh di AD yang hancur
+      dipindah ke defense tersisa berikutnya, atau ke core.
     Waktu mulai = lightning pertama di plan, antar-action berjarak config.RULE_STEP_MS.
     """
     ads = air_defenses(base)
@@ -157,26 +254,30 @@ def lightning_to_air_defense(actions: list[Action], base: BaseAnalysis, army: li
     zone = zone or SafeZone(base, army)
 
     new: list[Action] = []
+    doomed: list[Detection] = []
     for unit in dict.fromkeys(a.unit for a in old_all):
         old = [a for a in old_all if a.unit == unit]
         total = sum(a.count for a in old)
-        if total < need:
-            note = f"{unit} bukan ke AD: butuh {need}, ada {total}"
+        hits = _assign_zaps(ads, total, need, base, zone, unit) if total >= need else []
+        if not hits:
+            note = (f"{unit} bukan ke AD: butuh {need}, ada {total}" if total < need
+                    else f"{unit} bukan ke AD: AD tidak terjangkau")
             other: tuple[Point, str] | None = None
             for a in old:
                 pos = a.pos
-                if _in_ad(pos, ads):
+                if _in_ad(pos, ads, zone):
                     other = other or _other_target(old, ads, base, origin, zone, unit)
                     pos = other[0]
                 new.append(Action(a.t_ms, "spell", unit, pos, a.count, note))
             log.info("%s (TH%d%s)", note, th, "" if known else " asumsi")
             continue
         t = min(a.t_ms for a in old)
-        k = min(len(ads), total // need)
+        k = len(hits)
         rest = total - k * need
         merge_spare = config.LIGHTNING_SINGLE_SPARE_TO_AD and rest == 1 and k >= 1
-        for idx, ad in enumerate(ads[:k]):
-            pos = zone.safe_point(ad.bbox.center, f"{unit} ke AD")
+        for idx, (ad, pos) in enumerate(hits):
+            if all(ad is not x for x in doomed):
+                doomed.append(ad)
             extra = 1 if (merge_spare and idx == 0) else 0
             note = f"{spell_note(unit, 'AD')} (+1 cadangan)" if extra else spell_note(unit, "AD")
             new.append(Action(t, "spell", unit, pos, need + extra, note))
@@ -189,5 +290,5 @@ def lightning_to_air_defense(actions: list[Action], base: BaseAnalysis, army: li
             new.append(Action(t, "spell", unit, pos, rest, f"{unit} sisa ke {label}: {why}"))
         log.info("%s ke AD: %d AD x %d zap%s, sisa %d (TH%d%s)", unit, k, need,
                  " (+1 cadangan)" if merge_spare else "", rest, th, "" if known else " asumsi")
-    rest_actions = [a for a in actions if a not in old_all]
+    rest_actions = _redirect_off_doomed([a for a in actions if a not in old_all], doomed, base, origin, zone)
     return sorted(rest_actions + new, key=lambda a: a.t_ms)

@@ -9,7 +9,7 @@ Baris `spawns` tetap [id, side, x, y] supaya format lama (spawn_id) masih bisa d
 Katalog unit (strategy/catalog.py): HANYA troop peran tank (tank/tank_damage) yang ada di
 army dikirim sebagai `tank`: [unit, ...] (+ tips "troop di tank dulu"), bukan seluruh
 katalog; nama unit lain sudah cukup jelas bagi LLM (hemat token). Spell PATH/defense
-mengikuti config + metadata katalog (jump/invisibility/recall -> PATH; earthquake/poison/...
+mengikuti config + metadata katalog (jump/invisibility/recall/poison -> PATH; earthquake/overgrowth/...
 -> defense); aturan lightning/freeze -> defense dan rage/haste/heal/clone -> PATH tetap.
 """
 

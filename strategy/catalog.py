@@ -149,15 +149,15 @@ SUPER_TROOPS: tuple[UnitInfo, ...] = (
     _t("super_hog_rider", "super", 12, "damage", "ground", "defense"),
 )
 
-# Troop event/sementara: housing tidak dicek per event -> None.
+# Troop event/sementara: housing dari APK 19.32.4 (characters.csv) bila ada, selain itu None.
 EVENT_TROOPS: tuple[UnitInfo, ...] = (
-    _t("ice_wizard", "event", None, "damage", "ground", "any", note=f"event; housing {_UNVERIFIED}"),
-    _t("battle_ram", "event", None, None, "ground", None, note=f"event; role/target/housing {_UNVERIFIED}"),
+    _t("ice_wizard", "event", 4, "damage", "ground", "any", note="event; housing APK 19.32.4"),
+    _t("battle_ram", "event", 4, None, "ground", None, note=f"event; housing APK 19.32.4; role/target {_UNVERIFIED}"),
     _t("pumpkin_barbarian", "event", None, "damage", "ground", "any", note=f"event; housing {_UNVERIFIED}"),
-    _t("giant_skeleton", "event", None, "tank", "ground", "defense", note=f"event; housing {_UNVERIFIED}"),
-    _t("royal_ghost", "event", None, "damage", "ground", "any", note=f"event; housing {_UNVERIFIED}"),
-    _t("party_wizard", "event", None, "damage", "ground", "any", note=f"event; housing {_UNVERIFIED}"),
-    _t("skeleton_barrel", "event", None, "damage", "air", "defense", note=f"event; housing {_UNVERIFIED}"),
+    _t("giant_skeleton", "event", 20, "tank", "ground", "defense", note="event; housing APK 19.32.4"),
+    _t("royal_ghost", "event", 8, "damage", "ground", "any", note="event; housing APK 19.32.4"),
+    _t("party_wizard", "event", 4, "damage", "ground", "any", note="event; housing APK 19.32.4"),
+    _t("skeleton_barrel", "event", 5, "damage", "air", "any", note="event; housing/target APK 19.32.4"),
 )
 
 # ---------- Spells ----------
@@ -175,7 +175,8 @@ SPELLS: tuple[UnitInfo, ...] = (
     _s("recall", 2, "path"),
     _s("revive", 2, None, note=f"dilempar ke hero yang tumbang; housing {_UNVERIFIED}"),
     _s("overgrowth", 2, "defense", note=f"housing {_UNVERIFIED}"),
-    _s("poison", 1, "defense"),
+    # Poison hanya merusak pasukan/CC musuh, bukan bangunan (APK 19.32.4 spells.csv) -> jalur.
+    _s("poison", 1, "path"),
     _s("earthquake", 1, "defense", ("eq", "quake")),
     _s("haste", 1, "path"),
     _s("skeleton", 1, "defense", ("skelly", "skeletons")),
@@ -217,7 +218,7 @@ HERO_PETS: tuple[UnitInfo, ...] = (
     _p("lassi", "ground", aliases=("l_a_s_s_i",)),
     _p("electro_owl", "air"),
     _p("mighty_yak", "ground", aliases=("yak",)),
-    _p("unicorn", "air"),
+    _p("unicorn", "ground"),  # pets.csv IsFlying=FALSE (APK 19.32.4)
     _p("frosty", "ground"),
     _p("diggy", "ground"),
     _p("poison_lizard", "ground"),

@@ -104,7 +104,10 @@ class LLMStrategy:
             except PlanError as e:
                 last_err = e
                 _log_attempt(attempt, elapsed, resp, f"invalid: {e}")
-                messages = messages + [{"role": "assistant", "content": resp.text}, retry_message(e.errors)]
+                # Jawaban kosong: jangan kirim pesan assistant kosong (sebagian provider
+                # OpenAI-compatible menolaknya dengan HTTP 400); cukup pesan retry.
+                prev = [{"role": "assistant", "content": resp.text}] if resp.text.strip() else []
+                messages = messages + prev + [retry_message(e.errors)]
                 continue
             self.last_repairs = list(parsed.dropped)
             _log_attempt(attempt, elapsed, resp,

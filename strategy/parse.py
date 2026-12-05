@@ -58,6 +58,8 @@ log = logging.getLogger(__name__)
 ACTION_TYPES = ("deploy", "spell", "hero_ability", "wait", "end")
 
 _THINK_RE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
+# <think> tanpa penutup (jawaban terpotong max_tokens): buang sampai akhir teks.
+_THINK_OPEN_RE = re.compile(r"<think>.*\Z", re.DOTALL | re.IGNORECASE)
 _DEF_RE = re.compile(r"^D(\d+)$")
 _PATH_RE = re.compile(r"^PATH(\d+)$")
 _SENTENCE_END_RE = re.compile(r"(?<=[.!?])\s+")
@@ -85,7 +87,9 @@ def extract_json(text: str) -> Any:
     """Ambil objek JSON pertama yang berisi "actions" dari teks bebas (code fence, <think>, dll)."""
     if not text or not text.strip():
         raise PlanError(["jawaban kosong"])
-    cleaned = _THINK_RE.sub("", text)
+    cleaned = _THINK_OPEN_RE.sub("", _THINK_RE.sub("", text))
+    if not cleaned.strip():
+        raise PlanError(["jawaban hanya berisi <think> (terpotong?), tanpa JSON plan"])
     try:
         return json.loads(cleaned.strip())
     except json.JSONDecodeError:
@@ -191,15 +195,17 @@ def parse_plan(
         path_origin = centroid(sp.pos for sp in deploy_spawns if sp.side == side)
     core = core_target(base)
 
-    # (t_ms, indeks asli, indeks titik, Action); sort stabil -> t_ms tidak menurun
-    keyed: list[tuple[int, int, int, Action]] = []
+    # (t_ms, prioritas, indeks asli, indeks titik, Action); sort stabil -> t_ms tidak menurun.
+    # Prioritas: hero_ability (1) selalu SESUDAH deploy/spell/wait (0) pada t_ms yang sama,
+    # supaya [ability t0, deploy t0] tidak pernah menekan ability sebelum hero turun.
+    keyed: list[tuple[int, int, int, int, Action]] = []
     for t, i, r in items:
         typ = r["type"]
         # note LLM diabaikan: note diisi kode (deterministik)
         if typ == "wait":
-            keyed.append((t, i, 0, Action(t, "wait", note=WAIT_NOTE)))
+            keyed.append((t, 0, i, 0, Action(t, "wait", note=WAIT_NOTE)))
         elif typ == "hero_ability":
-            keyed.append((t, i, 0, Action(t, "hero_ability", r["unit"], note=HERO_ABILITY_NOTE)))
+            keyed.append((t, 1, i, 0, Action(t, "hero_ability", r["unit"], note=HERO_ABILITY_NOTE)))
         elif typ == "deploy":
             pts = deploy_pts[i]
             total, cum = sum(n for _, n in pts), 0
@@ -208,7 +214,7 @@ def parse_plan(
                 tj = t + j * config.SPREAD_STEP_MS
                 cum += n
                 note = single_note(r["unit"], sp.side) if single else f"{single_note(r['unit'], sp.side)} {cum}/{total}"
-                keyed.append((tj, i, j, Action(tj, "deploy", r["unit"], sp.pos, n, note)))
+                keyed.append((tj, 0, i, j, Action(tj, "deploy", r["unit"], sp.pos, n, note)))
         else:
             pos = _resolve_target(r["target"], base, path_origin, core)
             if pos is None:
@@ -216,8 +222,8 @@ def parse_plan(
                 continue
             pos = zone.safe_point(pos, r["unit"])
             note = spell_note(r["unit"], target_label(r["target"], base))
-            keyed.append((t, i, 0, Action(t, "spell", r["unit"], pos, _as_int(r.get("count", 1)) or 1, note)))
-    actions = [a for *_, a in sorted(keyed, key=lambda x: x[:3])]
+            keyed.append((t, 0, i, 0, Action(t, "spell", r["unit"], pos, _as_int(r.get("count", 1)) or 1, note)))
+    actions = [a for *_, a in sorted(keyed, key=lambda x: x[:4])]
     actions = lightning_to_air_defense(actions, base, army, zone)
 
     reasons = _fmt_dropped(dropped)
@@ -253,6 +259,8 @@ def _check_action(
     t = _as_int(raw.get("t_ms"))
     if t is None or t < 0:
         return "t_ms wajib integer >= 0"
+    if t > config.MAX_T_MS:
+        return f"t_ms {t} melebihi batas {config.MAX_T_MS} (timer battle)"
     if typ == "wait":
         return None
 

@@ -82,6 +82,8 @@ def make_openai_llm(timeout_s: float = config.LLM_TOTAL_TIMEOUT_S) -> LLMCall:
             **extra,
         )
         text = (resp.choices[0].message.content or "") if resp.choices else ""
+        if resp.choices and getattr(resp.choices[0], "finish_reason", None) == "length":
+            log.warning("jawaban LLM terpotong max_tokens=%d (finish_reason=length)", config.LLM_MAX_TOKENS)
         usage = resp.usage
         return LLMResponse(
             text,
