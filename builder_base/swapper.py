@@ -42,10 +42,10 @@ log = logging.getLogger(__name__)
 
 # ---------- Konstanta (sengaja di sini, bukan builder_base/config.py) ----------
 
-BB_SWAP_CALIBRATED: bool = False
+BB_SWAP_CALIBRATED: bool = True
 BB_SWAP_TEMPLATE_DIR = Path(__file__).resolve().parent / "templates" / "swap"
 BB_SWAP_MANIFEST = "manifest.json"
-BB_SWAP_BUTTON_REL = (0.72, 0.80)        # posisi tombol ↑↓ relatif di dalam bbox kartu Stage 1
+BB_SWAP_BUTTON_REL = (0.68, 0.77)        # pusat tombol hijau ↑↓ di dalam bbox kartu Stage 1
 BB_SWAP_CARD_SIZE_REF = (132, 184)       # ukuran kartu camp di layar referensi 2400x1080
 BB_SWAP_MATCH_THRESHOLD = 0.80
 BB_SWAP_SETTLE_S = 0.6                   # jeda animasi popup sebelum screenshot
@@ -197,11 +197,16 @@ def plan_bb_swaps(base: BaseAnalysis, army: list[ArmySlot], *, stage: int = 1, m
     elif style == "ground_heavy":
         why = f"base anti-udara berat ({profile.reason}): perbanyak tank + cannon_cart"
         dragons = [i for i, n in camps if n == AIR_HEAVY_TARGET]
-        cands = (dragons[1:] if len(dragons) >= 2 else []) + [i for i, n in camps if n == "sneaky_archer"]
+        minions = [i for i, n in camps if n == "beta_minion"]
+        cands = (dragons[1:] if len(dragons) >= 2 else []) + minions + [i for i, n in camps if n == "sneaky_archer"]
         for i in cands:
             to = "boxer_giant" if tanks() == 0 else (
                 "cannon_cart" if "cannon_cart" not in names else "boxer_giant")
             add(i, names[[c for c, _ in camps].index(i)], to, why)
+        if tanks() >= 3:
+            for i, n in reversed(camps):
+                if n == "boxer_giant" and tanks() > 2:
+                    add(i, n, "cannon_cart", why)
     elif tanks() == 0:
         counts: dict[str, int] = {}
         for n in names:
@@ -210,6 +215,12 @@ def plan_bb_swaps(base: BaseAnalysis, army: list[ArmySlot], *, stage: int = 1, m
             if counts.get(n, 0) >= 2 and _role(n) in _DPS_ROLES:
                 add(i, n, "boxer_giant", "army tanpa tank: camp DPS duplikat jadi boxer_giant")
                 break
+    elif tanks() >= 3 and sum(1 for n in names if _role(n) in _DPS_ROLES) == 0:
+        why = f"army terlalu penuh tank ({tanks()}/{len(camps)}): tambah cannon_cart + {AIR_HEAVY_TARGET}"
+        for i, n in reversed(camps):
+            if n == "boxer_giant" and tanks() > 2:
+                to = "cannon_cart" if "cannon_cart" not in names else AIR_HEAVY_TARGET
+                add(i, n, to, why)
     return SwapPlan(profile, swaps)
 
 

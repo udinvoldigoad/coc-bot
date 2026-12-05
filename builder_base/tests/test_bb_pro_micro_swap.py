@@ -4,6 +4,7 @@ guard kartu mati BBExecutor, dan swapper troop pra-serangan."""
 from __future__ import annotations
 
 from dataclasses import replace
+import hashlib
 import json
 import logging
 from pathlib import Path
@@ -402,7 +403,48 @@ def test_execute_uncalibrated_zero_taps(bb_frame, tmp_path, calibrated, caplog):
     assert new_army is army and img is bb_frame
     assert device.calls == [] and not vision.detect_army.called
     assert "menunggu kalibrasi 1 screenshot popup swap" in caplog.text
-    assert sw.BB_SWAP_CALIBRATED is False
+    assert sw.BB_SWAP_CALIBRATED is True
+
+
+def test_shipped_swap_templates_manifest_sha256_and_no_hv_fp(bb_frame):
+    manifest = sw.load_swap_manifest()
+    assert manifest is not None and manifest["approved"] is True
+    expected_units = {
+        "raged_barbarian", "sneaky_archer", "boxer_giant",
+        "beta_minion", "bomber", "baby_dragon", "cannon_cart",
+    }
+    assert expected_units.issubset(manifest["targets"])
+    files_meta = manifest.get("files", {})
+    profile = ScreenProfile(screen_size=(bb_frame.shape[1], bb_frame.shape[0]))
+    region = sw._ref_rect(profile, manifest["popup_region"])
+    for unit, fname in manifest["targets"].items():
+        path = sw.BB_SWAP_TEMPLATE_DIR / fname
+        assert path.is_file(), f"template swap tidak ada: {path}"
+        tpl = cv2.imread(str(path))
+        assert tpl is not None and tpl.ndim == 3 and tpl.shape[2] == 3
+        h, w = tpl.shape[:2]
+        assert w <= 150 and h <= 150, (unit, w, h)
+        sha = hashlib.sha256(path.read_bytes()).hexdigest()
+        assert files_meta[fname]["sha256"] == sha
+        score, _ = sw.match_in_region(bb_frame, tpl, region, profile)
+        assert score < sw.BB_SWAP_MATCH_THRESHOLD, (unit, score)
+
+
+def test_all_tank_army_swaps_for_balanced_and_ground_heavy():
+    all_tanks = _slots([
+        ("battle_machine", "hero", 1),
+        ("boxer_giant", "troop", 1),
+        ("boxer_giant", "troop", 1),
+        ("boxer_giant", "troop", 1),
+        ("boxer_giant", "troop", 1),
+    ])
+    balanced = bb_base([det("Crusher", 800, 400), det("MultiMortar", 1400, 700),
+                        det("AirBombs", 1500, 300), det("Firecrackers", 1100, 600)])
+    p_bal = plan_bb_swaps(balanced, all_tanks)
+    assert [(s.slot_index, s.to_unit) for s in p_bal.swaps] == [(4, "cannon_cart"), (3, "baby_dragon")]
+    ground_heavy = bb_base([det("AirBombs", 800, 400), det("Firecrackers", 1500, 300), det("Roaster", 1500, 700)])
+    p_gnd = plan_bb_swaps(ground_heavy, all_tanks)
+    assert [(s.slot_index, s.to_unit) for s in p_gnd.swaps] == [(4, "cannon_cart"), (3, "cannon_cart")]
 
 
 def test_execute_dry_run_and_empty_plan_zero_taps(bb_frame, tmp_path):

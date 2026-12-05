@@ -11,6 +11,10 @@ Dengan kalibrasi ini:
   peringatan palsu).
 - `BB_ABILITY_CALIBRATED` di `builder_base/ui_config.py` tetap `False` (dicadangkan untuk
   kalibrasi kilau *active ability* mid-battle).
+- `BB_SWAP_CALIBRATED` di `builder_base/swapper.py` kini `True`: `builder_base/templates/swap/`
+  memuat 7 crop potret ikon troop bebas teks/level/kilau Power Potion (`114x78`–`116x78` px
+  @2400x1080 ref) + `manifest.json` ber-SHA-256 (`popup_region=[240, 570, 1920, 275]`,
+  `dismiss=[1200, 70]`) untuk auto-swap camp Stage 1 Scouting.
 
 ---
 

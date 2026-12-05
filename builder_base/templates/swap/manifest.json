@@ -1,0 +1,72 @@
+{
+  "approved": true,
+  "reference_size": [
+    2400,
+    1080
+  ],
+  "popup_region": [
+    240,
+    570,
+    1920,
+    275
+  ],
+  "dismiss": [
+    1200,
+    70
+  ],
+  "source": "bb_stage1_swap_popup_user_calibrated",
+  "text_free": true,
+  "targets": {
+    "raged_barbarian": "raged_barbarian.png",
+    "sneaky_archer": "sneaky_archer.png",
+    "boxer_giant": "boxer_giant.png",
+    "beta_minion": "beta_minion.png",
+    "bomber": "bomber.png",
+    "baby_dragon": "baby_dragon.png",
+    "cannon_cart": "cannon_cart.png"
+  },
+  "files": {
+    "raged_barbarian.png": {
+      "unit": "raged_barbarian",
+      "width": 116,
+      "height": 78,
+      "sha256": "4f58081e7652313c3809390af900b573d8db4aade0a735acb0c602fe742d0095"
+    },
+    "sneaky_archer.png": {
+      "unit": "sneaky_archer",
+      "width": 116,
+      "height": 78,
+      "sha256": "dedf11d3582ae76ed2af0748d956e2881ecfb4cd94e482dbb66625155f8ba7a7"
+    },
+    "boxer_giant.png": {
+      "unit": "boxer_giant",
+      "width": 114,
+      "height": 78,
+      "sha256": "7dd67ccbda19cb5c75988855ab1e22c3971a95173244e51a44fe2fbc04b3133f"
+    },
+    "beta_minion.png": {
+      "unit": "beta_minion",
+      "width": 116,
+      "height": 78,
+      "sha256": "1e78a2ce493a93ae7dbd20a50d33f726abd6fa06bbf9a6a7ed096db7bd992497"
+    },
+    "bomber.png": {
+      "unit": "bomber",
+      "width": 116,
+      "height": 78,
+      "sha256": "84f63a3ccdab89efa1e911ab49e65d803743a91b52e0f41a428cdb12123dcc8a"
+    },
+    "baby_dragon.png": {
+      "unit": "baby_dragon",
+      "width": 116,
+      "height": 78,
+      "sha256": "75a00c2e57d631cf364b90fb60c48fc111108d2b7bc2191e661a57ff21fa1349"
+    },
+    "cannon_cart.png": {
+      "unit": "cannon_cart",
+      "width": 116,
+      "height": 78,
+      "sha256": "3959bfa3389d0709a1e9b1ead73c852350317cce9830738bdbdab4b2afed9b68"
+    }
+  }
+}
