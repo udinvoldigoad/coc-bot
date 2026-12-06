@@ -117,7 +117,7 @@ def test_runtime_matcher_scopes_preserve_building_approval():
     assert len(matcher.templates) == 27
     assert not {"town_hall", "defense"} & {t.category for t in matcher.templates}
     buildings = BuildingMatcher(config.TEMPLATE_DIR)
-    assert Counter(r["label"] for r in buildings.records) == {"AirDefense": 18, "TownHall": 5}
+    assert Counter(r["label"] for r in buildings.records) == {"AirDefense": 27, "TownHall": 9}
 
 
 def test_t24_yeti_and_count_digits_loaded_with_valid_sha256():

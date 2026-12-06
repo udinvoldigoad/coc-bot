@@ -44,6 +44,7 @@ class BuildingMatcher:
         self.templates = []
         self.records = []  # Provenance only for templates accepted by all runtime checks.
         self._scaled_cache = OrderedDict()
+        self._coarse_cache = OrderedDict()
         # Executor threads start lazily on the first parallel match. The cleanup
         # callback owns only the pool, so neither it nor the cache retains self.
         self._pool = ThreadPoolExecutor(max_workers=max(1, config.BUILDING_MATCH_WORKERS))
@@ -90,6 +91,24 @@ class BuildingMatcher:
             self._scaled_cache.popitem(last=False)
         return result
 
+    def _scaled_with_coarse(self, scales: tuple[float,...]):
+        fine = self._scaled(scales)
+        key = (scales, id(fine), len(fine))
+        if key in self._coarse_cache:
+            self._coarse_cache.move_to_end(key)
+            return self._coarse_cache[key]
+        cf = config.BUILDING_COARSE_FACTOR
+        min_c = config.BUILDING_COARSE_MIN_TEMPLATE
+        result = []
+        for label, patch, threshold in fine:
+            csize = (max(1, round(patch.shape[1] * cf)), max(1, round(patch.shape[0] * cf)))
+            cpatch = cv2.resize(patch, csize, interpolation=cv2.INTER_AREA) if min(csize) >= min_c else None
+            result.append((label, patch, cpatch, threshold))
+        self._coarse_cache[key] = result
+        if len(self._coarse_cache) > config.BUILDING_SCALE_CACHE_SIZE:
+            self._coarse_cache.popitem(last=False)
+        return result
+
     def find(self, image: np.ndarray, profile: ScreenProfile, center):
         if not self.templates or center is None:
             return None, []
@@ -104,36 +123,62 @@ class BuildingMatcher:
             return None,[]
         gray=cv2.cvtColor(image[y:b,x:r],cv2.COLOR_BGR2GRAY)
         gray=cv2.resize(gray,None,fx=sample,fy=sample,interpolation=cv2.INTER_AREA)
+        coarse=cv2.resize(gray,None,fx=config.BUILDING_COARSE_FACTOR,
+                          fy=config.BUILDING_COARSE_FACTOR,interpolation=cv2.INTER_AREA)
         masks=hud_rectangles(profile)
-        def match_patch(item):
-            label,patch,threshold=item
-            found=[]
-            h,w=patch.shape
-            if h>gray.shape[0] or w>gray.shape[1]:
-                return found
-            scores=cv2.matchTemplate(gray,patch,cv2.TM_CCOEFF_NORMED)
-            peaks=(scores>=threshold)&(scores==cv2.dilate(scores,None))
-            ys,xs=np.where(peaks)
-            for idx in np.argsort(scores[ys,xs])[::-1][:config.MAX_MATCHES_PER_TEMPLATE]:
-                px,py=int(xs[idx]),int(ys[idx])
-                box=BBox(x+round(px/sample),y+round(py/sample),round(w/sample),round(h/sample))
-                # Require the whole crop to avoid HUD and the deployment diamond
-                # estimated from the boundary center. Unknown boundary fails closed.
-                bx,by=box.center
-                if abs(bx-cx)/rx+abs(by-cy)/ry>config.BUILDING_DIAMOND_MARGIN:
+        gh,gw=gray.shape
+        ch_g,cw_g=coarse.shape
+        gate_offset=config.BUILDING_COARSE_GATE_OFFSET
+        def match_bucket(bucket):
+            out=[]
+            for p_idx,(label,patch,cpatch,threshold) in bucket:
+                found=[]
+                h,w=patch.shape
+                if h>gh or w>gw:
+                    out.append((p_idx,found))
                     continue
-                if any(box.x<c and box.x+box.w>a and box.y<d and box.y+box.h>b0 for a,b0,c,d in masks):
+                if cpatch is not None and cpatch.shape[0]<=ch_g and cpatch.shape[1]<=cw_g:
+                    if cv2.minMaxLoc(cv2.matchTemplate(coarse,cpatch,cv2.TM_CCOEFF_NORMED))[1]<threshold-gate_offset:
+                        out.append((p_idx,found))
+                        continue
+                scores=cv2.matchTemplate(gray,patch,cv2.TM_CCOEFF_NORMED)
+                if cv2.minMaxLoc(scores)[1]<threshold:
+                    out.append((p_idx,found))
                     continue
-                found.append(Detection(label,box,float(np.clip(scores[py,px],0,1))))
-            return found
-        patches=self._scaled(tuple(profile.template_scales()))
-        if config.BUILDING_MATCH_WORKERS<=1:
-            groups=map(match_patch,patches)
-            found=[d for group in groups for d in group]
+                peaks=(scores>=threshold)&(scores==cv2.dilate(scores,None))
+                ys,xs=np.where(peaks)
+                for idx in np.argsort(scores[ys,xs])[::-1][:config.MAX_MATCHES_PER_TEMPLATE]:
+                    px,py=int(xs[idx]),int(ys[idx])
+                    box=BBox(x+round(px/sample),y+round(py/sample),round(w/sample),round(h/sample))
+                    # Require the whole crop to avoid HUD and the deployment diamond
+                    # estimated from the boundary center. Unknown boundary fails closed.
+                    bx,by=box.center
+                    if abs(bx-cx)/rx+abs(by-cy)/ry>config.BUILDING_DIAMOND_MARGIN:
+                        continue
+                    if any(box.x<c and box.x+box.w>a and box.y<d and box.y+box.h>b0 for a,b0,c,d in masks):
+                        continue
+                    found.append(Detection(label,box,float(np.clip(scores[py,px],0,1))))
+                out.append((p_idx,found))
+            return out
+        patches=list(enumerate(self._scaled_with_coarse(tuple(profile.template_scales()))))
+        workers=min(max(1,config.BUILDING_MATCH_WORKERS),len(patches))
+        if workers<=1:
+            ordered=match_bucket(patches)
         else:
-            # Native OpenCV releases the GIL; each task owns its score array.
-            # Ordered map preserves serial NMS tie order and confidence values.
-            found=[d for group in self._pool.map(match_patch,patches) for d in group]
-        kept=nms(found)
+            # Native OpenCV releases the GIL; strided buckets spread TownHall patches
+            # across workers while sorting by p_idx preserves exact serial NMS tie order.
+            buckets=[patches[i::workers] for i in range(workers)]
+            ordered=[pair for group in self._pool.map(match_bucket,buckets) for pair in group]
+            ordered.sort(key=lambda pair:pair[0])
+        found=[d for _,group in ordered for d in group]
+        min_dist2=(config.BUILDING_MIN_CENTER_DISTANCE*profile.scale)**2
+        kept=[]
+        for d in nms(found):
+            dx,dy=d.bbox.center
+            is_th=d.label.startswith('TownHall')
+            if any((p.label.startswith('TownHall') if is_th else p.label==d.label)
+                   and (dx-p.bbox.center[0])**2+(dy-p.bbox.center[1])**2<min_dist2 for p in kept):
+                continue
+            kept.append(d)
         town_hall=next((d for d in kept if d.label.startswith('TownHall')),None)
         return town_hall,[d for d in kept if d.label=='AirDefense']
