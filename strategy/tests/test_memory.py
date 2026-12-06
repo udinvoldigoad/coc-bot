@@ -5,6 +5,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import logging
+from pathlib import Path
 
 import pytest
 
@@ -12,9 +13,13 @@ from core.contracts import Action, ArmySlot, BaseAnalysis, BattlePlan, BBox, Det
 from core.fakes import sample_army, sample_base
 from strategy import LLMStrategy, config
 from strategy.memory import (
+    AVOID_SCORE,
+    STAGE2_FLOOR,
+    WIN_SCORE,
     BattleEpisode,
     StrategyMemory,
     base_summary,
+    make_lesson,
     plan_summary,
     safe_recall,
     score_episode,
@@ -169,11 +174,98 @@ def test_score_home():
 
 
 def test_score_builder():
-    assert score_episode("builder", None, 150) == 1.0
+    # persen > 100 / bintang > 3 = Stage 2 tercapai: skala 6★/200% di atas lantai 0.70.
+    assert 0.90 <= score_episode("builder", None, 150) < 1.0
     assert score_episode("builder", None, 200) == 1.0
-    assert score_episode("builder", 2, 60) == pytest.approx(0.7 * 0.4 + 0.3 * 2 / 6, abs=1e-3)
+    assert score_episode("builder", 6, 200, stages_played=2) == 1.0
+    assert score_episode("builder", 2, 60) == pytest.approx(0.68 * 0.6 + 0.42 * 2 / 3, abs=1e-3)
     assert score_episode("builder", 1, 30, stages_played=2) >= 0.70
     assert 0.0 <= score_episode("builder", None, None) <= 1.0
+
+
+@pytest.mark.parametrize("stars,pct,lo,hi,verdict", [
+    (0, 29, 0.18, 0.24, "AVOID"), (0, 34, 0.18, 0.24, "AVOID"),
+    (1, 50, 0.48, 0.56, "MIXED"), (1, 60, 0.48, 0.56, "MIXED"),
+    (2, 60, 0.65, 0.80, "PROVEN"), (2, 61, 0.65, 0.80, "PROVEN"), (2, 65, 0.65, 0.80, "PROVEN"),
+    (3, 100, 0.85, 0.90, "PROVEN"),
+])
+def test_score_builder_stage1_real_scale(stars, pct, lo, hi, verdict):
+    """bb_pro_live_2: 2★ 61% dulu 0.385 & 1★ 60% 0.330 (dicap AVOID) karena dibagi 150%/6★."""
+    s = score_episode("builder", stars, pct, stages_played=1)
+    assert lo <= s <= hi
+    lesson = make_lesson("builder", s, "two_side_funnel", ["TL", "TR"], ["boxer_giant"], [], stars, pct, False)
+    assert lesson.startswith(verdict)
+
+
+def test_score_builder_stage2_floor_monotonic():
+    prev = 0.0
+    for stars, pct in ((0, 0), (1, 30), (3, 100), (4, 140), (5, 170), (6, 200)):
+        s = score_episode("builder", stars, pct, stages_played=2)
+        assert s >= STAGE2_FLOOR and s >= prev
+        prev = s
+    assert prev == 1.0
+    assert score_episode("builder", 6, 200, stages_played=2) > score_episode("builder", 3, 100, stages_played=1)
+
+
+def test_lesson_two_side_funnel_with_abilities_no_generic_tank_tip():
+    s = score_episode("builder", 0, 34)
+    lesson = make_lesson("builder", s, "two_side_funnel", ["BR", "TR"], ["baby_dragon", "boxer_giant"], [],
+                         0, 34, False)
+    assert lesson.startswith("AVOID") and "tank first" not in lesson
+    assert "switch entry side away from key defense" in lesson
+
+
+def _legacy_builder_file(path):
+    """Episode builder lama (rumus persen/150 & bintang/6) seperti di debug_out/bb_pro_live_2."""
+    mem = StrategyMemory(path)
+    p = _plan(Action(0, "deploy", "boxer_giant", (700, 300)), Action(0, "deploy", "baby_dragon", (1550, 200)),
+              Action(5000, "hero_ability", "boxer_giant"))
+    for stars, pct in ((2, 61), (1, 60), (0, 34)):
+        _record(mem, mode="builder", army=BB_ARMY, base=bb_base(), plan=p, stars=stars, destruction_pct=pct)
+    _record(mem, plan=p, stars=3, destruction_pct=100)
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    old = {(2, 61): (0.385, "AVOID: old"), (1, 60): (0.33, "AVOID: old"), (0, 34): (0.159, "AVOID: old")}
+    for e in data["episodes"]:
+        if e["mode"] == "builder":
+            e["score"], e["lesson"] = old[(e["stars"], e["destruction_pct"])]
+    Path(path).write_text(json.dumps(data), encoding="utf-8")
+    return data
+
+
+def test_recalibrate_fixes_legacy_builder_episodes(tmp_path):
+    path = tmp_path / "mem.json"
+    legacy = _legacy_builder_file(path)
+    mem = StrategyMemory(path)  # kalibrasi ulang otomatis saat load
+    by = {(e.stars, e.destruction_pct): e for e in mem.episodes if e.mode == "builder"}
+    assert by[(2, 61)].score >= WIN_SCORE and by[(2, 61)].lesson.startswith("PROVEN")
+    assert AVOID_SCORE < by[(1, 60)].score < WIN_SCORE and by[(1, 60)].lesson.startswith("MIXED")
+    assert by[(0, 34)].score <= AVOID_SCORE and "tank first" not in by[(0, 34)].lesson
+    home = [e for e in mem.episodes if e.mode == "home"][0]
+    assert home.score == next(e["score"] for e in legacy["episodes"] if e["mode"] == "home")
+    data = json.loads(path.read_text(encoding="utf-8"))  # tersimpan, schema tetap v1
+    assert data["version"] == 1 and len(data["episodes"]) == 4
+    assert {e["score"] for e in data["episodes"] if e["mode"] == "builder"} == {e.score for e in by.values()}
+    assert mem.recalibrate() == 0  # idempoten
+    assert not list(tmp_path.glob("*.tmp"))
+
+
+def test_recalibrate_counts_and_disabled(tmp_path):
+    path = tmp_path / "mem.json"
+    _legacy_builder_file(path)
+    raw = StrategyMemory(path, enabled=False)
+    assert raw.recalibrate() == 0
+    mem = StrategyMemory(None)
+    mem._episodes = [dataclasses.replace(e, score=0.1, lesson="AVOID: old")
+                     for e in StrategyMemory(path).episodes]
+    assert mem.recalibrate() == 3
+
+
+def test_playbook_builder_multi_baby_dragon_camps():
+    army = BB_ARMY + [slot("baby_dragon_2", count=1)]
+    for stage in (1, 2):
+        txt = select_pro_playbook("builder", bb_base(), army, stage=stage)
+        assert len(txt) <= 320 and "Tantrum" in txt
+    assert "Tantrum" not in select_pro_playbook("builder", bb_base(), BB_ARMY)
 
 
 # ---------- StrategyMemory ----------

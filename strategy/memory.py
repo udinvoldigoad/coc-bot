@@ -21,7 +21,7 @@ import logging
 import os
 import tempfile
 import threading
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, fields, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, Literal
@@ -43,6 +43,9 @@ STAGGER_GAP_MS = 1000
 WIDE_SPAN_PX = 120
 FALLBACK_PENALTY = 0.05
 STAGE2_FLOOR = 0.70
+BB_STAGE1_PCT_W = 0.68      # BB 1-stage: bobot persen/100
+BB_STAGE1_STAR_W = 0.42     # BB 1-stage: bobot bintang/3 (jumlah > 1, dijepit BB_STAGE1_CAP)
+BB_STAGE1_CAP = 0.90        # 3★ 100% Stage 1 < Stage 2 6★ 200% (1.0)
 SIDES = ("TL", "TR", "BL", "BR")
 
 Mode = Literal["home", "builder"]
@@ -211,19 +214,37 @@ def _wide(points: list[Point]) -> bool:
 
 def score_episode(mode: str, stars: int | None, destruction_pct: int | None, *,
                   stages_played: int = 1, fallback: bool = False) -> float:
-    """Skor 0..1. HV: rata-rata bintang/3 & persen/100. BB: persen/150 dicampur bintang/6,
-    lantai 0.70 kalau sampai Stage 2. Hasil tidak diketahui -> 0.5 (minus penalti fallback)."""
+    """Skor 0..1. Hasil tidak diketahui -> 0.5 (minus penalti fallback).
+
+    HV: rata-rata bintang/3 & persen/100.
+    BB 1-stage (`stages_played <= 1`, maks 3★/100%): `BB_STAGE1_PCT_W * pct/100 +
+    BB_STAGE1_STAR_W * bintang/3`, dijepit <= `BB_STAGE1_CAP` (0★ 30% ~0.2 AVOID,
+    1★ 50-60% ~0.48-0.55 MIXED, 2★ 60% ~0.69 PROVEN, 3★ 100% = 0.90).
+    BB 2-stage (maks 6★/200%): `STAGE2_FLOOR` naik mulus ke 1.0 di 6★ 200%. Persen > 100
+    atau bintang > 3 berarti Stage 2 tercapai walau `stages_played` tidak diisi.
+    """
     if mode == "builder":
-        st = None if stars is None else max(0, min(6, stars)) / 6
-        if destruction_pct is not None:
-            pct = min(1.0, max(0, destruction_pct) / 150.0)
-            s = pct if st is None else 0.7 * pct + 0.3 * st
-        elif st is not None:
-            s = st
+        stage2 = (stages_played >= 2 or (destruction_pct is not None and destruction_pct > 100)
+                  or (stars is not None and stars > 3))
+        if stage2:
+            parts = []
+            if destruction_pct is not None:
+                parts.append(min(1.0, max(0, destruction_pct) / 200.0))
+            if stars is not None:
+                parts.append(max(0, min(6, stars)) / 6)
+            frac = sum(parts) / len(parts) if parts else 0.0
+            s = STAGE2_FLOOR + (1.0 - STAGE2_FLOOR) * frac
         else:
-            s = 0.5 - (FALLBACK_PENALTY if fallback else 0.0)
-        if stages_played >= 2:
-            s = max(s, STAGE2_FLOOR)
+            st = None if stars is None else max(0, min(3, stars)) / 3
+            pct = None if destruction_pct is None else min(1.0, max(0, destruction_pct) / 100.0)
+            if pct is not None and st is not None:
+                s = min(BB_STAGE1_CAP, BB_STAGE1_PCT_W * pct + BB_STAGE1_STAR_W * st)
+            elif pct is not None:
+                s = min(BB_STAGE1_CAP, pct)
+            elif st is not None:
+                s = min(BB_STAGE1_CAP, st)
+            else:
+                s = 0.5 - (FALLBACK_PENALTY if fallback else 0.0)
     else:
         st = None if stars is None else max(0, min(3, stars)) / 3
         pc = None if destruction_pct is None else max(0, min(100, destruction_pct)) / 100
@@ -270,7 +291,9 @@ def make_lesson(mode: str, score: float, style: str, sides: list[str], abilities
         if mode == "home" and not spells:
             tries.append("spells on core path")
         if not tries:
-            tries.append("tank first, then main DPS")
+            # Funnel 2 sisi + ability sudah dipakai: urutan tank->DPS bukan masalahnya, yang
+            # perlu diganti sisi masuknya (menabrak defense kunci).
+            tries.append("switch entry side away from key defense")
         without = " without abilities" if not abilities else ""
         return f"AVOID: {style} on {where}{without} scored {result} — try {' + '.join(tries)}"
     return f"MIXED: {style} {where}{extra_txt} scored {result} — refine funnel/timing"
@@ -316,6 +339,10 @@ class StrategyMemory:
         self._episodes: list[BattleEpisode] = []
         if self.enabled and self.path is not None:
             self._episodes = self._load()[-self.max_episodes:]
+            try:
+                self.recalibrate()
+            except Exception as e:  # tidak pernah crash saat start
+                log.warning("memori taktik: kalibrasi ulang gagal: %s", e)
 
     @property
     def episodes(self) -> list[BattleEpisode]:
@@ -418,6 +445,38 @@ class StrategyMemory:
                 del self._episodes[: len(self._episodes) - self.max_episodes]
             self._save()
         return ep
+
+    # ----- kalibrasi ulang -----
+
+    def recalibrate(self) -> int:
+        """Hitung ulang `score` & `lesson` episode builder dengan rumus sekarang.
+
+        Episode lama (rumus BB persen/150 & bintang/6 untuk 1-stage) diperbaiki di tempat;
+        schema v1 tidak berubah. Disimpan atomic hanya kalau ada yang berubah. Return jumlah
+        episode yang berubah. Idempoten; dipanggil otomatis saat memuat file.
+        """
+        if not self.enabled:
+            return 0
+        with self._lock:
+            changed = 0
+            for k, ep in enumerate(self._episodes):
+                if ep.mode != "builder":
+                    continue
+                try:
+                    score = score_episode(ep.mode, ep.stars, ep.destruction_pct,
+                                          stages_played=ep.stages_played, fallback=ep.fallback)
+                    lesson = make_lesson(ep.mode, score, ep.spread_style, ep.entry_sides, ep.abilities_used,
+                                         ep.spells_used, ep.stars, ep.destruction_pct, ep.fallback)
+                except Exception as e:  # data episode aneh: biarkan apa adanya
+                    log.warning("memori taktik: episode gagal dikalibrasi ulang: %s", e)
+                    continue
+                if score != ep.score or lesson != ep.lesson:
+                    self._episodes[k] = replace(ep, score=score, lesson=lesson)
+                    changed += 1
+            if changed:
+                log.info("memori taktik: %d episode builder dikalibrasi ulang", changed)
+                self._save()
+            return changed
 
     # ----- recall -----
 

@@ -8,6 +8,8 @@ Doktrin HV (arketipe pro): Zap-Air (Zap-Dragon/Lavaloon), Ground Smash (GoWiPe/Y
 Smash/Hybrid), Queen Walk, plus aturan umum funnel. Doktrin BB 2.0: push sinergis tank+hero+
 cannon_cart+sneaky_archer di sisi BH jauh dari Crusher, Baby Dragon flank jauh dari anti-udara,
 toggle Cannon Cart Mortar<->Wheels berpasangan, ability troop >= 4s setelah semua deploy, Stage 2.
+Beberapa camp Baby Dragon (`baby_dragon`, `baby_dragon_2`) diingatkan agar disebar berjauhan
+(Tantrum aktif, tidak mati bersama 1 splash Air Bombs).
 """
 
 from __future__ import annotations
@@ -36,6 +38,7 @@ BB_AIR = frozenset({"baby_dragon", "beta_minion", "night_witch", "drop_ship", "b
 
 _CAMEL = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
 _NON_ALNUM = re.compile(r"[^a-z0-9]+")
+_CAMP_SUFFIX = re.compile(r"_\d+$")
 
 
 def norm(name: str | None) -> str:
@@ -126,6 +129,10 @@ def _home_rules(base: BaseAnalysis, units: set[str]) -> list[str]:
 # ---------- Builder Base ----------
 
 def _builder_rules(base: BaseAnalysis, army: list[ArmySlot], units: set[str], stage: int) -> list[str]:
+    camps: dict[str, int] = {}
+    for u in units:
+        camps[_CAMP_SUFFIX.sub("", u)] = camps.get(_CAMP_SUFFIX.sub("", u), 0) + 1
+    units = set(camps)  # baby_dragon_2 -> baby_dragon (camp kedua unit yang sama)
     defs = defense_labels(base)
     rules: list[str] = []
     tanks = sorted(units & BB_TANKS)
@@ -140,6 +147,8 @@ def _builder_rules(base: BaseAnalysis, army: list[ArmySlot], units: set[str], st
     if n_slots >= 3:
         line += "; funnel 2 sudut"
     rules.append(line + ".")
+    if camps.get("baby_dragon", 0) >= 2:  # prioritas: muat juga di Stage 2 (cap 320)
+        rules.append("Camp Baby Dragon sebar berjauhan (Tantrum).")
     if "cannon_cart" in units:
         rules.append("cannon_cart TOGGLE: Mortar lalu Wheels ~9s, akhiri Wheels.")
     if "baby_dragon" in units:
