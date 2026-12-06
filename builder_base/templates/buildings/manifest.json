@@ -129,112 +129,294 @@
       "threshold": 0.84
     },
     {
-      "name": "airbombs_forest3",
-      "label": "AirBombs",
-      "category": "defense",
-      "path": "airbombs_forest3.png",
-      "approved": true,
-      "sha256": "60d0547e1aca081de8f6255d4a40d6717009b7e2a3615f854f5a067d37983868",
-      "threshold": 0.84
-    },
-    {
-      "name": "firecrackers_forest3",
-      "label": "Firecrackers",
-      "category": "defense",
-      "path": "firecrackers_forest3.png",
-      "approved": true,
-      "sha256": "84f2b8e2908fe17da527cf48c33cc5f4ede54203d0125e18bda8796830058c8b",
-      "threshold": 0.84
-    },
-    {
-      "name": "crusher_alpat",
-      "label": "Crusher",
-      "category": "defense",
-      "path": "crusher_alpat.png",
-      "approved": true,
-      "sha256": "cd2966319df79bd00bd726c75cca7d07ecdcac0ba8fd6d9f42914b8350c2f17b",
-      "threshold": 0.84
-    },
-    {
-      "name": "airbombs_alpat",
-      "label": "AirBombs",
-      "category": "defense",
-      "path": "airbombs_alpat.png",
-      "approved": true,
-      "sha256": "a6bde344fd4a6c1a77047e55f5ceb836c5d389f0390c904c24ba6aa8b578858c",
-      "threshold": 0.84
-    },
-    {
-      "name": "multimortar_alpat",
-      "label": "MultiMortar",
-      "category": "defense",
-      "path": "multimortar_alpat.png",
-      "approved": true,
-      "sha256": "df4b0efde0526b4d1e2e6866799eb681d14c44d878db5d51696681b823646d34",
-      "threshold": 0.84
-    },
-    {
-      "name": "firecrackers_alpat",
-      "label": "Firecrackers",
-      "category": "defense",
-      "path": "firecrackers_alpat.png",
-      "approved": true,
-      "sha256": "3c8956e5c4633cfc7ed2a2b6220276d5fe16bbf8a9161aa42676f0f9e36a1db2",
-      "threshold": 0.84
-    },
-    {
-      "name": "builderhall_alpat",
+      "name": "builderhall_bh5_core",
       "label": "BuilderHall",
       "category": "town_hall",
-      "path": "builderhall_alpat.png",
+      "path": "builderhall_bh5_core.png",
       "approved": true,
-      "sha256": "1493d3d9bc4a651bbfc8a3cf98a204dd92f3ec0a7995416cdd04dc92069b848f",
-      "threshold": 0.84
+      "sha256": "f4dfc0114299bb1378556093184ebfe8b03f71b5088a831215aa113a53ecab5d",
+      "threshold": 0.76,
+      "masked": true
     },
     {
-      "name": "crusher_mufac",
-      "label": "Crusher",
-      "category": "defense",
-      "path": "crusher_mufac.png",
-      "approved": true,
-      "sha256": "dfb00ed2f4149ff90b1dc80d2cd916f104ac5202ecf6f2f52f3e2c8087fcf1c4",
-      "threshold": 0.84
-    },
-    {
-      "name": "airbombs_mufac",
-      "label": "AirBombs",
-      "category": "defense",
-      "path": "airbombs_mufac.png",
-      "approved": true,
-      "sha256": "129931f1ee97987a6e415d55129fb30adfa05d611e133a6bdad7e18749a71b69",
-      "threshold": 0.84
-    },
-    {
-      "name": "multimortar_mufac",
-      "label": "MultiMortar",
-      "category": "defense",
-      "path": "multimortar_mufac.png",
-      "approved": true,
-      "sha256": "630795f9347e7b387f7c22a90f33f731d88872d0dbcefc994e5115aa90907570",
-      "threshold": 0.84
-    },
-    {
-      "name": "firecrackers_mufac",
-      "label": "Firecrackers",
-      "category": "defense",
-      "path": "firecrackers_mufac.png",
-      "approved": true,
-      "sha256": "b2bd04e082702d84dd6be5b078a602aca57e22cdba702711851488da20b063f5",
-      "threshold": 0.84
-    },
-    {
-      "name": "builderhall_mufac",
+      "name": "builderhall_bh6_forest",
       "label": "BuilderHall",
       "category": "town_hall",
-      "path": "builderhall_mufac.png",
+      "path": "builderhall_bh6_forest.png",
       "approved": true,
-      "sha256": "6f03f983dd67d8b18c8cbd9c1a42f6aff6d8e8b25c12e6e9ed498807ae1f88aa",
-      "threshold": 0.84
+      "sha256": "aaf79372b69525f3001b7f37baba3af7fe7bbbe43e8f6f0e9fc3c812f9e8c292",
+      "threshold": 0.76,
+      "masked": true
+    },
+    {
+      "name": "builderhall_bh6_cave",
+      "label": "BuilderHall",
+      "category": "town_hall",
+      "path": "builderhall_bh6_cave.png",
+      "approved": true,
+      "sha256": "3407f9e1cbd130a09ce1e8d590252ef475ae737f5962de17dbec8da708f3c992",
+      "threshold": 0.76,
+      "masked": true
+    },
+    {
+      "name": "crusher_lv1_forest",
+      "label": "Crusher",
+      "category": "defense",
+      "path": "crusher_lv1_forest.png",
+      "approved": true,
+      "sha256": "2b9c51a1d4fd1d8253a913b85396be8bbef5732c0232c363bfcbb4b22bc4d1a3",
+      "threshold": 0.76,
+      "masked": true
+    },
+    {
+      "name": "crusher_lv1_cave",
+      "label": "Crusher",
+      "category": "defense",
+      "path": "crusher_lv1_cave.png",
+      "approved": true,
+      "sha256": "fa95474b8d2072c3f7858df37a3b37bda35abdca8b63d0b0bde2a063983b23cc",
+      "threshold": 0.76,
+      "masked": true
+    },
+    {
+      "name": "crusher_lv5_silver",
+      "label": "Crusher",
+      "category": "defense",
+      "path": "crusher_lv5_silver.png",
+      "approved": true,
+      "sha256": "21dc74bc0dea58682950e85bae7bcf2ee5ed0e7e3cb36e5bca88655e577bec4a",
+      "threshold": 0.76,
+      "masked": true
+    },
+    {
+      "name": "crusher_lv5_rope",
+      "label": "Crusher",
+      "category": "defense",
+      "path": "crusher_lv5_rope.png",
+      "approved": true,
+      "sha256": "6466e766a1b90258a0b35629a604b3dcb5bd759e96e75fcebde7c8e8bf71e010",
+      "threshold": 0.76,
+      "masked": true
+    },
+    {
+      "name": "crusher_lv6_gold",
+      "label": "Crusher",
+      "category": "defense",
+      "path": "crusher_lv6_gold.png",
+      "approved": true,
+      "sha256": "40184a8b2c9657a9a78ffd41ddd71dc4c930014117064e441632545d9bf4e7c8",
+      "threshold": 0.76,
+      "masked": true
+    },
+    {
+      "name": "airbombs_lv1_forest",
+      "label": "AirBombs",
+      "category": "defense",
+      "path": "airbombs_lv1_forest.png",
+      "approved": true,
+      "sha256": "b4970477325dfc4ad0ed921a2b7c3b480850ec0506ce6103dc7d033f609ea075",
+      "threshold": 0.76,
+      "masked": true
+    },
+    {
+      "name": "airbombs_lv1_cave",
+      "label": "AirBombs",
+      "category": "defense",
+      "path": "airbombs_lv1_cave.png",
+      "approved": true,
+      "sha256": "c41c58775a49f1777d7111595c76a764b7dcd5bf63b729dd2be17f3618731179",
+      "threshold": 0.76,
+      "masked": true
+    },
+    {
+      "name": "airbombs_lv4_forest",
+      "label": "AirBombs",
+      "category": "defense",
+      "path": "airbombs_lv4_forest.png",
+      "approved": true,
+      "sha256": "fe17125ab4977d9e31e37d1176e0047fadcdd984f59f7da9eb6e4f4fe3b10e38",
+      "threshold": 0.76,
+      "masked": true
+    },
+    {
+      "name": "airbombs_lv4_tight",
+      "label": "AirBombs",
+      "category": "defense",
+      "path": "airbombs_lv4_tight.png",
+      "approved": true,
+      "sha256": "3cee0d3638e399dc9a4282534010ad8af92301fb3524f52cdc5ee011d6a73fb3",
+      "threshold": 0.76,
+      "masked": true
+    },
+    {
+      "name": "multimortar_lv1_square",
+      "label": "MultiMortar",
+      "category": "defense",
+      "path": "multimortar_lv1_square.png",
+      "approved": true,
+      "sha256": "c1ab198723cb0ebca22b2c4d7e0c31681d69cafdf61e5117d2e0259cbd171882",
+      "threshold": 0.76,
+      "masked": true
+    },
+    {
+      "name": "multimortar_lv1_diamond",
+      "label": "MultiMortar",
+      "category": "defense",
+      "path": "multimortar_lv1_diamond.png",
+      "approved": true,
+      "sha256": "636bc86a94460a4a9661ab32398f9f9a1166671f2b56d725ba3d7681d0943980",
+      "threshold": 0.76,
+      "masked": true
+    },
+    {
+      "name": "multimortar_lv2_cave",
+      "label": "MultiMortar",
+      "category": "defense",
+      "path": "multimortar_lv2_cave.png",
+      "approved": true,
+      "sha256": "c992663531a6b2beaf00818a46267e4dc0b3931057f346b1f151ba7c02924012",
+      "threshold": 0.76,
+      "masked": true
+    },
+    {
+      "name": "multimortar_lv3_left",
+      "label": "MultiMortar",
+      "category": "defense",
+      "path": "multimortar_lv3_left.png",
+      "approved": true,
+      "sha256": "d0e8679e3135d33772066401abfbac29c44574590babddb4517634bbc7968134",
+      "threshold": 0.76,
+      "masked": true
+    },
+    {
+      "name": "multimortar_lv4_right",
+      "label": "MultiMortar",
+      "category": "defense",
+      "path": "multimortar_lv4_right.png",
+      "approved": true,
+      "sha256": "99fdbd5ee218d784671571abee9cc47e36402ac725a986a2b9cf596d2039203b",
+      "threshold": 0.76,
+      "masked": true
+    },
+    {
+      "name": "multimortar_lv5_left",
+      "label": "MultiMortar",
+      "category": "defense",
+      "path": "multimortar_lv5_left.png",
+      "approved": true,
+      "sha256": "961d343a12e6aa9c35c5dbae03007c66f9bce915cf3c05df656a4f043d0be347",
+      "threshold": 0.76,
+      "masked": true
+    },
+    {
+      "name": "multimortar_lv5_right",
+      "label": "MultiMortar",
+      "category": "defense",
+      "path": "multimortar_lv5_right.png",
+      "approved": true,
+      "sha256": "5c665f5c22a57f836799e83e9baf025f64f5ff52f0f8bd87817a299f75256ebf",
+      "threshold": 0.76,
+      "masked": true
+    },
+    {
+      "name": "multimortar_lv5_square",
+      "label": "MultiMortar",
+      "category": "defense",
+      "path": "multimortar_lv5_square.png",
+      "approved": true,
+      "sha256": "05b587b72d48a70a4c10f4482d1987bc8bc606d40f5a9466578600f875397ae1",
+      "threshold": 0.76,
+      "masked": true
+    },
+    {
+      "name": "firecrackers_lv1_rope",
+      "label": "Firecrackers",
+      "category": "defense",
+      "path": "firecrackers_lv1_rope.png",
+      "approved": true,
+      "sha256": "7fee82dce96eea5c18f15d4dc72badf7b5c9d10a3362df027dfce58f847771b4",
+      "threshold": 0.76,
+      "masked": true
+    },
+    {
+      "name": "firecrackers_lv3_wood",
+      "label": "Firecrackers",
+      "category": "defense",
+      "path": "firecrackers_lv3_wood.png",
+      "approved": true,
+      "sha256": "534b839ccf997a80288040b3089dd68d2edef852507392fa5ed5952ed064da15",
+      "threshold": 0.76,
+      "masked": true
+    },
+    {
+      "name": "firecrackers_lv3_rockets",
+      "label": "Firecrackers",
+      "category": "defense",
+      "path": "firecrackers_lv3_rockets.png",
+      "approved": true,
+      "sha256": "e87c8ace378317372708f4e33873218f70e8bb2cd5c9d21281fe073e4eee1181",
+      "threshold": 0.76,
+      "masked": true
+    },
+    {
+      "name": "firecrackers_lv4_blue",
+      "label": "Firecrackers",
+      "category": "defense",
+      "path": "firecrackers_lv4_blue.png",
+      "approved": true,
+      "sha256": "2867a8a21d2f08b5732fa96c92a8968f42bd3cd414a6d189f0ce8a3d092b91f8",
+      "threshold": 0.76,
+      "masked": true
+    },
+    {
+      "name": "firecrackers_lv5_forest",
+      "label": "Firecrackers",
+      "category": "defense",
+      "path": "firecrackers_lv5_forest.png",
+      "approved": true,
+      "sha256": "e80afa55cb1d4ce3301f68f42b0f51f180eb961adfe93b167f19ff545bafaeb8",
+      "threshold": 0.76,
+      "masked": true
+    },
+    {
+      "name": "firecrackers_lv5_cave",
+      "label": "Firecrackers",
+      "category": "defense",
+      "path": "firecrackers_lv5_cave.png",
+      "approved": true,
+      "sha256": "2fdce8e311d644a349b1bcc31aa2428b9785a25ece44e971db3bc953bfa8368c",
+      "threshold": 0.76,
+      "masked": true
+    },
+    {
+      "name": "roaster_lv1_forest",
+      "label": "Roaster",
+      "category": "defense",
+      "path": "roaster_lv1_forest.png",
+      "approved": true,
+      "sha256": "453b61f504f661935de65f613868e8600b7285f4c9caea11da7f24b7a91c0fcc",
+      "threshold": 0.76,
+      "masked": true
+    },
+    {
+      "name": "roaster_lv1_cave",
+      "label": "Roaster",
+      "category": "defense",
+      "path": "roaster_lv1_cave.png",
+      "approved": true,
+      "sha256": "71c661e17abceb38205bf328e855fb4e26f02efddde86db03a8b3ad6028ac6e8",
+      "threshold": 0.76,
+      "masked": true
+    },
+    {
+      "name": "roaster_lv1_left",
+      "label": "Roaster",
+      "category": "defense",
+      "path": "roaster_lv1_left.png",
+      "approved": true,
+      "sha256": "ee325fe7529dbea53d39273b129b77c7089e241de1a2c9b066c709cd8ff70f1a",
+      "threshold": 0.76,
+      "masked": true
     }
   ],
   "reference_size": [

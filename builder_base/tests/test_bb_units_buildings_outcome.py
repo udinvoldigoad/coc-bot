@@ -170,7 +170,7 @@ BUILDING_CENTERS = {
     "bb_stage1_forest_002.png": {"BuilderHall": [(1294, 548)], "Crusher": [(592, 410)], "AirBombs": [(625, 652)], "MultiMortar": [(1373, 797)], "Roaster": [(1346, 272)], "Firecrackers": [(495, 484), (1100, 648)]},
     "bb_stage1_forest_003.png": {"BuilderHall": [(1202, 500)], "Crusher": [(1272, 527)], "AirBombs": [(1302, 426)], "Firecrackers": [(1025, 465), (1360, 505)], "MultiMortar": [(1100, 560)]},
     "bb_stage1_scouting_002.jpg": {"BuilderHall": [(1250, 678)], "Crusher": [(1330, 567)], "AirBombs": [(1153, 762)], "MultiMortar": [(1750, 442)], "Firecrackers": [(1245, 560), (1260, 775)]},
-    "bb_stage2_scouting_001.jpg": {"Crusher": [(1142, 567)]},
+    "bb_stage2_scouting_001.jpg": {"Crusher": [(1142, 567)], "Firecrackers": [(1421, 620), (1278, 326)], "Roaster": [(1210, 540)]},
 }
 
 

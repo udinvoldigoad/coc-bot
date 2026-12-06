@@ -277,3 +277,27 @@ def test_all_home_village_bases_have_zero_bb_building_false_positives(path):
     base = BBVision().analyze_base(read_image(path))
     assert base.town_hall is None
     assert base.defenses == []
+
+
+BB_PRO_LIVE_2_DIR = Path(os.environ.get(
+    "BB_PRO_LIVE_2_DIR",
+    "D:/Poject-2026/Clash-of-Clans-AutoPilot/debug_out/bb_pro_live_2/raw",
+))
+BB_PRO_LIVE_2_CLEAN = [
+    "bb_raw_20261206_035811_51ceb3ee_stage_1.png",
+    "bb_raw_20261206_040110_89723b91_stage_1.png",
+    "bb_raw_20261206_040242_3c13335b_stage_1.png",
+    "bb_raw_20261206_040435_67611266_stage_1.png",
+]
+
+
+@pytest.mark.skipif(not BB_PRO_LIVE_2_DIR.is_dir(), reason="Optional bb_pro_live_2 raw captures absent")
+@pytest.mark.parametrize("filename", BB_PRO_LIVE_2_CLEAN)
+def test_live_pro_2_clean_bases_detect_all_core_defenses(filename):
+    path = BB_PRO_LIVE_2_DIR / filename
+    if not path.is_file():
+        pytest.skip(f"Optional capture missing: {filename}")
+    base = BBVision().analyze_base(read_image(path))
+    assert base.zoom_ok is True
+    assert base.town_hall is not None and base.town_hall.label == "BuilderHall"
+    assert {"Crusher", "AirBombs", "MultiMortar", "Firecrackers"} <= {d.label for d in base.defenses}
