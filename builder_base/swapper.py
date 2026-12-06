@@ -59,6 +59,7 @@ BB_SWAP_MEMORY_BIAS = 0.15               # selisih skor rata-rata memori yang di
 TANKS = frozenset({"boxer_giant", "power_pekka"})
 GROUND_HEAVY_TARGETS = ("boxer_giant", "cannon_cart")
 AIR_HEAVY_TARGET = "baby_dragon"
+AIR_HEAVY_SOURCES = ("raged_barbarian", "sneaky_archer", "bomber")  # urutan prioritas swap ke udara
 _DPS_ROLES = frozenset({"ranged_dps", "air_dps", "swarm"})
 
 Style = Literal["air_heavy", "ground_heavy", "balanced"]
@@ -169,7 +170,16 @@ def _role(name: str) -> str | None:
 
 
 def plan_bb_swaps(base: BaseAnalysis, army: list[ArmySlot], *, stage: int = 1, memory: Any = None) -> SwapPlan:
-    """Rekomendasi swap camp troop Stage 1 (hero & Stage 2 tidak pernah di-swap)."""
+    """Rekomendasi swap camp troop Stage 1 (hero & Stage 2 tidak pernah di-swap), maks
+    `BB_SWAP_MAX_PER_BATTLE`. Hanya ke 7 troop popup terkalibrasi.
+
+    - air_heavy: tank ekstra (sisakan 1), raged_barbarian, sneaky_archer, bomber (kalau masih
+      ada tank) -> baby_dragon.
+    - ground_heavy: baby_dragon ekstra, beta_minion, sneaky_archer, raged_barbarian -> tank /
+      cannon_cart; tank >= 3 -> cannon_cart.
+    - balanced: tanpa tank -> DPS duplikat (atau raged_barbarian) jadi boxer_giant; bomber
+      duplikat -> cannon_cart/baby_dragon; semua tank -> cannon_cart + baby_dragon.
+    """
     profile = analyze_base_threats(base, memory)
     if stage != 1:
         return SwapPlan(profile, [], skipped_reason="stage_2_no_swap")
@@ -191,14 +201,19 @@ def plan_bb_swaps(base: BaseAnalysis, army: list[ArmySlot], *, stage: int = 1, m
         for i, n in reversed(camps):  # camp terakhir duluan, tank pertama dipertahankan
             if n == "boxer_giant" and tanks() > 1:
                 add(i, n, AIR_HEAVY_TARGET, why)
-        for i, n in camps:
-            if n == "sneaky_archer":
-                add(i, n, AIR_HEAVY_TARGET, why)
+        # Swarm (raged_barbarian) paling rapuh vs Crusher -> lalu sneaky_archer -> bomber
+        # (tembok tak relevan untuk udara; hanya kalau masih ada tank yang memimpin).
+        for weak in AIR_HEAVY_SOURCES:
+            for i, n in camps:
+                if n == weak and (weak != "bomber" or tanks() >= 1):
+                    add(i, n, AIR_HEAVY_TARGET, why)
     elif style == "ground_heavy":
         why = f"base anti-udara berat ({profile.reason}): perbanyak tank + cannon_cart"
         dragons = [i for i, n in camps if n == AIR_HEAVY_TARGET]
         minions = [i for i, n in camps if n == "beta_minion"]
-        cands = (dragons[1:] if len(dragons) >= 2 else []) + minions + [i for i, n in camps if n == "sneaky_archer"]
+        cands = ((dragons[1:] if len(dragons) >= 2 else []) + minions
+                 + [i for i, n in camps if n == "sneaky_archer"]
+                 + [i for i, n in camps if n == "raged_barbarian"])
         for i in cands:
             to = "boxer_giant" if tanks() == 0 else (
                 "cannon_cart" if "cannon_cart" not in names else "boxer_giant")
@@ -215,6 +230,16 @@ def plan_bb_swaps(base: BaseAnalysis, army: list[ArmySlot], *, stage: int = 1, m
             if counts.get(n, 0) >= 2 and _role(n) in _DPS_ROLES:
                 add(i, n, "boxer_giant", "army tanpa tank: camp DPS duplikat jadi boxer_giant")
                 break
+        if not swaps:
+            for i, n in reversed(camps):
+                if n == "raged_barbarian":
+                    add(i, n, "boxer_giant", "army tanpa tank: raged_barbarian (swarm rapuh) jadi boxer_giant")
+                    break
+    elif sum(1 for n in names if n == "bomber") >= 2:
+        why = "bomber duplikat: 1 camp wall breaker cukup, sisanya jadi DPS"
+        for i, n in reversed(camps):
+            if n == "bomber" and sum(1 for m in names if m == "bomber") > 1:
+                add(i, n, "cannon_cart" if "cannon_cart" not in names else AIR_HEAVY_TARGET, why)
     elif tanks() >= 3 and sum(1 for n in names if _role(n) in _DPS_ROLES) == 0:
         why = f"army terlalu penuh tank ({tanks()}/{len(camps)}): tambah cannon_cart + {AIR_HEAVY_TARGET}"
         for i, n in reversed(camps):
