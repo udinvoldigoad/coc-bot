@@ -673,3 +673,167 @@ def test_cli_loop_keyboard_interrupt_returns_130(monkeypatch):
     monkeypatch.setattr(bbp, "build_bb_pipeline", Mock(return_value=bbp.BBPipeline(*[Mock()] * 4)))
     monkeypatch.setattr(bbp, "run_bb_once", Mock(side_effect=KeyboardInterrupt))
     assert app.main(["--mode", "builder", "--loop"]) == 130
+
+
+# ---------- T59: banner notifikasi Android, zoom resilience, warning katalog sekali ----------
+
+from builder_base import notification_guard as ng  # noqa: E402
+from core.contracts import BBox  # noqa: E402
+from device.adb import ZoomOutUnavailableError  # noqa: E402
+from device.config import ZOOM_OUT_RETRY_SETTLE_S  # noqa: E402
+
+BANNER_BOX = BBox(140, 95, 2230, 310)
+
+
+class RecordingClock(FakeClock):
+    def __init__(self):
+        super().__init__()
+        self.sleeps = []
+
+    def sleep(self, seconds):
+        self.sleeps.append(seconds)
+        super().sleep(seconds)
+
+
+def banner_on_calls(monkeypatch, *hits):
+    """Deteksi banner (mock) True pada panggilan ke-n (1-based) saja; frame tetap fixture asli."""
+    calls = {"n": 0}
+
+    def detect(frame, profile=None):
+        calls["n"] += 1
+        return BANNER_BOX if calls["n"] in hits else None
+
+    monkeypatch.setattr(ng, "detect_heads_up_banner", detect)
+    return calls
+
+
+def test_no_banner_summary_fields(frame, real_vision, tmp_path):
+    device = FakeDevice([frame])
+    result = run(device, real_vision, tmp_path)
+    data = summary_of(result)
+    assert data["banner_detected"] is False and data["banner_cleared"] is False
+    assert data["notification_banner"] == []
+    assert device.swipes == []
+
+
+def test_dry_run_banner_only_warns_no_device_action(frame, real_vision, tmp_path, monkeypatch, caplog):
+    banner_on_calls(monkeypatch, 1)
+    device = FakeDevice([frame])
+    with caplog.at_level(logging.WARNING):
+        result = run(device, real_vision, tmp_path)
+    assert result.status == "completed"
+    assert device.swipes == [] and not device.taps
+    assert device_calls(device) == ["screenshot"]
+    assert ng.DRY_RUN_MESSAGE in caplog.text
+    data = summary_of(result)
+    assert data["banner_detected"] is True and data["banner_cleared"] is False
+    assert data["notification_banner"][0]["stage"] == "stage_1"
+    assert data["notification_banner"][0]["attempts"] == 0
+
+
+def test_live_banner_swiped_away_before_stage_1_analysis(frame, real_vision, tmp_path, monkeypatch):
+    banner_on_calls(monkeypatch, 1)
+    device = FakeDevice([frame])
+    detector = ScriptedDetector(["bb_scouting"] * 200 + ["bb_result"])
+    clock = RecordingClock()
+    result = run(device, real_vision, tmp_path, clock=clock, dry_run=False,
+                 screen_detector=detector, max_stage=1)
+    assert (result.status, result.stages_played) == ("completed", 1)
+    cx, cy, _, ey = ng.swipe_dismiss_points(BANNER_BOX)
+    assert device.swipes == [(cx, cy, cx, ey, ng.BANNER_SWIPE_DURATION_MS)]
+    assert device_calls(device)[:3] == ["screenshot", "swipe", "screenshot"]
+    assert clock.sleeps[0] == ng.BANNER_SETTLE_S
+    data = summary_of(result)
+    assert data["banner_detected"] is True and data["banner_cleared"] is True
+    assert data["notification_banner"] == [
+        {"stage": "stage_1", "detected": True, "cleared": True, "attempts": 1,
+         "bbox": [140, 95, 2230, 310]}]
+
+
+def test_live_banner_on_stage_2_is_cleared_before_stage_2_analysis(frame, real_vision, tmp_path,
+                                                                    monkeypatch):
+    banner_on_calls(monkeypatch, 2)  # panggilan 1 = Stage 1 (bersih), 2 = Stage 2 (banner)
+    device = FakeDevice([frame])
+    states = (["bb_home", "bb_attack_menu", "unknown"] + ["bb_scouting"] * 2
+              + ["bb_stage_2_scouting"] * 2 + ["bb_stage_2_scouting"] * 3
+              + ["bb_result"] * 2 + ["bb_result", "bb_home"])
+    result = run(device, real_vision, tmp_path, dry_run=False, auto_nav=True,
+                 screen_detector=ScriptedDetector(states))
+    assert (result.status, result.stages_played) == ("completed", 2)
+    cx, cy, _, ey = ng.swipe_dismiss_points(BANNER_BOX)
+    assert device.swipes == [(cx, cy, cx, ey, ng.BANNER_SWIPE_DURATION_MS)]
+    data = summary_of(result)
+    assert [e["stage"] for e in data["notification_banner"]] == ["stage_2"]
+    assert data["banner_cleared"] is True
+
+
+def test_zoom_out_unavailable_is_fail_fast_without_settle(frame, real_vision, tmp_path, capsys):
+    device = FakeDevice([frame])
+    calls = []
+
+    def unavailable():
+        calls.append(1)
+        raise ZoomOutUnavailableError("Koneksi uiautomator2 gagal")
+
+    device.zoom_out = unavailable  # type: ignore[method-assign]
+    clock = RecordingClock()
+    result = run(device, zoomed_vision(frame, real_vision), tmp_path, clock=clock, dry_run=False,
+                 screen_detector=ScriptedDetector(["bb_scouting"]))
+    assert (result.status, result.exit_code) == ("zoom_required", 1)
+    assert len(calls) == 1 and clock.sleeps == []
+    assert summary_of(result)["zoom_out_attempts"] == 1
+    assert bbp.ZOOM_MESSAGE in capsys.readouterr().out
+    assert not device.taps and device.swipes == []
+
+
+def test_zoom_out_transient_error_settles_then_gives_up_after_two(frame, real_vision, tmp_path, capsys):
+    device = FakeDevice([frame])
+    calls = []
+
+    def flaky():
+        calls.append(1)
+        raise RuntimeError("Gesture pinch-in gagal: jsonrpc")
+
+    device.zoom_out = flaky  # type: ignore[method-assign]
+    clock = RecordingClock()
+    result = run(device, zoomed_vision(frame, real_vision), tmp_path, clock=clock, dry_run=False,
+                 screen_detector=ScriptedDetector(["bb_scouting"]))
+    assert (result.status, result.exit_code) == ("zoom_required", 1)
+    assert len(calls) == bbp.MAX_ZOOM_OUT_RETRIES == 2
+    assert clock.sleeps == [ZOOM_OUT_RETRY_SETTLE_S]  # jeda hanya di antara percobaan
+    assert "Silakan zoom out manual di game sebelum analisis ulang." in capsys.readouterr().out
+
+
+def test_catalog_warning_logged_once_at_start_across_loop(frame, monkeypatch, tmp_path, caplog):
+    import device as device_module
+    import strategy.llm as llm_module
+    from builder_base import catalog
+
+    monkeypatch.setattr(catalog, "_warned_unverified", False)
+    monkeypatch.setattr(bbp, "_catalog_status_logged", False)
+    monkeypatch.setattr(llm_module, "make_openai_llm", Mock(side_effect=RuntimeError("env belum diisi")))
+    monkeypatch.setattr(llm_module, "resolve_timeout", lambda: 3)
+    fake = FakeDevice([frame])
+    monkeypatch.setattr(device_module, "ADBDevice", lambda serial=None: fake)
+    monkeypatch.setattr(app.config, "LOOP_DELAY_S", 0)
+    with caplog.at_level(logging.INFO):
+        code = app.main(["--mode", "builder", "--loop", "--debug-out", str(tmp_path)], max_cycles=3)
+    assert code == 0
+    assert len(list(tmp_path.glob("bb_cycle_*.json"))) == 3
+    messages = [r.getMessage() for r in caplog.records]
+    warned = [i for i, m in enumerate(messages) if "belum diverifikasi live" in m]
+    cycles = [i for i, m in enumerate(messages) if m.startswith("BB cycle status=")]
+    assert len(warned) == 1 and len(cycles) == 3
+    assert warned[0] < cycles[0]  # dicatat saat start, bukan di tengah siklus
+
+
+def test_log_bb_catalog_status_once_is_idempotent(monkeypatch, caplog):
+    from builder_base import catalog
+
+    monkeypatch.setattr(catalog, "_warned_unverified", False)
+    monkeypatch.setattr(bbp, "_catalog_status_logged", False)
+    with caplog.at_level(logging.WARNING):
+        for _ in range(3):
+            bbp.log_bb_catalog_status_once()
+        catalog.lookup_bb_unit("barbarian")
+    assert sum("belum diverifikasi live" in r.getMessage() for r in caplog.records) == 1

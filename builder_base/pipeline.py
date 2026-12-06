@@ -4,7 +4,9 @@ Urutan satu siklus (``run_bb_once``):
 
 1. Gerbang keamanan SEBELUM menyentuh device (detektor auto-nav / detektor layar hasil).
 2. Navigasi opsional ``BB_HOME -> BB_MATCHING -> STAGE_1_SCOUTING`` (``auto_nav``).
-3. Stage 1: screenshot, cek portrait, ``analyze_base`` (+ zoom_out otomatis hanya live),
+3. Stage 1: screenshot, cek portrait, guard banner notifikasi Android (``notification_guard``;
+   dry-run hanya log, live swipe-dismiss ke atas), ``analyze_base`` (+ zoom_out otomatis
+   hanya live, maks ``MAX_ZOOM_OUT_RETRIES``; uiautomator2 tidak tersedia = fail-fast),
    ``detect_army`` (tanpa slot ready = bukan layar scouting, 0 tap), rekomendasi swap troop
    (``swapper``; dry-run / belum dikalibrasi = 0 tap), plan, execute.
    Builder Base tidak punya loot filter / tombol Next: lawan yang didapat selalu diserang.
@@ -30,11 +32,15 @@ from uuid import uuid4
 
 import app_config
 from core.contracts import BattlePlan, Device
+from device.adb import is_zoom_fail_fast
+from device.config import ZOOM_OUT_RETRY_SETTLE_S
 
-from .config import BB_STAGE_WAIT_TIMEOUT_S
+from . import catalog as bb_catalog
+from .config import BB_DATA_VERIFIED_LIVE, BB_STAGE_WAIT_TIMEOUT_S
 from .contracts import BBBattleContext
 from .executor import BBExecutor
 from .navigation import bb_navigate_to_scouting, bb_tap_return_home
+from .notification_guard import guard_heads_up_banner
 from .screen_state import BBScreenStateDetector
 from .state_machine import BBBattleStateMachine, BBBotState, wait_stage_outcome
 from .strategy import BBStrategy
@@ -74,6 +80,25 @@ BB_CAPTURE_WAIT_S = 120.0
 BB_CAPTURE_SUBDIR = "bb_results"
 BB_STOP_STATES_STAGE_1 = frozenset(("bb_result", "bb_stage_2_scouting"))
 BB_STOP_STATES_STAGE_2 = frozenset(("bb_result",))
+
+_catalog_status_logged = False
+
+
+def log_bb_catalog_status_once() -> None:
+    """Warning katalog BB belum diverifikasi live: SEKALI per proses, saat start.
+
+    Memicu warning katalog sekarang (bukan di tengah siklus pertama) dan menandai
+    flag katalog, sehingga lookup di siklus ``--loop`` berikutnya tidak log ulang.
+    """
+    global _catalog_status_logged
+    if _catalog_status_logged:
+        return
+    _catalog_status_logged = True
+    if BB_DATA_VERIFIED_LIVE:
+        return
+    warn = getattr(bb_catalog, "_warn_unverified", None)
+    if callable(warn):
+        warn()
 
 
 @dataclass
@@ -269,6 +294,7 @@ def run_bb_once(
     outcome_info: dict | None = None
     memory_recorded = 0
     stage_1_swaps: dict | None = None
+    banner_events: list[dict] = []
     # Frame hasil BB sudah ada dari wait_stage_outcome: membaca hasil tidak butuh screenshot.
     reader = outcome_reader if outcome_reader is not None else read_battle_outcome
     attack_started = started
@@ -304,6 +330,10 @@ def run_bb_once(
                 break
             except RuntimeError as exc:
                 logger.warning("BB zoom_out otomatis gagal (percobaan %d): %s", attempts, exc)
+                if is_zoom_fail_fast(exc):
+                    break  # uiautomator2 tidak tersedia: jangan ulang
+                if attempts < MAX_ZOOM_OUT_RETRIES and ZOOM_OUT_RETRY_SETTLE_S > 0:
+                    sleep(ZOOM_OUT_RETRY_SETTLE_S)
                 continue
             image = timed(f"{key}_screenshot", device.screenshot)
             setattr(frames, key, image.copy())
@@ -311,6 +341,16 @@ def run_bb_once(
                 return None, image
             base = timed(f"{key}_analyze_base", lambda: vision.analyze_base(image))
         return base, image
+
+    def clear_banner(image, key: str):
+        """Guard banner heads-up Android sebelum analisis; dry-run = 0 aksi device."""
+        guard = guard_heads_up_banner(device, image, dry_run=dry_run, sleep=sleep)
+        if guard.detected:
+            banner_events.append({"stage": key, **guard.to_dict()})
+        if guard.frame is not image and guard.frame is not None:
+            setattr(frames, key, guard.frame.copy())
+            return guard.frame
+        return image
 
     def record_plan(plan: BattlePlan, stage: int, base, army) -> None:
         reason = getattr(strategy, "last_fallback_reason", None)
@@ -428,6 +468,9 @@ def run_bb_once(
         frames.stage_1 = image.copy()
         if _is_portrait(image):
             return stop("portrait", message=PORTRAIT_MESSAGE)
+        image = clear_banner(image, "stage_1")
+        if _is_portrait(image):
+            return stop("portrait", message=PORTRAIT_MESSAGE)
         base1, image = analyze_with_zoom(image, "stage_1")
         if base1 is None:
             return stop("portrait", message=PORTRAIT_MESSAGE)
@@ -489,6 +532,10 @@ def run_bb_once(
             machine.transition(BBBotState.STAGE_2_SCOUTING, "layar scouting Stage 2 terdeteksi")
             stage2_frame = outcome_frame
             frames.stage_2 = stage2_frame.copy()
+            stage2_frame = clear_banner(stage2_frame, "stage_2")
+            if _is_portrait(stage2_frame):
+                machine.abort("portrait saat Stage 2")
+                return stop("portrait", message=PORTRAIT_MESSAGE)
             base2, stage2_frame = analyze_with_zoom(stage2_frame, "stage_2")
             if base2 is None:
                 machine.abort("portrait saat Stage 2")
@@ -585,6 +632,9 @@ def run_bb_once(
             "stage_2_action_count": len(result.stage_2_plan.actions) if result.stage_2_plan else 0,
             "stage_2_actions": _action_log(result.stage_2_plan),
             "zoom_out_attempts": zoom_out_attempts,
+            "banner_detected": bool(banner_events),
+            "banner_cleared": any(event["cleared"] for event in banner_events),
+            "notification_banner": banner_events,
             "auto_nav": auto_nav,
             "nav_taps": nav_taps,
             "nav_last_state": nav_last_state,
@@ -609,6 +659,7 @@ def build_bb_pipeline(args) -> BBPipeline:
     from device import ADBDevice
     from strategy.llm import make_openai_llm, resolve_timeout
 
+    log_bb_catalog_status_once()
     timeout = resolve_timeout()
     client = None
     failure = None

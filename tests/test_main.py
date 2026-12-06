@@ -1388,3 +1388,94 @@ def test_timing_report_excludes_interrupted_and_error_pipeline_stages(tmp_path, 
     for stage in app.config.TIMING_PIPELINE_STAGES:
         assert stage not in rows
     assert rows["total"] == ["2", "1.500000", "1.500000"]
+
+
+# ---------- T59: banner notifikasi Android & zoom fail-fast (Home Village) ----------
+
+def _banner_once(monkeypatch, box):
+    from builder_base import notification_guard as ng
+
+    calls = {"n": 0}
+
+    def detect(frame, profile=None):
+        calls["n"] += 1
+        return box if calls["n"] == 1 else None
+
+    monkeypatch.setattr(ng, "detect_heads_up_banner", detect)
+    return ng
+
+
+def test_hv_no_banner_summary_fields(tmp_path):
+    device = ReplayDevice()
+    result = app.run_once(device, FakeVision(), FakeStrategy(), FakeExecutor(), debug_out=tmp_path)
+    summary = json.loads(result.summary_path.read_text())
+    assert summary["banner_detected"] is False and summary["banner_cleared"] is False
+    assert summary["notification_banner"] is None
+    assert device.swipes == []
+
+
+def test_hv_dry_run_banner_only_warns(tmp_path, monkeypatch, caplog):
+    from core.contracts import BBox
+
+    ng = _banner_once(monkeypatch, BBox(140, 95, 2230, 310))
+    device = ReplayDevice()
+    with caplog.at_level(logging.WARNING):
+        result = app.run_once(device, FakeVision(), FakeStrategy(), FakeExecutor(), debug_out=tmp_path)
+    assert result.status == "completed"
+    assert device.swipes == [] and device.taps == []
+    assert device.screenshot_calls == 1
+    assert ng.DRY_RUN_MESSAGE in caplog.text
+    summary = json.loads(result.summary_path.read_text())
+    assert summary["banner_detected"] is True and summary["banner_cleared"] is False
+
+
+def test_hv_live_banner_swiped_before_analysis(tmp_path, monkeypatch):
+    from core.contracts import BBox
+
+    box = BBox(140, 95, 2230, 310)
+    ng = _banner_once(monkeypatch, box)
+    device, executor = ReplayDevice(), FakeExecutor()
+    vision = FakeVision()
+    sleeps = []
+    result = app.run_once(device, vision, FakeStrategy(), executor, dry_run=False,
+                          debug_out=tmp_path, result_detector=live_detector(),
+                          sleep=sleeps.append, clock=lambda: 0.0)
+    assert result.status == "completed"
+    cx, cy, _, ey = ng.swipe_dismiss_points(box)
+    assert device.swipes == [((cx, cy), (cx, ey), ng.BANNER_SWIPE_DURATION_MS)]
+    assert sleeps[0] == ng.BANNER_SETTLE_S
+    # 1 awal + 1 setelah swipe-dismiss + 1 poll layar hasil.
+    assert device.screenshot_calls == 3
+    assert len(vision.analyzed) == 1
+    summary = json.loads(result.summary_path.read_text())
+    assert summary["banner_detected"] is True and summary["banner_cleared"] is True
+    assert summary["notification_banner"]["attempts"] == 1
+
+
+def test_hv_zoom_out_unavailable_is_fail_fast(tmp_path, capsys):
+    from device.adb import ZoomOutUnavailableError
+
+    device, executor = ReplayDevice(), FakeExecutor()
+    device.zoom_out = Mock(side_effect=ZoomOutUnavailableError("Koneksi uiautomator2 gagal"))
+    sleeps = []
+    result = app.run_once(device, FakeVision(sample_base(zoom_ok=False)), FakeStrategy(), executor,
+                          dry_run=False, debug_out=tmp_path, result_detector=live_detector(),
+                          sleep=sleeps.append)
+    assert result.status == "zoom_required"
+    assert device.zoom_out.call_count == 1 and sleeps == []
+    assert "Silakan zoom out manual di game sebelum analisis ulang." in capsys.readouterr().out
+    assert json.loads(result.summary_path.read_text())["zoom_out_attempts"] == 1
+
+
+def test_hv_zoom_out_transient_error_settles_between_attempts(tmp_path):
+    from device.config import ZOOM_OUT_RETRY_SETTLE_S
+
+    device, executor = ReplayDevice(), FakeExecutor()
+    device.zoom_out = Mock(side_effect=RuntimeError("Gesture pinch-in gagal"))
+    sleeps = []
+    result = app.run_once(device, FakeVision(sample_base(zoom_ok=False)), FakeStrategy(), executor,
+                          dry_run=False, debug_out=tmp_path, result_detector=live_detector(),
+                          sleep=sleeps.append)
+    assert result.status == "zoom_required"
+    assert device.zoom_out.call_count == app.config.MAX_ZOOM_OUT_RETRIES == 2
+    assert sleeps == [ZOOM_OUT_RETRY_SETTLE_S]
