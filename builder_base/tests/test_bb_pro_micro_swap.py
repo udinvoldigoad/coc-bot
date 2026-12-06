@@ -7,6 +7,7 @@ from dataclasses import replace
 import hashlib
 import json
 import logging
+import math
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -19,8 +20,9 @@ from builder_base import pipeline as bbp
 from builder_base import swapper as sw
 from builder_base.contracts import BBBattleContext
 from builder_base.executor import BBExecutor, _is_slot_card_alive
-from builder_base.strategy import (BB_CC_MORTAR_HOLD_MS, BB_CC_WHEELS_ROLL_MS, BB_MICRO_AFTER_LAST_DEPLOY_MS,
-                                   BBStrategy, bb_push_sides, bb_rule_based_plan, build_bb_payload,
+from builder_base.strategy import (BB_BABY_DRAGON_CAMP_GAP_REF, BB_CC_MORTAR_HOLD_MS, BB_CC_WHEELS_ROLL_MS,
+                                   BB_MICRO_AFTER_LAST_DEPLOY_MS, BBStrategy, bb_push_sides, bb_rule_based_plan,
+                                   bb_split_camp_points, bb_spread_targets, build_bb_payload,
                                    cannon_cart_toggle_times, parse_bb_plan, pick_pro_side)
 from builder_base.swapper import (BaseThreatProfile, SwapPlan, TroopSwapAction, analyze_base_threats,
                                   execute_bb_swaps, plan_bb_swaps, swap_button_pos)
@@ -542,3 +544,148 @@ def test_pipeline_real_plan_swaps_recorded(bb_frame, tmp_path):
     swaps = _summary(result)["stage_1_swaps"]
     assert set(swaps) == {"profile", "swaps", "executed", "skipped_reason"}
     assert swaps["executed"] is False
+
+
+# ---------- T57: sebar lintas-camp baby_dragon (Tantrum always-on) ----------
+
+CAMP_ARMY = [
+    ("boxer_giant", "troop", 1),
+    ("battle_machine", "hero", 1),
+    ("cannon_cart", "troop", 1),
+    ("baby_dragon", "troop", 1),
+    ("baby_dragon_2", "troop", 1),
+]
+
+
+def _camp_points(plan: BattlePlan) -> dict[str, list[tuple[int, int]]]:
+    out: dict[str, list[tuple[int, int]]] = {}
+    for a in deploys(plan):
+        if a.unit.startswith("baby_dragon"):
+            out.setdefault(a.unit, []).append(a.pos)
+    return out
+
+
+def _min_camp_gap(points: dict[str, list[tuple[int, int]]]) -> float:
+    camps = list(points.values())
+    return min(math.dist(p, q) for i, a in enumerate(camps) for b in camps[i + 1:] for p in a for q in b)
+
+
+def _assert_micro_ok(plan: BattlePlan, base, army) -> None:
+    check_plan_invariants(plan, base, army)
+    assert_no_ability_in_bursts(plan)
+    last = max(a.t_ms for a in deploys(plan))
+    for a in abilities(plan):
+        if a.unit != "battle_machine":
+            assert a.t_ms >= last + BB_MICRO_AFTER_LAST_DEPLOY_MS, a
+
+
+@pytest.mark.parametrize("stage", [1, 2])
+def test_rule_based_baby_dragon_camps_spread_end_to_end(stage):
+    """bb_pro_live_2: baby_dragon + baby_dragon_2 (count=1) jatuh di 1 pixel -> Tantrum mati."""
+    base, army = synergy_base(), bb_army(CAMP_ARMY)
+    plan = bb_rule_based_plan(base, army, stage=stage)
+    pts = _camp_points(plan)
+    assert set(pts) == {"baby_dragon", "baby_dragon_2"}
+    sides = {side_of(a) for a in deploys(plan) if a.unit.startswith("baby_dragon")}
+    assert len(sides) == 1
+    assert _min_camp_gap(pts) >= BB_BABY_DRAGON_CAMP_GAP_REF * ScreenProfile(base.screen_size).scale
+    _assert_micro_ok(plan, base, army)
+    assert_even_cannon_cycle(plan, 4)
+    assert len(abilities(plan, "baby_dragon")) == 1 and len(abilities(plan, "baby_dragon_2")) == 1
+
+
+@pytest.mark.parametrize("stage", [1, 2])
+def test_llm_baby_dragon_camps_same_side_respread(stage):
+    base, army = synergy_base(), bb_army(CAMP_ARMY)
+    llm = MockLLM(pj([
+        {"t_ms": 0, "type": "deploy", "unit": "boxer_giant", "side": "BR", "count": 1},
+        {"t_ms": 400, "type": "deploy", "unit": "battle_machine", "side": "BR"},
+        {"t_ms": 800, "type": "deploy", "unit": "cannon_cart", "side": "BR", "count": 1},
+        {"t_ms": 1200, "type": "deploy", "unit": "baby_dragon", "side": "TR", "count": 1},
+        {"t_ms": 1600, "type": "deploy", "unit": "baby_dragon_2", "side": "TR", "count": 1},
+        {"t_ms": 6000, "type": "hero_ability", "unit": "cannon_cart"},
+    ]))
+    plan = BBStrategy(llm=llm).plan_stage(base, army, stage=stage)
+    pts = _camp_points(plan)
+    assert set(pts) == {"baby_dragon", "baby_dragon_2"}
+    assert pts["baby_dragon"] != pts["baby_dragon_2"]
+    assert _min_camp_gap(pts) >= BB_BABY_DRAGON_CAMP_GAP_REF * ScreenProfile(base.screen_size).scale
+    _assert_micro_ok(plan, base, army)
+    assert_even_cannon_cycle(plan, 4)
+
+
+def test_three_baby_dragon_camps_distinct_spawn_points():
+    base = bb_base()
+    army = bb_army([("baby_dragon", "troop", 1), ("baby_dragon_2", "troop", 1), ("baby_dragon_3", "troop", 1)])
+    ordered = side_spawns_sorted(usable_spawn_points(base, army), Side.TOP_LEFT)
+    split = bb_split_camp_points(ordered, [(s.name, s.count) for s in army], base, army)
+    anchors = [pairs[0][0].pos for pairs in split]
+    assert anchors == [ordered[0].pos, ordered[len(ordered) // 2].pos, ordered[-1].pos]
+    plan = bb_rule_based_plan(base, army)
+    got = [p for ps in _camp_points(plan).values() for p in ps]
+    assert len(got) == 3 and len(set(got)) == 3
+    check_plan_invariants(plan, base, army)
+
+
+def test_baby_dragon_camps_more_than_spawns_get_distinct_line_points():
+    base = bb_base()
+    army = bb_army([("baby_dragon", "troop", 1), ("baby_dragon_2", "troop", 1), ("baby_dragon_3", "troop", 1)])
+    ordered = side_spawns_sorted(usable_spawn_points(base, army), Side.TOP_LEFT)[:2]
+    split = bb_split_camp_points(ordered, [(s.name, s.count) for s in army], base, army)
+    pts = [pairs[0][0].pos for pairs in split]
+    assert len(set(pts)) == 3 and all(n == 1 for pairs in split for _, n in pairs)
+
+
+def test_single_baby_dragon_camp_unchanged():
+    base, army = bb_base(), bb_army([("baby_dragon", "troop", 4)])
+    ordered = side_spawns_sorted(usable_spawn_points(base, army), Side.TOP_LEFT)
+    assert bb_split_camp_points(ordered, [("baby_dragon", 4)], base, army) == [
+        bb_spread_targets(ordered, 4, base, army, unit="baby_dragon")]
+
+
+# ---------- T57: swapper memakai 7 troop terkalibrasi ----------
+
+CALIBRATED_UNITS = {"raged_barbarian", "sneaky_archer", "boxer_giant", "beta_minion", "bomber",
+                    "baby_dragon", "cannon_cart"}
+
+
+def _assert_swap_rules(plan: SwapPlan, army) -> None:
+    assert len(plan.swaps) <= sw.BB_SWAP_MAX_PER_BATTLE
+    assert len({s.slot_index for s in plan.swaps}) == len(plan.swaps)
+    for s in plan.swaps:
+        assert army[s.slot_index].kind == "troop" and s.to_unit in CALIBRATED_UNITS
+
+
+def test_air_heavy_swaps_raged_barbarian_first_then_bomber_with_tank():
+    base = bb_base([det("Crusher", 800, 400), det("DoubleCannon", 1500, 300), det("MultiMortar", 1500, 700)])
+    army = _slots([("battle_machine", "hero", 1), ("boxer_giant", "troop", 1), ("bomber", "troop", 2),
+                   ("raged_barbarian", "troop", 4), ("beta_minion", "troop", 6)])
+    plan = plan_bb_swaps(base, army)
+    _assert_swap_rules(plan, army)
+    assert [(s.slot_index, s.from_unit, s.to_unit) for s in plan.swaps] == [
+        (3, "raged_barbarian", "baby_dragon"), (2, "bomber", "baby_dragon")]
+    no_tank = _slots([("bomber", "troop", 2), ("beta_minion", "troop", 6)])
+    assert plan_bb_swaps(base, no_tank).swaps == []  # bomber tetap: tidak ada tank pemimpin
+
+
+def test_ground_heavy_swaps_beta_minion_and_raged_barbarian():
+    base = bb_base([det("AirBombs", 800, 400), det("Firecrackers", 1500, 300), det("Roaster", 1500, 700)])
+    army = _slots([("battle_copter", "hero", 1), ("bomber", "troop", 2), ("beta_minion", "troop", 6),
+                   ("raged_barbarian", "troop", 4)])
+    plan = plan_bb_swaps(base, army)
+    _assert_swap_rules(plan, army)
+    assert [(s.slot_index, s.from_unit, s.to_unit) for s in plan.swaps] == [
+        (2, "beta_minion", "boxer_giant"), (3, "raged_barbarian", "cannon_cart")]
+
+
+def test_balanced_no_tank_raged_barbarian_becomes_boxer_and_duplicate_bomber():
+    base = bb_base([det("Cannon", 800, 400), det("ArcherTower", 1500, 300)])
+    army = _slots([("raged_barbarian", "troop", 4), ("beta_minion", "troop", 6), ("bomber", "troop", 2)])
+    plan = plan_bb_swaps(base, army)
+    _assert_swap_rules(plan, army)
+    assert [(s.slot_index, s.to_unit) for s in plan.swaps] == [(0, "boxer_giant")]
+    bombers = _slots([("boxer_giant", "troop", 1), ("bomber", "troop", 2), ("bomber", "troop", 2)])
+    plan = plan_bb_swaps(base, bombers)
+    _assert_swap_rules(plan, bombers)
+    assert [(s.slot_index, s.to_unit) for s in plan.swaps] == [(2, "cannon_cart")]
+    assert plan_bb_swaps(base, bombers, stage=2).swaps == []

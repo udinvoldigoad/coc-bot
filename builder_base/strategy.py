@@ -45,7 +45,7 @@ from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 from dataclasses import dataclass, replace
 from typing import Any, Callable
 
-from core.contracts import Action, ArmySlot, BaseAnalysis, BattlePlan, Point, Side, SpawnPoint
+from core.contracts import Action, ArmySlot, BaseAnalysis, BattlePlan, Point, ScreenProfile, Side, SpawnPoint
 from strategy.geometry import (SIDE_ABBR, centroid, core_target, line_points, parse_side,
                                side_spawns_sorted, spread_deploy, spread_window, usable_spawn_points)
 from strategy.hud import SafeZone
@@ -76,6 +76,7 @@ BB_CC_TOGGLES = 4                        # genap: selalu berakhir di Wheels
 BB_CC_FAST_TOGGLES = 2
 BB_AIR_FLANK_NONADJ_PENALTY = 2.0        # flank udara: sisi tidak bertetangga dengan ground
 BB_AIR_FLANK_SAME_SIDE_PENALTY = 1.0     # flank udara = sisi ground (boleh, tapi kurang disukai)
+BB_BABY_DRAGON_CAMP_GAP_REF = 250        # jarak min antar-camp baby_dragon satu sisi (px referensi)
 _CLOSED_THINK_RE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
 _UNCLOSED_THINK_RE = re.compile(r"<think>.*$", re.DOTALL | re.IGNORECASE)
 
@@ -130,6 +131,54 @@ def bb_spread_targets(ordered: list[SpawnPoint], count: int, base: BaseAnalysis,
     if len(ordered) >= k:
         return spread_deploy(spread_window(ordered, count, anchor, max_points=config.BB_SPREAD_MAX_POINTS), count)
     return spread_deploy([SpawnPoint(-1, p, side) for p in line_points(ordered, k, base, army)], count)
+
+
+def bb_camp_gap_px(base: BaseAnalysis) -> float:
+    """Jarak minimum antar-camp baby_dragon (Tantrum) di layar ini: 250 * profile.scale."""
+    return BB_BABY_DRAGON_CAMP_GAP_REF * ScreenProfile(base.screen_size).scale
+
+
+def bb_split_camp_points(ordered: list[SpawnPoint], camps: list[tuple[str, int]], base: BaseAnalysis,
+                         army: list[ArmySlot]) -> list[list[tuple[SpawnPoint, int]]]:
+    """Sebar >= 2 camp (unit, count) di SATU sisi dari ujung ke ujung, satu segmen per camp.
+
+    Dipakai untuk camp `baby_dragon`, `baby_dragon_2`, ...: tiap camp count=1 dulu jatuh di
+    titik tengah sisi yang SAMA (Tantrum mati, 1 splash Air Bombs membunuh semua). Sekarang
+    jangkar camp ke-i = indeks merata sepanjang `ordered` (ujung ke ujung, titik berbeda selama
+    len(ordered) >= jumlah camp); count > 1 disebar di dalam segmen camp itu. Spawn kurang ->
+    titik sintetis berbeda di garis sisi (`line_points`).
+    """
+    n = len(camps)
+    if not ordered or n == 0:
+        return [[] for _ in camps]
+    if n == 1:
+        unit, count = camps[0]
+        return [bb_spread_targets(ordered, count, base, army, unit=unit)]
+    side, length = ordered[0].side, len(ordered)
+    if length < n:
+        pts = line_points(ordered, n, base, army)
+        if len(pts) < n:
+            pts = (pts * n)[:n] if pts else [ordered[0].pos] * n
+        return [[(SpawnPoint(-1, pts[i], side), count)] for i, (_, count) in enumerate(camps)]
+    idx = [round(i * (length - 1) / (n - 1)) for i in range(n)]
+    bounds = [0] + [(idx[i] + idx[i + 1] + 1) // 2 for i in range(n - 1)] + [length]
+    out: list[list[tuple[SpawnPoint, int]]] = []
+    for i, (unit, count) in enumerate(camps):
+        if count <= 1:
+            out.append([(ordered[idx[i]], max(1, count))])
+            continue
+        seg = ordered[bounds[i]:bounds[i + 1]] or [ordered[idx[i]]]
+        out.append(bb_spread_targets(seg, count, base, army, unit=unit))
+    gap = bb_camp_gap_px(base)
+    anchors = [ordered[j].pos for j in idx]
+    if min(math.dist(a, b) for a, b in zip(anchors, anchors[1:])) < gap:
+        log.info("baby_dragon: sisi %s terlalu pendek untuk jarak %.0f px antar-camp, dipakai ujung ke ujung",
+                 SIDE_ABBR[side], gap)
+    return out
+
+
+def _is_baby_dragon(unit: str | None) -> bool:
+    return _unit_name(unit) == "baby_dragon"
 
 
 # ---------- Pemilihan sisi ----------
@@ -580,17 +629,32 @@ def bb_rule_based_plan(base: BaseAnalysis, army: list[ArmySlot], ctx: BBBattleCo
     step = config.BB_FAST_STEP_MS if ctx.fast_deploy else config.BB_RULE_STEP_MS
     flank_ordered = side_spawns_sorted(spawns, flank) if flank is not None else []
 
+    def placement(slot: ArmySlot) -> tuple[bool, Side, list[SpawnPoint]]:
+        on_flank = flank is not None and _is_air_unit(slot.name)
+        return (on_flank, flank, flank_ordered) if on_flank else (on_flank, side, ordered)
+
+    # Camp baby_dragon (baby_dragon, baby_dragon_2, ...) satu sisi: ujung ke ujung, bukan 1 titik.
+    camp_pairs: dict[int, list[tuple[SpawnPoint, int]]] = {}
+    by_side: dict[Side, list[int]] = {}
+    for n, slot in enumerate(seq):
+        if slot.kind != "hero" and _is_baby_dragon(slot.name):
+            by_side.setdefault(placement(slot)[1], []).append(n)
+    for camp_side, idxs in by_side.items():
+        if len(idxs) >= 2:
+            split = bb_split_camp_points(placement(seq[idxs[0]])[2],
+                                         [(seq[n].name, seq[n].count) for n in idxs], base, army)
+            camp_pairs.update(zip(idxs, split))
+
     bursts: list[_Burst] = []
     t = 0
     for n, slot in enumerate(seq):
-        on_flank = flank is not None and _is_air_unit(slot.name)
-        unit_side, src = (flank, flank_ordered) if on_flank else (side, ordered)
+        on_flank, unit_side, src = placement(slot)
         if slot.kind == "hero":
             pos = zone.safe_group([src[len(src) // 2].pos if on_flank else mid], unit_side, slot.name)[0]
             taps = [(pos, 1, _deploy_note(slot.name, unit_side))]
         else:
-            pairs = None
-            if _unit_name(slot.name) == "sneaky_archer" and not ctx.fast_deploy:
+            pairs = camp_pairs.get(n)
+            if pairs is None and _unit_name(slot.name) == "sneaky_archer" and not ctx.fast_deploy:
                 pairs = _sneaky_edge_points(src, slot.count)
             if pairs is None:
                 pairs = bb_spread_targets(src, slot.count, base, army, unit=slot.name)
@@ -818,6 +882,7 @@ def parse_bb_plan(text: str, base: BaseAnalysis, army: list[ArmySlot], spawns: l
         kept.append((t, i, r))
     items = kept
 
+    _respread_baby_dragon_camps(items, deploy_pts, spawns, base, army)
     zone = SafeZone(base, army)
     for _, i, r in items:
         if r["type"] == "deploy":
@@ -850,6 +915,26 @@ def parse_bb_plan(text: str, base: BaseAnalysis, army: list[ArmySlot], spawns: l
         log.warning("repair BB: action dibuang, %s", d)
     actions.append(Action(max((a.t_ms for a in actions), default=0), "end"))
     return ParsedPlan(actions, reasoning, tuple(reasons))
+
+
+def _respread_baby_dragon_camps(items: list[tuple[int, int, dict[str, Any]]],
+                                deploy_pts: dict[int, list[tuple[SpawnPoint, int]]],
+                                spawns: list[SpawnPoint], base: BaseAnalysis, army: list[ArmySlot]) -> None:
+    """Deploy LLM: >= 2 deploy camp baby_dragon di sisi yang sama -> sebar ujung ke ujung."""
+    by_side: dict[Side, list[int]] = {}
+    for _, i, r in sorted(items, key=lambda x: (x[0], x[1])):
+        pts = deploy_pts.get(i)
+        if r["type"] == "deploy" and pts and _is_baby_dragon(r.get("unit")):
+            by_side.setdefault(pts[0][0].side, []).append(i)
+    units = {i: r["unit"] for _, i, r in items}
+    for side, idxs in by_side.items():
+        if len(idxs) < 2:
+            continue
+        ordered = side_spawns_sorted(spawns, side)
+        camps = [(units[i], sum(n for _, n in deploy_pts[i])) for i in idxs]
+        for i, pairs in zip(idxs, bb_split_camp_points(ordered, camps, base, army)):
+            if pairs:
+                deploy_pts[i] = pairs
 
 
 def _check_bb_action(raw: Any, slots: dict[str, ArmySlot], used: dict[str, int], spawns: list[SpawnPoint],
