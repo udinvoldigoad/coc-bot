@@ -16,7 +16,10 @@ import time
 from uuid import uuid4
 
 import app_config as config
+from builder_base.notification_guard import guard_heads_up_banner
 from core.contracts import BattlePlan, Device, Executor, ScreenProfile, Strategy, Vision
+from device.adb import is_zoom_fail_fast
+from device.config import ZOOM_OUT_RETRY_SETTLE_S
 from executor.loot_filter import loot_ok, skip_base
 from executor.navigation import navigate_to_scouting, tap_return_home
 from executor.state_machine import BattleStateMachine, BotState, wait_for_result
@@ -259,6 +262,7 @@ def run_once(device, vision, strategy, executor, *, dry_run=True,
     army = None
     outcome_info = None
     memory_recorded = False
+    banner_info = None
     reader = outcome_reader if outcome_reader is not None else (
         read_battle_outcome if memory is not None else None)
 
@@ -355,6 +359,20 @@ def run_once(device, vision, strategy, executor, *, dry_run=True,
             print("Buka Clash of Clans dulu")
             result.status = "portrait"
             return result
+        # Banner heads-up Android (alarm/chat) menutupi pita atas: tap deploy tidak sampai
+        # ke game. Dry-run hanya log; live swipe-dismiss ke atas lalu screenshot ulang.
+        guard = guard_heads_up_banner(device, image, dry_run=dry_run, sleep=sleep)
+        if guard.detected:
+            banner_info = guard.to_dict()
+        if guard.frame is not image and guard.frame is not None:
+            image = guard.frame
+            height, width = image.shape[:2]
+            screen_size = (width, height)
+            raw_frame = image.copy()
+            if height > width:
+                print("Buka Clash of Clans dulu")
+                result.status = "portrait"
+                return result
         base = timed("analyze_base", lambda: vision.analyze_base(image))
         # Automatic zoom out only in live mode: dry-run never sends a gesture.
         while not dry_run and not base.zoom_ok and zoom_out_attempts < config.MAX_ZOOM_OUT_RETRIES:
@@ -368,6 +386,10 @@ def run_once(device, vision, strategy, executor, *, dry_run=True,
             except RuntimeError as exc:
                 logger.warning("zoom_out otomatis gagal (percobaan %d): %s",
                                zoom_out_attempts, exc)
+                if is_zoom_fail_fast(exc):
+                    break  # uiautomator2 tidak tersedia: jangan ulang
+                if zoom_out_attempts < config.MAX_ZOOM_OUT_RETRIES and ZOOM_OUT_RETRY_SETTLE_S > 0:
+                    sleep(ZOOM_OUT_RETRY_SETTLE_S)
                 continue
             image = timed("screenshot", device.screenshot)
             height, width = image.shape[:2]
@@ -532,6 +554,9 @@ def run_once(device, vision, strategy, executor, *, dry_run=True,
             "action_count": len(result.plan.actions) if result.plan else 0,
             "actions": action_log(result.plan),
             "zoom_out_attempts": zoom_out_attempts,
+            "banner_detected": banner_info is not None,
+            "banner_cleared": bool(banner_info and banner_info["cleared"]),
+            "notification_banner": banner_info,
             "auto_nav": auto_nav,
             "nav_taps": nav_taps,
             "nav_last_state": nav_last_state,
@@ -635,7 +660,8 @@ def _bb_flags_used(argv, args) -> list[str]:
 def main_builder(args, *, input_fn=input, max_cycles=None, bb_screen_detector_factory=None) -> int:
     """Jalur --mode builder: gerbang detektor -> konfirmasi "ya" -> satu pipeline, loop siklus."""
     from builder_base.pipeline import (BB_LIVE_DETECTOR_REQUIRED, BB_NAV_DETECTOR_REQUIRED,
-                                       build_bb_pipeline, run_bb_once)
+                                       build_bb_pipeline, log_bb_catalog_status_once,
+                                       run_bb_once)
 
     args.bb_screen_detector = None
     needs_nav = args.auto_nav
@@ -678,6 +704,8 @@ def main_builder(args, *, input_fn=input, max_cycles=None, bb_screen_detector_fa
             return 1
     try:
         pipeline = build_bb_pipeline(args)
+        # Warning katalog BB sekali saat start (idempoten), bukan spam tiap siklus --loop.
+        log_bb_catalog_status_once()
         cycles = 0
         while max_cycles is None or cycles < max_cycles:
             result = run_bb_once(pipeline.device, pipeline.vision, pipeline.strategy, pipeline.executor,

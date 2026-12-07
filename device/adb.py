@@ -34,6 +34,21 @@ Point = tuple[int, int]
 ZOOM_OUT_MANUAL_MESSAGE = "zoom out otomatis gagal; silakan zoom out manual di game"
 
 
+class ZoomOutUnavailableError(RuntimeError):
+    """Backend multi-touch (uiautomator2) tidak tersedia: pipeline WAJIB fail-fast.
+
+    Subclass ``RuntimeError`` agar pemanggil lama tetap kompatibel; atribut
+    ``fail_fast`` memberi tahu pipeline agar tidak mencoba ``zoom_out()`` lagi.
+    """
+
+    fail_fast = True
+
+
+def is_zoom_fail_fast(exc: BaseException) -> bool:
+    """True bila kegagalan zoom_out() tidak layak diulang (backend tidak tersedia)."""
+    return isinstance(exc, NotImplementedError) or bool(getattr(exc, "fail_fast", False))
+
+
 def pinch_in_points(width: int, height: int) -> tuple[Point, Point, Point, Point]:
     """Return (p1_start, p2_start, p1_end, p2_end) for a 2-finger pinch-in.
 
@@ -270,7 +285,7 @@ class ADBDevice:
             self._u2_device = connect(self.serial)
         except Exception as exc:
             logger.warning("Koneksi uiautomator2 gagal (%s); %s", exc, ZOOM_OUT_MANUAL_MESSAGE)
-            raise RuntimeError(
+            raise ZoomOutUnavailableError(
                 f"Koneksi uiautomator2 gagal: {exc}; {ZOOM_OUT_MANUAL_MESSAGE}"
             ) from exc
         return self._u2_device
@@ -281,6 +296,11 @@ class ADBDevice:
         Uses uiautomator2 `UiObject.gesture(start1, start2, end1, end2, steps)`
         (verified on uiautomator2 3.9.0). Never falls back to a 1-finger swipe,
         which would pan the camera instead of zooming out.
+
+        Errors: ``NotImplementedError`` (uiautomator2 not installed) and
+        ``ZoomOutUnavailableError`` (connection failed) mean the backend is
+        unavailable and callers must not retry; a plain ``RuntimeError`` (gesture
+        failed) is transient and may be retried after ``ZOOM_OUT_RETRY_SETTLE_S``.
         """
         was_cached = self._u2_device is not None
         client = self._multi_touch_client()
@@ -290,8 +310,9 @@ class ADBDevice:
             "Pinch-in zoom out %sx: %s,%s -> %s,%s",
             ZOOM_OUT_REPEATS, p1_start, p2_start, p1_end, p2_end,
         )
+        repeats = max(1, int(ZOOM_OUT_REPEATS))
         try:
-            for _ in range(ZOOM_OUT_REPEATS):
+            for _ in range(repeats):
                 client().gesture(p1_start, p2_start, p1_end, p2_end, steps=ZOOM_OUT_STEPS)
         except Exception as exc:
             self._u2_device = None  # drop a possibly stale connection
@@ -306,7 +327,7 @@ class ADBDevice:
             )
             client = self._multi_touch_client()
             try:
-                for _ in range(ZOOM_OUT_REPEATS):
+                for _ in range(repeats):
                     client().gesture(p1_start, p2_start, p1_end, p2_end, steps=ZOOM_OUT_STEPS)
             except Exception as retry_exc:
                 self._u2_device = None
@@ -314,4 +335,5 @@ class ADBDevice:
                 raise RuntimeError(
                     f"Gesture pinch-in gagal: {retry_exc}; {ZOOM_OUT_MANUAL_MESSAGE}"
                 ) from retry_exc
-        time.sleep(ZOOM_OUT_SETTLE_S)
+        if ZOOM_OUT_SETTLE_S > 0:
+            time.sleep(ZOOM_OUT_SETTLE_S)
