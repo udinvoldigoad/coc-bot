@@ -993,11 +993,13 @@ def test_bb_executor_runs_plan_from_bb_rule_based_plan(tmp_path, landscape_frame
         sleep=clock.sleep,
     )
 
+    from builder_base import config as bb_config
+
     assert executed == len(plan.actions) - 1  # semua aksi kecuali end
     assert (tmp_path / "bb_stage2_overlay.png").is_file()
-    # Hero ability di-tap 3x + 1x deploy = 4 tap pada slot battle_machine.
+    # Hero ability di-tap BB_HERO_MAX_ABILITY_USES_PER_STAGE kali + 1x deploy pada slot battle_machine.
     hero_slot = army[2].slot_pos
-    assert device.taps.count(hero_slot) == 4
+    assert device.taps.count(hero_slot) == 1 + bb_config.BB_HERO_MAX_ABILITY_USES_PER_STAGE
 
 
 # =====================================================================
