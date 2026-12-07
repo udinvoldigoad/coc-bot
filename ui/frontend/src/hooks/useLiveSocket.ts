@@ -1,0 +1,201 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { api } from "../lib/api";
+import type { LogEntry, RunStatus, WsMessage } from "../types/api";
+
+export type WsConnectionState = "connected" | "connecting" | "reconnecting" | "disconnected";
+
+const DEFAULT_STATUS: RunStatus = {
+  running: false,
+  pid: null,
+  state: "IDLE",
+  mode: null,
+  live: false,
+  started_at: null,
+  debug_out: null,
+  latest_overlay: null,
+  latest_cycle_json: null,
+  banner_detected: false,
+  last_swap_summary: null,
+  exit_code: null,
+  config: null,
+};
+
+const MAX_LOG_BUFFER = 600;
+
+export function useLiveSocket(onRunFinished?: () => void) {
+  const [status, setStatus] = useState<RunStatus>(DEFAULT_STATUS);
+  const [logs, setLogs] = useState<LogEntry[]>([]);
+  const [wsState, setWsState] = useState<WsConnectionState>("connecting");
+  const [overlayVersion, setOverlayVersion] = useState<number>(Date.now());
+
+  const wsRef = useRef<WebSocket | null>(null);
+  const reconnectTimerRef = useRef<number | null>(null);
+  const backoffRef = useRef<number>(1000);
+  const unmountedRef = useRef<boolean>(false);
+  const onRunFinishedRef = useRef(onRunFinished);
+  onRunFinishedRef.current = onRunFinished;
+
+  const refreshFromRest = useCallback(async () => {
+    try {
+      const [st, lg] = await Promise.all([api.getRunStatus(), api.getRunLogs(300)]);
+      if (!unmountedRef.current) {
+        setStatus((prev) => {
+          if (st.latest_overlay && st.latest_overlay !== prev.latest_overlay) {
+            setOverlayVersion(Date.now());
+          }
+          return st;
+        });
+        if (Array.isArray(lg.logs)) {
+          setLogs(lg.logs.slice(-MAX_LOG_BUFFER));
+        }
+      }
+    } catch {
+      // Backend might be offline; keep last state cleanly
+    }
+  }, []);
+
+  const clearLogs = useCallback(() => {
+    setLogs([]);
+  }, []);
+
+  const updateStatusLocal = useCallback((next: RunStatus) => {
+    setStatus(next);
+    if (next.latest_overlay) {
+      setOverlayVersion(Date.now());
+    }
+  }, []);
+
+  useEffect(() => {
+    unmountedRef.current = false;
+
+    const connect = () => {
+      if (unmountedRef.current) return;
+      const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+      const url = `${protocol}//${window.location.host}/ws/live`;
+
+      setWsState((prev) => (prev === "connected" ? "connected" : "connecting"));
+
+      try {
+        const ws = new WebSocket(url);
+        wsRef.current = ws;
+
+        ws.onopen = () => {
+          if (unmountedRef.current) return;
+          backoffRef.current = 1000;
+          setWsState("connected");
+        };
+
+        ws.onmessage = (event) => {
+          if (unmountedRef.current) return;
+          try {
+            const msg = JSON.parse(event.data as string) as WsMessage;
+            switch (msg.type) {
+              case "snapshot":
+                if (msg.status) {
+                  setStatus(msg.status);
+                  if (msg.status.latest_overlay) {
+                    setOverlayVersion(Date.now());
+                  }
+                }
+                if (Array.isArray(msg.logs)) {
+                  setLogs(msg.logs.slice(-MAX_LOG_BUFFER));
+                }
+                break;
+              case "log":
+                if (msg.entry) {
+                  setLogs((prev) => {
+                    const next = [...prev, msg.entry];
+                    return next.length > MAX_LOG_BUFFER
+                      ? next.slice(next.length - MAX_LOG_BUFFER)
+                      : next;
+                  });
+                }
+                break;
+              case "state":
+                setStatus((prev) => ({
+                  ...prev,
+                  ...(msg.status ?? {}),
+                  state: msg.state ?? msg.status?.state ?? prev.state,
+                }));
+                break;
+              case "overlay":
+                setStatus((prev) => ({
+                  ...prev,
+                  ...(msg.status ?? {}),
+                  latest_overlay: msg.latest_overlay ?? prev.latest_overlay,
+                  latest_cycle_json: msg.latest_cycle_json ?? prev.latest_cycle_json,
+                }));
+                setOverlayVersion(Date.now());
+                break;
+              case "exit":
+                setStatus((prev) => ({
+                  ...prev,
+                  ...(msg.status ?? {}),
+                  running: false,
+                  exit_code: msg.exit_code ?? msg.status?.exit_code ?? prev.exit_code,
+                }));
+                onRunFinishedRef.current?.();
+                break;
+              case "ping":
+                break;
+            }
+          } catch {
+            // Ignore malformed messages
+          }
+        };
+
+        ws.onerror = () => {
+          // Will trigger onclose
+        };
+
+        ws.onclose = () => {
+          if (unmountedRef.current) return;
+          wsRef.current = null;
+          setWsState("reconnecting");
+          const waitMs = backoffRef.current;
+          backoffRef.current = Math.min(15000, Math.round(backoffRef.current * 1.8));
+          reconnectTimerRef.current = window.setTimeout(connect, waitMs);
+        };
+      } catch {
+        setWsState("disconnected");
+        const waitMs = backoffRef.current;
+        backoffRef.current = Math.min(15000, Math.round(backoffRef.current * 1.8));
+        reconnectTimerRef.current = window.setTimeout(connect, waitMs);
+      }
+    };
+
+    // Initial REST bootstrap + WebSocket stream
+    void refreshFromRest();
+    connect();
+
+    return () => {
+      unmountedRef.current = true;
+      if (reconnectTimerRef.current !== null) {
+        window.clearTimeout(reconnectTimerRef.current);
+      }
+      if (wsRef.current) {
+        wsRef.current.close();
+        wsRef.current = null;
+      }
+    };
+  }, [refreshFromRest]);
+
+  // Lightweight fallback REST polling only when WS is not connected
+  useEffect(() => {
+    if (wsState === "connected") return;
+    const id = window.setInterval(() => {
+      void refreshFromRest();
+    }, 5000);
+    return () => window.clearInterval(id);
+  }, [wsState, refreshFromRest]);
+
+  return {
+    status,
+    logs,
+    wsState,
+    overlayVersion,
+    clearLogs,
+    refreshFromRest,
+    updateStatusLocal,
+  };
+}
