@@ -30,7 +30,16 @@ interface NormalizedAction {
   stage?: string;
 }
 
-function extractTimeline(detail: Record<string, unknown> | null): NormalizedAction[] {
+function unwrapDetailPayload(detail: Record<string, unknown> | null): Record<string, unknown> | null {
+  if (!detail) return null;
+  if (detail.data && typeof detail.data === "object" && !Array.isArray(detail.data)) {
+    return detail.data as Record<string, unknown>;
+  }
+  return detail;
+}
+
+function extractTimeline(rawDetail: Record<string, unknown> | null): NormalizedAction[] {
+  const detail = unwrapDetailPayload(rawDetail);
   if (!detail) return [];
   const results: NormalizedAction[] = [];
 
@@ -72,6 +81,8 @@ function extractTimeline(detail: Record<string, unknown> | null): NormalizedActi
 
   pushList(detail.actions);
   pushList(detail.timeline);
+  pushList(detail.stage_1_actions, "S1");
+  pushList(detail.stage_2_actions, "S2");
 
   const plan = detail.plan as Record<string, unknown> | undefined;
   if (plan && typeof plan === "object") {
@@ -143,10 +154,15 @@ export function MatchDetailDrawer({ item, onClose }: MatchDetailDrawerProps) {
   const actions = useMemo(() => extractTimeline(detail), [detail]);
 
   const swaps = useMemo(() => {
-    if (!detail) return [];
-    const raw = detail.stage_1_swaps ?? detail.swaps;
+    const unwrapped = unwrapDetailPayload(detail);
+    if (!unwrapped) return [];
+    const raw = unwrapped.stage_1_swaps ?? unwrapped.swaps;
     if (Array.isArray(raw)) return raw;
-    if (raw && typeof raw === "object") return [raw];
+    if (raw && typeof raw === "object") {
+      const nested = (raw as Record<string, unknown>).swaps;
+      if (Array.isArray(nested)) return nested;
+      return [raw];
+    }
     return [];
   }, [detail]);
 

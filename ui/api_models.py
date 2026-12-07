@@ -57,10 +57,25 @@ class ConfigUpdateRequest(_Lenient):
     cocbot_min_elixir: Optional[str | int] = None
     cocbot_min_dark_elixir: Optional[str | int] = None
     cocbot_max_skips: Optional[str | int] = None
+    min_gold: Optional[str | int] = None
+    min_elixir: Optional[str | int] = None
+    min_dark_elixir: Optional[str | int] = None
+    max_skips: Optional[str | int] = None
 
     def to_env_changes(self) -> dict[str, Optional[str]]:
+        dumped = self.model_dump()
+        aliases = {
+            "min_gold": "cocbot_min_gold",
+            "min_elixir": "cocbot_min_elixir",
+            "min_dark_elixir": "cocbot_min_dark_elixir",
+            "max_skips": "cocbot_max_skips",
+        }
+        for short_name, canonical in aliases.items():
+            alias_val = dumped.pop(short_name, None)
+            if dumped.get(canonical) is None and alias_val is not None:
+                dumped[canonical] = alias_val
         out: dict[str, Optional[str]] = {}
-        for name, value in self.model_dump().items():
+        for name, value in dumped.items():
             out[name.upper()] = None if value is None else str(value)
         return out
 
@@ -69,6 +84,9 @@ class LLMTestRequest(_Lenient):
     base_url: Optional[str] = None
     model: Optional[str] = None
     api_key: Optional[str] = None
+    llm_base_url: Optional[str] = None
+    llm_model: Optional[str] = None
+    llm_api_key: Optional[str] = None
 
 
 # ---------- memory ----------

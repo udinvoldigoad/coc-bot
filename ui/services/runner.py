@@ -169,14 +169,26 @@ class BotRunner:
         except Exception:
             _LOGGER.exception("BotRunner event callback failed")
 
-    def _set_state(self, state: str) -> None:
+    def _emit_state(self, state: str, *, force: bool = False) -> bool:
         if state not in self._STATES:
-            return
+            return False
         with self._lock:
-            if self._state == state:
-                return
+            changed = self._state != state
+            if not changed and not force:
+                return False
             self._state = state
-        self._emit({"type": "state", "state": state})
+            status_snap = self.status()
+        self._emit({
+            "type": "state",
+            "state": state,
+            "banner_detected": status_snap["banner_detected"],
+            "last_swap_summary": status_snap["last_swap_summary"],
+            "status": status_snap,
+        })
+        return True
+
+    def _set_state(self, state: str) -> None:
+        self._emit_state(state)
 
     def status(self) -> dict[str, Any]:
         with self._lock:
@@ -289,25 +301,33 @@ class BotRunner:
         self._emit({"type": "log", "entry": entry})
 
         text = line.lower()
+        banner_changed = False
         if "banner notifikasi android" in text:
             with self._lock:
-                self._banner_detected = True
+                if not self._banner_detected:
+                    self._banner_detected = True
+                    banner_changed = True
+        emitted_state = False
         if "swap bb" in text:
             with self._lock:
                 self._last_swap_summary = line.strip()
-            self._set_state("AUTO_SWAP")
+            emitted_state = self._emit_state("AUTO_SWAP", force=True)
         elif "bb_result" in text or "layar hasil" in text:
-            self._set_state("RESULT")
+            emitted_state = self._emit_state("RESULT")
         elif "stage_1_plan" in text or "stage_2_plan" in text or "llm" in text:
-            self._set_state("PLANNING")
+            emitted_state = self._emit_state("PLANNING")
         elif "attacking" in text or "executed action" in text:
-            self._set_state("ATTACKING")
+            emitted_state = self._emit_state("ATTACKING")
         elif "scouting" in text or "stage_1_scouting" in text or "stage_2_scouting" in text:
-            self._set_state("SCOUTING")
+            emitted_state = self._emit_state("SCOUTING")
         elif "bb_matching" in text or "mencari lawan" in text:
-            self._set_state("MATCHING")
+            emitted_state = self._emit_state("MATCHING")
         elif "bb_home" in text or re.search(r"\bhome\b", text):
-            self._set_state("HOME")
+            emitted_state = self._emit_state("HOME")
+        if banner_changed and not emitted_state:
+            with self._lock:
+                current_state = self._state
+            self._emit_state(current_state, force=True)
 
     def _read_process(self, proc: subprocess.Popen[str]) -> None:
         try:
@@ -354,7 +374,7 @@ class BotRunner:
                     if known.get(path) == signature:
                         continue
                     known[path] = signature
-                    relative = str(path.relative_to(debug_root))
+                    relative = path.relative_to(debug_root).as_posix()
                     is_overlay = path.suffix.lower() == ".png"
                     with self._lock:
                         if is_overlay:
@@ -365,10 +385,14 @@ class BotRunner:
                             if modified_at >= self._latest_cycle_json_mtime:
                                 self._latest_cycle_json = relative
                                 self._latest_cycle_json_mtime = modified_at
+                        status_snap = self.status()
                     self._emit({
                         "type": "overlay" if is_overlay else "cycle_json",
                         "path": relative,
                         "kind": "overlay" if is_overlay else "cycle_json",
+                        "latest_overlay": status_snap["latest_overlay"],
+                        "latest_cycle_json": status_snap["latest_cycle_json"],
+                        "status": status_snap,
                     })
             if self._watcher_stop.is_set():
                 return
@@ -381,7 +405,14 @@ class BotRunner:
                 return self.status()
             self._stop_requested = True
             self._state = "STOPPING"
-        self._emit({"type": "state", "state": "STOPPING"})
+            status_snap = self.status()
+        self._emit({
+            "type": "state",
+            "state": "STOPPING",
+            "banner_detected": status_snap["banner_detected"],
+            "last_swap_summary": status_snap["last_swap_summary"],
+            "status": status_snap,
+        })
 
         try:
             if os.name == "nt":

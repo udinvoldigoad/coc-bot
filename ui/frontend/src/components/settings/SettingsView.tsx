@@ -71,23 +71,44 @@ export function SettingsView({
     setBaseUrl(config.llm_base_url || "");
     setModel(config.llm_model || "");
     setApiKeyInput("");
-    setTimeoutS(config.llm_timeout_s ?? 30);
-    setReasoningEffort(config.llm_reasoning_effort || "medium");
-    setMinGold(config.min_gold ?? 300000);
-    setMinElixir(config.min_elixir ?? 300000);
-    setMinDarkElixir(config.min_dark_elixir ?? 0);
-    setMaxSkips(config.max_skips ?? 15);
+    const parsedTimeout =
+      typeof config.llm_timeout_s_num === "number"
+        ? config.llm_timeout_s_num
+        : Number(config.llm_timeout_s);
+    setTimeoutS(Number.isFinite(parsedTimeout) && parsedTimeout > 0 ? parsedTimeout : 30);
+    setReasoningEffort(config.llm_reasoning_effort ?? "");
+    const resolveInt = (primary: number | undefined, rawEnv: string | number | undefined, fallback: number) => {
+      if (typeof primary === "number" && Number.isFinite(primary)) return primary;
+      const parsed = Number(String(rawEnv ?? "").replace(/_/g, ""));
+      return Number.isFinite(parsed) && String(rawEnv ?? "").trim() !== "" ? parsed : fallback;
+    };
+    setMinGold(resolveInt(config.min_gold, config.cocbot_min_gold, config.defaults?.cocbot_min_gold ?? 150000));
+    setMinElixir(resolveInt(config.min_elixir, config.cocbot_min_elixir, config.defaults?.cocbot_min_elixir ?? 150000));
+    setMinDarkElixir(
+      resolveInt(config.min_dark_elixir, config.cocbot_min_dark_elixir, config.defaults?.cocbot_min_dark_elixir ?? 0),
+    );
+    setMaxSkips(Math.max(1, resolveInt(config.max_skips, config.cocbot_max_skips, config.defaults?.cocbot_max_skips ?? 30)));
   }, [config]);
 
   const handleTestLlm = async () => {
     setTesting(true);
     setTestResult(null);
     try {
-      const payload: { llm_base_url?: string; llm_model?: string; llm_api_key?: string } = {
+      const payload: {
+        base_url?: string;
+        model?: string;
+        api_key?: string;
+        llm_base_url?: string;
+        llm_model?: string;
+        llm_api_key?: string;
+      } = {
+        base_url: baseUrl.trim() || undefined,
+        model: model.trim() || undefined,
         llm_base_url: baseUrl.trim() || undefined,
         llm_model: model.trim() || undefined,
       };
       if (apiKeyInput.trim()) {
+        payload.api_key = apiKeyInput.trim();
         payload.llm_api_key = apiKeyInput.trim();
       }
       const res = await api.testLlm(payload);
@@ -119,10 +140,10 @@ export function SettingsView({
         llm_model: model.trim(),
         llm_timeout_s: timeoutS,
         llm_reasoning_effort: reasoningEffort,
-        min_gold: minGold,
-        min_elixir: minElixir,
-        min_dark_elixir: minDarkElixir,
-        max_skips: maxSkips,
+        cocbot_min_gold: minGold,
+        cocbot_min_elixir: minElixir,
+        cocbot_min_dark_elixir: minDarkElixir,
+        cocbot_max_skips: Math.max(1, maxSkips),
       };
       // Only transmit new secret when user explicitly typed one (never overwrite with empty/masked)
       if (apiKeyInput.trim().length > 0) {
@@ -282,7 +303,9 @@ export function SettingsView({
                     onChange={(e) => setReasoningEffort(e.target.value)}
                     className="w-full rounded-[4px] border border-[#232933] bg-[#0B0D10] px-3 py-2 font-mono text-xs text-[#F1F5F9] focus:border-[#D9A441]/60 focus:outline-none"
                   >
+                    <option value="">default (unset)</option>
                     <option value="none">none</option>
+                    <option value="minimal">minimal</option>
                     <option value="low">low</option>
                     <option value="medium">medium</option>
                     <option value="high">high</option>
@@ -432,10 +455,10 @@ export function SettingsView({
                   <input
                     id="cfg-max-skips"
                     type="number"
-                    min={0}
+                    min={1}
                     max={200}
                     value={maxSkips}
-                    onChange={(e) => setMaxSkips(Math.max(0, Number(e.target.value) || 0))}
+                    onChange={(e) => setMaxSkips(Math.max(1, Number(e.target.value) || 1))}
                     className="w-full rounded-[4px] border border-[#232933] bg-[#0B0D10] px-3 py-2 font-mono text-xs tabular-nums text-[#F1F5F9] focus:border-[#D9A441]/60 focus:outline-none"
                   />
                 </div>

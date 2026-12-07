@@ -71,10 +71,17 @@ export function CommandCenterView({
   // Sync defaults once config loads
   useEffect(() => {
     if (!config) return;
-    setMinGold(config.min_gold);
-    setMinElixir(config.min_elixir);
-    setMinDe(config.min_dark_elixir);
-    setMaxSkips(config.max_skips);
+    const resolveInt = (primary: number | undefined, rawEnv: string | number | undefined, fallback: number) => {
+      if (typeof primary === "number" && Number.isFinite(primary)) return primary;
+      const parsed = Number(String(rawEnv ?? "").replace(/_/g, ""));
+      return Number.isFinite(parsed) && String(rawEnv ?? "").trim() !== "" ? parsed : fallback;
+    };
+    setMinGold(resolveInt(config.min_gold, config.cocbot_min_gold, config.defaults?.cocbot_min_gold ?? 150000));
+    setMinElixir(resolveInt(config.min_elixir, config.cocbot_min_elixir, config.defaults?.cocbot_min_elixir ?? 150000));
+    setMinDe(
+      resolveInt(config.min_dark_elixir, config.cocbot_min_dark_elixir, config.defaults?.cocbot_min_dark_elixir ?? 0),
+    );
+    setMaxSkips(Math.max(1, resolveInt(config.max_skips, config.cocbot_max_skips, config.defaults?.cocbot_max_skips ?? 30)));
   }, [config]);
 
   const buildPayload = (liveConfirm?: string): RunStartRequest => {
@@ -103,7 +110,7 @@ export function CommandCenterView({
       payload.min_gold = minGold;
       payload.min_elixir = minElixir;
       payload.min_de = minDe;
-      payload.max_skips = maxSkips;
+      payload.max_skips = Math.max(1, maxSkips);
     }
 
     return payload;
@@ -364,11 +371,11 @@ export function CommandCenterView({
                     <input
                       id="cc-max-skips"
                       type="number"
-                      min={0}
+                      min={1}
                       max={200}
                       disabled={controlsDisabled}
                       value={maxSkips}
-                      onChange={(e) => setMaxSkips(Math.max(0, Number(e.target.value) || 0))}
+                      onChange={(e) => setMaxSkips(Math.max(1, Number(e.target.value) || 1))}
                       className="w-full rounded-[4px] border border-[#232933] bg-[#0B0D10] px-2.5 py-1.5 font-mono text-xs tabular-nums text-[#F1F5F9] focus:border-[#D9A441]/60 focus:outline-none disabled:opacity-50"
                     />
                   </div>

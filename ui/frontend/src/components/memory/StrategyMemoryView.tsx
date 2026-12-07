@@ -17,6 +17,15 @@ interface StrategyMemoryViewProps {
 }
 
 function formatArmyList(ep: MemoryEpisode): string[] {
+  if (typeof ep.army_signature === "string" && ep.army_signature.trim()) {
+    return ep.army_signature
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+  if (Array.isArray(ep.army_units) && ep.army_units.length > 0) {
+    return ep.army_units.map(String);
+  }
   if (Array.isArray(ep.units) && ep.units.length > 0) {
     return ep.units.map(String);
   }
@@ -308,7 +317,14 @@ export function StrategyMemoryView({ refreshToken, onNotify }: StrategyMemoryVie
               ) : (
                 episodes.map((ep, idx) => {
                   const armyTags = formatArmyList(ep);
-                  const side = ep.entry_side || ep.side || "--";
+                  const style = ep.spread_style || ep.style || "";
+                  const side =
+                    (Array.isArray(ep.entry_sides) && ep.entry_sides.length > 0
+                      ? ep.entry_sides.join("+")
+                      : "") ||
+                    ep.entry_side ||
+                    ep.side ||
+                    "--";
                   const verdict = String(ep.verdict || "MIXED").toUpperCase();
                   return (
                     <tr key={ep.id || idx} className="align-top hover:bg-[#171B22]/60">
@@ -338,9 +354,9 @@ export function StrategyMemoryView({ refreshToken, onNotify }: StrategyMemoryVie
                       <td className="px-3.5 py-3">
                         <div className="space-y-1.5">
                           <div className="flex flex-wrap items-center gap-1 font-mono text-[10px] text-[#94A3B8]">
-                            {ep.style && (
+                            {style && (
                               <span className="rounded-[2px] border border-[#313A47] bg-[#0B0D10] px-1.5 py-0.5 text-[#E2E8F0]">
-                                {ep.style}
+                                {style}
                               </span>
                             )}
                             <span className="rounded-[2px] border border-[#232933] bg-[#0B0D10] px-1.5 py-0.5 text-[#38BDF8]">

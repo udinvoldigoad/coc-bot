@@ -80,10 +80,15 @@ export const api = {
     return requestJson<HistoryResponse>(`/api/history?${qs.toString()}`);
   },
 
-  getHistoryDetail: (path: string) =>
-    requestJson<Record<string, unknown>>(
+  getHistoryDetail: async (path: string): Promise<Record<string, unknown>> => {
+    const res = await requestJson<Record<string, unknown>>(
       `/api/history/detail?path=${encodeURIComponent(path)}`,
-    ),
+    );
+    if (res && typeof res.data === "object" && res.data !== null && !Array.isArray(res.data)) {
+      return res.data as Record<string, unknown>;
+    }
+    return res;
+  },
 
   getDebugImageUrl: (path: string, cacheBuster?: number) => {
     const qs = new URLSearchParams({ path });
@@ -135,11 +140,19 @@ export const api = {
 
   getConfig: () => requestJson<ConfigResponse>("/api/config"),
 
-  updateConfig: (body: ConfigUpdateRequest) =>
-    requestJson<ConfigResponse>("/api/config", {
-      method: "PUT",
-      body: JSON.stringify(body),
-    }),
+  updateConfig: async (body: ConfigUpdateRequest): Promise<ConfigResponse> => {
+    const res = await requestJson<ConfigResponse | { ok?: boolean; changed?: string[]; config: ConfigResponse }>(
+      "/api/config",
+      {
+        method: "PUT",
+        body: JSON.stringify(body),
+      },
+    );
+    if (res && "config" in res && res.config && typeof res.config === "object") {
+      return res.config;
+    }
+    return res as ConfigResponse;
+  },
 
   testLlm: (body: TestLlmRequest) =>
     requestJson<TestLlmResponse>("/api/config/test-llm", {

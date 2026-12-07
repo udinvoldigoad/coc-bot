@@ -32,7 +32,7 @@ MANAGED_KEYS: tuple[str, ...] = (
     "COCBOT_MAX_SKIPS",
 )
 INT_KEYS = frozenset({"COCBOT_MIN_GOLD", "COCBOT_MIN_ELIXIR", "COCBOT_MIN_DARK_ELIXIR", "COCBOT_MAX_SKIPS"})
-REASONING_EFFORTS = frozenset({"", "minimal", "low", "medium", "high"})
+REASONING_EFFORTS = frozenset({"", "none", "minimal", "low", "medium", "high"})
 MAX_VALUE_LEN = 2048
 
 _LINE_RE = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$")
@@ -117,7 +117,7 @@ def validate_value(key: str, value: str) -> str:
         if not (0 < num <= 600):
             raise ConfigValidationError("LLM_TIMEOUT_S harus > 0 dan <= 600")
     if key == "LLM_REASONING_EFFORT" and value.lower() not in REASONING_EFFORTS:
-        raise ConfigValidationError("LLM_REASONING_EFFORT harus salah satu: minimal, low, medium, high")
+        raise ConfigValidationError("LLM_REASONING_EFFORT harus salah satu: none, minimal, low, medium, high")
     if key == "LLM_REASONING_EFFORT":
         value = value.lower()
     if key in INT_KEYS:

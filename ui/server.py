@@ -337,8 +337,30 @@ def create_app(
 
     def enrich(payload: dict[str, Any]) -> dict[str, Any]:
         for key in ("latest_overlay", "latest_cycle_json", "overlay", "path", "overlay_path", "cycle_json"):
-            if isinstance(payload.get(key), (str, Path)) and f"{key}_rel" not in payload:
-                payload[f"{key}_rel"] = rel(payload[key])
+            val = payload.get(key)
+            if isinstance(val, (str, Path)):
+                resolved_rel = rel(val)
+                if f"{key}_rel" not in payload:
+                    payload[f"{key}_rel"] = resolved_rel
+                if key in ("latest_overlay", "latest_cycle_json") and resolved_rel:
+                    payload[key] = resolved_rel
+                elif key in ("latest_overlay", "latest_cycle_json") and isinstance(val, str):
+                    payload[key] = val.replace("\\", "/")
+        evt_type = payload.get("type")
+        if evt_type == "overlay" and not payload.get("latest_overlay"):
+            candidate = payload.get("path_rel") or (
+                str(payload["path"]).replace("\\", "/") if isinstance(payload.get("path"), (str, Path)) else None
+            )
+            if candidate:
+                payload["latest_overlay"] = candidate
+        elif evt_type == "cycle_json" and not payload.get("latest_cycle_json"):
+            candidate = payload.get("path_rel") or (
+                str(payload["path"]).replace("\\", "/") if isinstance(payload.get("path"), (str, Path)) else None
+            )
+            if candidate:
+                payload["latest_cycle_json"] = candidate
+        if isinstance(payload.get("status"), dict):
+            enrich(payload["status"])
         return payload
 
     hub.transform = enrich
@@ -586,10 +608,16 @@ def create_app(
 
     # ----- strategy memory -----
 
-    def load_memory():
+    def load_memory(*, auto_recalibrate: bool = False):
         from strategy.memory import StrategyMemory
 
-        return StrategyMemory(memory_file)
+        if auto_recalibrate:
+            return StrategyMemory(memory_file)
+        mem = StrategyMemory(path=None)
+        mem.path = memory_file
+        if memory_file.is_file():
+            mem._episodes = mem._load()[-mem.max_episodes:]
+        return mem
 
     @app.get("/api/memory")
     def memory_get(
@@ -686,12 +714,33 @@ def create_app(
         try:
             from executor import config as econfig
 
-            view["defaults"] = {
+            defaults = {
                 "cocbot_min_gold": econfig.MIN_GOLD, "cocbot_min_elixir": econfig.MIN_ELIXIR,
                 "cocbot_min_dark_elixir": econfig.MIN_DARK_ELIXIR, "cocbot_max_skips": econfig.MAX_SKIPS,
             }
         except Exception:
-            view["defaults"] = {}
+            defaults = {}
+        view["defaults"] = defaults
+
+        def _int_or_default(env_key: str, fallback: int) -> int:
+            raw = str(view.get(env_key) or "").strip()
+            if raw:
+                try:
+                    return int(raw.replace("_", ""))
+                except ValueError:
+                    pass
+            return int(defaults.get(env_key, fallback))
+
+        raw_timeout = str(view.get("llm_timeout_s") or "").strip()
+        try:
+            timeout_num: float | int = int(raw_timeout) if raw_timeout.isdigit() else float(raw_timeout)
+        except ValueError:
+            timeout_num = 30
+        view["llm_timeout_s_num"] = timeout_num
+        view["min_gold"] = _int_or_default("cocbot_min_gold", 150_000)
+        view["min_elixir"] = _int_or_default("cocbot_min_elixir", 150_000)
+        view["min_dark_elixir"] = _int_or_default("cocbot_min_dark_elixir", 0)
+        view["max_skips"] = _int_or_default("cocbot_max_skips", 30)
         return view
 
     @app.get("/api/config")
@@ -712,9 +761,12 @@ def create_app(
     def config_test_llm(req: Optional[LLMTestRequest] = Body(default=None)) -> dict[str, Any]:
         cfg = store.effective()
         req = req or LLMTestRequest()
-        base_url = (req.base_url or "").strip() or cfg["LLM_BASE_URL"]
-        model = (req.model or "").strip() or cfg["LLM_MODEL"]
-        api_key = cfg[API_KEY] if is_masked_or_empty(req.api_key) else (req.api_key or "").strip()
+        raw_url = req.base_url if req.base_url is not None else req.llm_base_url
+        raw_model = req.model if req.model is not None else req.llm_model
+        raw_key = req.api_key if req.api_key is not None else req.llm_api_key
+        base_url = (raw_url or "").strip() or cfg["LLM_BASE_URL"]
+        model = (raw_model or "").strip() or cfg["LLM_MODEL"]
+        api_key = cfg[API_KEY] if is_masked_or_empty(raw_key) else (raw_key or "").strip()
         result = llm_ping(base_url, api_key, model)
         return {
             "online": bool(result.get("online")),

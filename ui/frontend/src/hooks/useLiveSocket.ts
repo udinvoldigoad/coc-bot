@@ -22,6 +22,19 @@ const DEFAULT_STATUS: RunStatus = {
 
 const MAX_LOG_BUFFER = 600;
 
+function normalizeRelPath(path: string | null | undefined): string | null {
+  if (!path) return null;
+  return path.replace(/\\/g, "/");
+}
+
+function normalizeStatusPaths(st: RunStatus): RunStatus {
+  return {
+    ...st,
+    latest_overlay: normalizeRelPath(st.latest_overlay),
+    latest_cycle_json: normalizeRelPath(st.latest_cycle_json),
+  };
+}
+
 export function useLiveSocket(onRunFinished?: () => void) {
   const [status, setStatus] = useState<RunStatus>(DEFAULT_STATUS);
   const [logs, setLogs] = useState<LogEntry[]>([]);
@@ -40,10 +53,11 @@ export function useLiveSocket(onRunFinished?: () => void) {
       const [st, lg] = await Promise.all([api.getRunStatus(), api.getRunLogs(300)]);
       if (!unmountedRef.current) {
         setStatus((prev) => {
-          if (st.latest_overlay && st.latest_overlay !== prev.latest_overlay) {
+          const normalized = normalizeStatusPaths(st);
+          if (normalized.latest_overlay && normalized.latest_overlay !== prev.latest_overlay) {
             setOverlayVersion(Date.now());
           }
-          return st;
+          return normalized;
         });
         if (Array.isArray(lg.logs)) {
           setLogs(lg.logs.slice(-MAX_LOG_BUFFER));
@@ -59,8 +73,9 @@ export function useLiveSocket(onRunFinished?: () => void) {
   }, []);
 
   const updateStatusLocal = useCallback((next: RunStatus) => {
-    setStatus(next);
-    if (next.latest_overlay) {
+    const normalized = normalizeStatusPaths(next);
+    setStatus(normalized);
+    if (normalized.latest_overlay) {
       setOverlayVersion(Date.now());
     }
   }, []);
@@ -92,8 +107,9 @@ export function useLiveSocket(onRunFinished?: () => void) {
             switch (msg.type) {
               case "snapshot":
                 if (msg.status) {
-                  setStatus(msg.status);
-                  if (msg.status.latest_overlay) {
+                  const normalized = normalizeStatusPaths(msg.status);
+                  setStatus(normalized);
+                  if (normalized.latest_overlay) {
                     setOverlayVersion(Date.now());
                   }
                 }
@@ -112,31 +128,61 @@ export function useLiveSocket(onRunFinished?: () => void) {
                 }
                 break;
               case "state":
-                setStatus((prev) => ({
-                  ...prev,
-                  ...(msg.status ?? {}),
-                  state: msg.state ?? msg.status?.state ?? prev.state,
-                }));
+                setStatus((prev) => {
+                  const merged: RunStatus = {
+                    ...prev,
+                    ...(msg.status ? normalizeStatusPaths(msg.status) : {}),
+                    state: msg.state ?? msg.status?.state ?? prev.state,
+                    banner_detected:
+                      msg.banner_detected ??
+                      msg.status?.banner_detected ??
+                      prev.banner_detected,
+                    last_swap_summary:
+                      msg.last_swap_summary !== undefined
+                        ? msg.last_swap_summary
+                        : (msg.status?.last_swap_summary ?? prev.last_swap_summary),
+                  };
+                  return merged;
+                });
                 break;
-              case "overlay":
+              case "overlay": {
+                const nextOverlay = normalizeRelPath(
+                  msg.latest_overlay ?? msg.path_rel ?? msg.path ?? msg.status?.latest_overlay,
+                );
+                const nextCycle = normalizeRelPath(
+                  msg.latest_cycle_json ?? msg.status?.latest_cycle_json,
+                );
                 setStatus((prev) => ({
                   ...prev,
-                  ...(msg.status ?? {}),
-                  latest_overlay: msg.latest_overlay ?? prev.latest_overlay,
-                  latest_cycle_json: msg.latest_cycle_json ?? prev.latest_cycle_json,
+                  ...(msg.status ? normalizeStatusPaths(msg.status) : {}),
+                  latest_overlay: nextOverlay ?? prev.latest_overlay,
+                  latest_cycle_json: nextCycle ?? prev.latest_cycle_json,
                 }));
                 setOverlayVersion(Date.now());
                 break;
+              }
+              case "cycle_json": {
+                const nextCycle = normalizeRelPath(
+                  msg.latest_cycle_json ?? msg.path_rel ?? msg.path ?? msg.status?.latest_cycle_json,
+                );
+                setStatus((prev) => ({
+                  ...prev,
+                  ...(msg.status ? normalizeStatusPaths(msg.status) : {}),
+                  latest_cycle_json: nextCycle ?? prev.latest_cycle_json,
+                }));
+                break;
+              }
               case "exit":
                 setStatus((prev) => ({
                   ...prev,
-                  ...(msg.status ?? {}),
+                  ...(msg.status ? normalizeStatusPaths(msg.status) : {}),
                   running: false,
                   exit_code: msg.exit_code ?? msg.status?.exit_code ?? prev.exit_code,
                 }));
                 onRunFinishedRef.current?.();
                 break;
               case "ping":
+              case "pong":
                 break;
             }
           } catch {

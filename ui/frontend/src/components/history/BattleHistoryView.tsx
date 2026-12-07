@@ -75,11 +75,23 @@ export function BattleHistoryView({ refreshToken }: BattleHistoryViewProps) {
             className="rounded-[4px] border border-[#232933] bg-[#111419] px-2.5 py-1.5 font-mono text-xs text-[#F1F5F9] focus:border-[#D9A441]/60 focus:outline-none"
           >
             <option value="">All Sessions ({sessions.length})</option>
-            {sessions.map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
+            {sessions.map((s) => {
+              const name = typeof s === "string" ? s : s.name;
+              const counts =
+                typeof s === "string"
+                  ? ""
+                  : [
+                      s.bb_count ? `${s.bb_count} BB` : "",
+                      s.hv_count ? `${s.hv_count} HV` : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" · ");
+              return (
+                <option key={name} value={name}>
+                  {counts ? `${name} (${counts})` : name}
+                </option>
+              );
+            })}
           </select>
 
           {/* Mode segmented filter */}
