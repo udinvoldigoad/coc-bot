@@ -72,7 +72,7 @@ BB_CC_FIRST_MORTAR_DELAY_MS = 4500       # Wheels -> Mortar pertama setelah depl
 BB_CC_AFTER_LAST_DEPLOY_MS = 1200
 BB_CC_MORTAR_HOLD_MS = 9000              # lama Mortar Mode sebelum kembali ke Wheels
 BB_CC_WHEELS_ROLL_MS = 6000              # lama maju di Wheels sebelum Mortar berikutnya
-BB_CC_TOGGLES = 4                        # genap: selalu berakhir di Wheels
+BB_CC_TOGGLES = 14                       # genap (7 siklus ~106 dtk): selalu berakhir di Wheels
 BB_CC_FAST_TOGGLES = 2
 BB_AIR_FLANK_NONADJ_PENALTY = 2.0        # flank udara: sisi tidak bertetangga dengan ground
 BB_AIR_FLANK_SAME_SIDE_PENALTY = 1.0     # flank udara = sisi ground (boleh, tapi kurang disukai)
@@ -530,9 +530,25 @@ def _schedule_abilities(bursts: list[_Burst], slots: dict[str, ArmySlot], fast: 
             out.append((t, prio, order, Action(t, "hero_ability", unit, note=_troop_ability_note(unit))))
         for unit, items in hero_raw.items():
             kept = hero_times(unit, [t for t, _ in items])
-            for ta, (_, order) in zip(kept, items):
+            base_order = items[-1][1] if items else (10_000,)
+            if not fast and kept:
+                while len(kept) < config.BB_HERO_MAX_ABILITY_USES_PER_STAGE:
+                    nxt = _shift_out_of_bursts(kept[-1] + config.BB_HERO_ABILITY_RECHARGE_MS, bursts)
+                    if nxt > config.BB_MAX_T_MS:
+                        break
+                    kept.append(nxt)
+            for k, ta in enumerate(kept):
+                order = items[k][1] if k < len(items) else base_order + (k,)
                 out.append((ta, prio, order, Action(ta, "hero_ability", unit, note=HERO_ABILITY_NOTE)))
             has_ability.add(unit)
+        # Hero yang di-deploy LLM tapi belum diberi ability tetap dapat siklus recharge penuh.
+        for h, (unit, slot) in enumerate(slots.items()):
+            if slot.kind == "hero" and unit in deploy_start and unit not in has_ability:
+                kept = hero_times(unit, _hero_ability_times(deploy_start[unit], fast))
+                for k, ta in enumerate(kept, 1):
+                    out.append((ta, prio, (10_000, h, k), Action(ta, "hero_ability", unit,
+                                                              note=_hero_ability_note(k, len(kept)))))
+                has_ability.add(unit)
     for n, (unit, end) in enumerate(sorted(deploy_end.items(), key=lambda x: (x[1], x[0]))):
         slot = slots.get(unit)
         if slot is None or unit in has_ability or not auto_troop_ability(slot):

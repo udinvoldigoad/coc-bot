@@ -82,6 +82,15 @@
       "approved": true,
       "sha256": "72c43a7a719d68d9f63c25765cb0941070c95b8908338dd81bf59be37c5d90a4",
       "threshold": 0.8
+    },
+    {
+      "name": "bomber",
+      "label": "bomber",
+      "category": "troop",
+      "path": "army/bomber.png",
+      "approved": true,
+      "sha256": "0f86298fabd9f433dad146450a8dd50563f0c6001db26a2edbeacc43c8995924",
+      "threshold": 0.8
     }
   ],
   "reference_size": [

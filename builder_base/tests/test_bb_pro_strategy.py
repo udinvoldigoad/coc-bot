@@ -9,7 +9,7 @@ import math
 from builder_base import config
 from builder_base.catalog import ability_delay_ms
 from builder_base.contracts import BBBattleContext
-from builder_base.strategy import (BB_MICRO_AFTER_LAST_DEPLOY_MS, BBStrategy, bb_rule_based_plan,
+from builder_base.strategy import (BB_CC_TOGGLES, BB_MICRO_AFTER_LAST_DEPLOY_MS, BBStrategy, bb_rule_based_plan,
                                    cannon_cart_toggle_times, bb_score_sides, bb_spread_targets,
                                    build_bb_messages, parse_bb_plan, pick_bb_side, pick_flank_side,
                                    pick_pro_side)
@@ -182,7 +182,7 @@ def test_llm_auto_troop_ability_known_and_unknown_single():
     assert abilities(plan, "boxer_giant") == [max(deploy_end(plan, "boxer_giant") + 4000,
                                                   last + BB_MICRO_AFTER_LAST_DEPLOY_MS)]
     assert abilities(plan, "cannon_cart") == cannon_cart_toggle_times(0, deploy_end(plan, "cannon_cart"), last, False)
-    assert len(abilities(plan, "cannon_cart")) == 4
+    assert len(abilities(plan, "cannon_cart")) == BB_CC_TOGGLES
     assert abilities(plan, "unknown_troop_1") == [max(deploy_end(plan, "unknown_troop_1")
                                                       + config.BB_TROOP_ABILITY_DEFAULT_DELAY_MS,
                                                       last + BB_MICRO_AFTER_LAST_DEPLOY_MS)]
@@ -221,8 +221,8 @@ def test_llm_ability_not_duplicated_and_shifted_after_serialized_deploy():
     box = abilities(plan, "boxer_giant")
     assert len(box) == 1 and box[0] >= deploy_end(plan, "boxer_giant")
     bm = abilities(plan, "battle_machine")
-    assert len(bm) == 2 and bm[0] >= deploy_end(plan, "battle_machine")
-    assert bm[1] - bm[0] >= config.BB_HERO_ABILITY_RECHARGE_MS
+    assert len(bm) == config.BB_HERO_MAX_ABILITY_USES_PER_STAGE and bm[0] >= deploy_end(plan, "battle_machine")
+    assert all(b - a >= config.BB_HERO_ABILITY_RECHARGE_MS for a, b in zip(bm, bm[1:]))
     # urutan aksi pada t sama: deploy sebelum ability
     for a in plan.actions:
         if a.type == "hero_ability":
@@ -238,7 +238,7 @@ def test_abilities_strictly_after_deploy_end_rule_based():
         assert len(t) == 1 and t[0] == max(deploy_end(plan, unit) + delay, last + BB_MICRO_AFTER_LAST_DEPLOY_MS)
         assert t[0] >= deploy_end(plan, unit) + ability_delay_ms(unit)
     cc = abilities(plan, "cannon_cart")
-    assert len(cc) == 4 and cc[0] >= deploy_end(plan, "cannon_cart") + 4500
+    assert len(cc) == BB_CC_TOGGLES and cc[0] >= deploy_end(plan, "cannon_cart") + 4500
     assert abilities(plan, "sneaky_archer") == []
     hero_start = min(a.t_ms for a in deploys(plan) if a.unit == "battle_machine")
     assert abilities(plan, "battle_machine")[0] >= hero_start + config.BB_HERO_FIRST_ABILITY_DELAY_MS
@@ -366,7 +366,7 @@ def test_cannon_cart_trails_tank_and_boxer_leads():
     assert deploys(plan)[0].unit == "boxer_giant" and deploys(plan)[0].t_ms == 0
     cc = min(a.t_ms for a in deploys(plan) if a.unit == "cannon_cart")
     assert cc >= deploy_end(plan, "boxer_giant") + config.BB_CANNON_CART_TRAIL_MS
-    assert len(abilities(plan, "cannon_cart")) == 4 and len(abilities(plan, "boxer_giant")) == 1
+    assert len(abilities(plan, "cannon_cart")) == BB_CC_TOGGLES and len(abilities(plan, "boxer_giant")) == 1
     rule = bb_rule_based_plan(base, army)  # boxer di urutan army ke-2 tetap memimpin
     assert deploys(rule)[0].unit == "boxer_giant" and deploys(rule)[0].t_ms == 0
 

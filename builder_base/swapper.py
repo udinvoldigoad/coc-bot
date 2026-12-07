@@ -211,9 +211,11 @@ def plan_bb_swaps(base: BaseAnalysis, army: list[ArmySlot], *, stage: int = 1, m
         why = f"base anti-udara berat ({profile.reason}): perbanyak tank + cannon_cart"
         dragons = [i for i, n in camps if n == AIR_HEAVY_TARGET]
         minions = [i for i, n in camps if n == "beta_minion"]
+        bombers = [i for i, n in camps if n == "bomber"]
         cands = ((dragons[1:] if len(dragons) >= 2 else []) + minions
                  + [i for i, n in camps if n == "sneaky_archer"]
-                 + [i for i, n in camps if n == "raged_barbarian"])
+                 + [i for i, n in camps if n == "raged_barbarian"]
+                 + (bombers[1:] if len(bombers) >= 2 else []))
         for i in cands:
             to = "boxer_giant" if tanks() == 0 else (
                 "cannon_cart" if "cannon_cart" not in names else "boxer_giant")

@@ -128,11 +128,14 @@ def _assert_cannon_cart_even_4_toggles_and_ability_timing(plan) -> None:
     for act in abilities:
         assert act.t_ms >= last_deploy_ms + BB_MICRO_AFTER_LAST_DEPLOY_MS, (act, last_deploy_ms)
 
+    from builder_base.strategy import BB_CC_TOGGLES
+
     cc = [a for a in abilities if a.unit == "cannon_cart"]
-    assert len(cc) == 4
+    assert len(cc) == BB_CC_TOGGLES and len(cc) % 2 == 0
     gaps = [b.t_ms - a.t_ms for a, b in zip(cc, cc[1:])]
-    assert gaps == [BB_CC_MORTAR_HOLD_MS, BB_CC_WHEELS_ROLL_MS, BB_CC_MORTAR_HOLD_MS]
-    assert [a.note.split()[2] for a in cc] == ["Mortar", "Wheels", "Mortar", "Wheels"]
+    expected_gaps = [BB_CC_MORTAR_HOLD_MS if i % 2 == 0 else BB_CC_WHEELS_ROLL_MS for i in range(len(cc) - 1)]
+    assert gaps == expected_gaps
+    assert [a.note.split()[2] for a in cc] == ["Mortar" if i % 2 == 0 else "Wheels" for i in range(len(cc))]
     assert plan.actions[-1].type == "end"
 
 
@@ -408,8 +411,10 @@ def test_clean_base_full_dry_run_and_live_sim_e2e(
         sleep=live_clock.sleep,
     )
     assert executed > 0 and len(live_dev.taps) > 0
-    # 1x pilih kartu saat deploy + 4x toggle ability = 5 tap pada slot cannon_cart.
-    assert len(cc_tap_times) == 5
+    from builder_base.strategy import BB_CC_TOGGLES
+
+    # 1x pilih kartu saat deploy + BB_CC_TOGGLES toggle ability pada slot cannon_cart.
+    assert len(cc_tap_times) == 1 + BB_CC_TOGGLES
     # Jeda antar toggle Mortar->Wheels (9.0s) dan Wheels->Mortar (6.0s) terjaga walau tap lambat!
     assert cc_tap_times[2] - cc_tap_times[1] >= BB_CC_MORTAR_HOLD_MS / 1000.0 - 1e-6
     assert cc_tap_times[3] - cc_tap_times[2] >= BB_CC_WHEELS_ROLL_MS / 1000.0 - 1e-6

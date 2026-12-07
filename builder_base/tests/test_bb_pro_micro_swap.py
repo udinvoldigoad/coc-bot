@@ -20,9 +20,9 @@ from builder_base import pipeline as bbp
 from builder_base import swapper as sw
 from builder_base.contracts import BBBattleContext
 from builder_base.executor import BBExecutor, _is_slot_card_alive
-from builder_base.strategy import (BB_BABY_DRAGON_CAMP_GAP_REF, BB_CC_MORTAR_HOLD_MS, BB_CC_WHEELS_ROLL_MS,
-                                   BB_MICRO_AFTER_LAST_DEPLOY_MS, BBStrategy, bb_push_sides, bb_rule_based_plan,
-                                   bb_split_camp_points, bb_spread_targets, build_bb_payload,
+from builder_base.strategy import (BB_BABY_DRAGON_CAMP_GAP_REF, BB_CC_MORTAR_HOLD_MS, BB_CC_TOGGLES,
+                                   BB_CC_WHEELS_ROLL_MS, BB_MICRO_AFTER_LAST_DEPLOY_MS, BBStrategy, bb_push_sides,
+                                   bb_rule_based_plan, bb_split_camp_points, bb_spread_targets, build_bb_payload,
                                    cannon_cart_toggle_times, parse_bb_plan, pick_pro_side)
 from builder_base.swapper import (BaseThreatProfile, SwapPlan, TroopSwapAction, analyze_base_threats,
                                   execute_bb_swaps, plan_bb_swaps, swap_button_pos)
@@ -89,12 +89,13 @@ def assert_no_ability_in_bursts(plan: BattlePlan) -> None:
     assert types == sorted(types, key=lambda x: x[0])
 
 
-def assert_even_cannon_cycle(plan: BattlePlan, n: int = 4) -> list[int]:
+def assert_even_cannon_cycle(plan: BattlePlan, n: int = BB_CC_TOGGLES) -> list[int]:
     cc = abilities(plan, "cannon_cart")
     times = [a.t_ms for a in cc]
     assert len(times) == n and n % 2 == 0
     gaps = [b - a for a, b in zip(times, times[1:])]
-    assert gaps == [BB_CC_MORTAR_HOLD_MS, BB_CC_WHEELS_ROLL_MS, BB_CC_MORTAR_HOLD_MS][: n - 1]
+    expected_gaps = [BB_CC_MORTAR_HOLD_MS if i % 2 == 0 else BB_CC_WHEELS_ROLL_MS for i in range(n - 1)]
+    assert gaps == expected_gaps
     assert cc[-1].note.startswith("Cannon Cart Wheels") and cc[0].note.startswith("Cannon Cart Mortar")
     assert times[-1] <= config.BB_MAX_T_MS
     return times
@@ -114,7 +115,7 @@ def test_rule_based_cannon_cart_even_toggle_cycle_ends_in_wheels():
     base, army = bb_base(), bb_army(PRO_ARMY)
     plan = bb_rule_based_plan(base, army)
     check_plan_invariants(plan, base, army)
-    times = assert_even_cannon_cycle(plan, 4)
+    times = assert_even_cannon_cycle(plan, BB_CC_TOGGLES)
     last = max(a.t_ms for a in deploys(plan))
     assert times[0] >= deploy_end(plan, "cannon_cart") + 4500 and times[0] >= last + 1200
     assert plan.actions[-1].type == "end" and plan.actions[-1].t_ms >= max(a.t_ms for a in plan.actions[:-1])
@@ -134,7 +135,7 @@ def test_llm_single_cannon_cart_toggle_gets_return_to_wheels():
     ]))
     plan = BBStrategy(llm=llm).plan_attack(base, army)
     check_plan_invariants(plan, base, army)
-    times = assert_even_cannon_cycle(plan, 4)
+    times = assert_even_cannon_cycle(plan, BB_CC_TOGGLES)
     assert times[0] >= 3000
     assert_no_ability_in_bursts(plan)
     last = max(a.t_ms for a in deploys(plan))
@@ -150,7 +151,7 @@ def test_llm_many_cannon_cart_toggles_normalized_even():
             {"t_ms": 300, "type": "deploy", "unit": "cannon_cart", "side": "TL", "count": 1}]
     acts += [{"t_ms": 5000 + k * 1000, "type": "hero_ability", "unit": "cannon_cart"} for k in range(3)]
     parsed = parse_bb_plan(pj(acts), base, army, usable_spawn_points(base, army))
-    assert_even_cannon_cycle(BattlePlan(parsed.actions), 4)
+    assert_even_cannon_cycle(BattlePlan(parsed.actions), BB_CC_TOGGLES)
 
 
 def test_fast_deploy_cannon_cart_two_toggles():
@@ -590,7 +591,7 @@ def test_rule_based_baby_dragon_camps_spread_end_to_end(stage):
     assert len(sides) == 1
     assert _min_camp_gap(pts) >= BB_BABY_DRAGON_CAMP_GAP_REF * ScreenProfile(base.screen_size).scale
     _assert_micro_ok(plan, base, army)
-    assert_even_cannon_cycle(plan, 4)
+    assert_even_cannon_cycle(plan, BB_CC_TOGGLES)
     assert len(abilities(plan, "baby_dragon")) == 1 and len(abilities(plan, "baby_dragon_2")) == 1
 
 
@@ -611,7 +612,7 @@ def test_llm_baby_dragon_camps_same_side_respread(stage):
     assert pts["baby_dragon"] != pts["baby_dragon_2"]
     assert _min_camp_gap(pts) >= BB_BABY_DRAGON_CAMP_GAP_REF * ScreenProfile(base.screen_size).scale
     _assert_micro_ok(plan, base, army)
-    assert_even_cannon_cycle(plan, 4)
+    assert_even_cannon_cycle(plan, BB_CC_TOGGLES)
 
 
 def test_three_baby_dragon_camps_distinct_spawn_points():

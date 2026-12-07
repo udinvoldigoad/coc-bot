@@ -80,7 +80,7 @@ def test_result_profile_validation():
 
 
 @pytest.mark.parametrize("relative,limit,labels", [
-    ("manifest.json", 100, {"battle_machine", "boxer_giant", "sneaky_archer", "beta_minion", "baby_dragon", "cannon_cart"}),
+    ("manifest.json", 100, {"battle_machine", "boxer_giant", "sneaky_archer", "beta_minion", "baby_dragon", "cannon_cart", "bomber"}),
     ("buildings/manifest.json", 110, {"BuilderHall", "Crusher", "AirBombs", "MultiMortar", "Roaster", "Firecrackers"}),
 ])
 def test_template_approval_hashes_and_tiny_dimensions(relative, limit, labels):

@@ -110,7 +110,7 @@ def test_config_provenance():
     assert config.BB_ASSET_FINGERPRINT == "19.32.2"
     assert config.BB_LLM_MAX_ACTIONS == 18 and config.BB_SPREAD_MAX_POINTS == 4
     assert config.BB_MAX_T_MS == 180_000 and config.BB_MAX_HERO_SLOTS == 2
-    assert config.BB_HERO_MAX_ABILITY_USES_PER_STAGE == 3 and config.BB_MAX_STAGE == 2
+    assert config.BB_HERO_MAX_ABILITY_USES_PER_STAGE == 10 and config.BB_MAX_STAGE == 2
 
 
 def test_catalog_troops_match_apk():
@@ -308,10 +308,12 @@ def test_rule_stage1_order_abilities_end():
     # troop disebar maks BB_SPREAD_MAX_POINTS titik
     assert len([a for a in plan.actions if a.type == "deploy" and a.unit == "beta_minion"]) == 4
 
+    from builder_base.strategy import BB_CC_TOGGLES
+
     abil = [a for a in plan.actions if a.type == "hero_ability"]
     troop_abil = [a.unit for a in abil if a.unit != "battle_machine"]
-    # T56: bomber/boxer 1x, Cannon Cart toggle Mortar<->Wheels 4x (genap, berakhir Wheels)
-    assert sorted(troop_abil) == ["bomber", "boxer_giant"] + ["cannon_cart"] * 4
+    # bomber/boxer 1x, Cannon Cart toggle Mortar<->Wheels BB_CC_TOGGLES kali (genap, berakhir Wheels)
+    assert sorted(troop_abil) == ["bomber", "boxer_giant"] + ["cannon_cart"] * BB_CC_TOGGLES
     assert not {"raged_barbarian", "beta_minion"} & set(troop_abil)
     for a in abil:
         last_deploy = max(d.t_ms for d in plan.actions if d.type == "deploy" and d.unit == a.unit)
@@ -323,8 +325,12 @@ def test_rule_stage1_order_abilities_end():
 
     t_hero = first_t(plan, "battle_machine")
     hero_t = [a.t_ms for a in abil if a.unit == "battle_machine"]
-    assert hero_t == [t_hero + 4000, t_hero + 19000, t_hero + 34000]
-    assert plan.actions[-1].t_ms == plan.actions[-2].t_ms == t_hero + 34000
+    expected_hero = [
+        t_hero + config.BB_HERO_FIRST_ABILITY_DELAY_MS + k * config.BB_HERO_ABILITY_RECHARGE_MS
+        for k in range(config.BB_HERO_MAX_ABILITY_USES_PER_STAGE)
+    ]
+    assert hero_t == expected_hero
+    assert plan.actions[-1].t_ms == plan.actions[-2].t_ms == max(a.t_ms for a in abil)
 
 
 def test_rule_fast_deploy_single_hero_ability():
@@ -350,7 +356,9 @@ def test_rule_stage2_survivors_and_reinforcement():
     assert first_t(plan, "power_pekka") == 0
     troop_abil = sorted(a.unit for a in plan.actions if a.type == "hero_ability" and a.unit != "battle_copter")
     assert troop_abil == ["electrofire_wizard", "night_witch", "power_pekka"]
-    assert len([a for a in plan.actions if a.type == "hero_ability" and a.unit == "battle_copter"]) == 3
+    assert len([a for a in plan.actions if a.type == "hero_ability" and a.unit == "battle_copter"]) == (
+        config.BB_HERO_MAX_ABILITY_USES_PER_STAGE
+    )
 
 
 def test_rule_unknown_deck():
@@ -362,7 +370,7 @@ def test_rule_unknown_deck():
     assert first_t(plan, "unknown_troop_1") == 0
     assert max(first_t(plan, f"unknown_troop_{i}") for i in (1, 2, 3)) < first_t(plan, "unknown_hero_1")
     abil = [a for a in plan.actions if a.type == "hero_ability"]
-    assert {a.unit for a in abil} == {"unknown_hero_1"} and len(abil) == 3
+    assert {a.unit for a in abil} == {"unknown_hero_1"} and len(abil) == config.BB_HERO_MAX_ABILITY_USES_PER_STAGE
     for s in army:
         assert sum(a.count for a in plan.actions if a.type == "deploy" and a.unit == s.name) == s.count
 
@@ -447,7 +455,9 @@ def test_llm_stage1_success():
     assert len(llm.calls) == 1
     check_plan_invariants(plan, base, army)
     assert plan.reasoning.startswith("BB stage 1")
-    assert len([a for a in plan.actions if a.type == "hero_ability" and a.unit == "battle_machine"]) == 2
+    assert len([a for a in plan.actions if a.type == "hero_ability" and a.unit == "battle_machine"]) == (
+        config.BB_HERO_MAX_ABILITY_USES_PER_STAGE
+    )
     tr = {sp.pos for sp in base.spawn_points if sp.side == Side.TOP_RIGHT}
     assert any(a.pos in tr for a in plan.actions if a.type == "deploy")
     system = llm.calls[0][0][0]["content"]
@@ -502,25 +512,31 @@ def test_llm_repairs_spell_and_passive_ability():
     assert "kind=spell" in reasons and "melebihi" in reasons and "'valkyrie' tidak ada" in reasons
     check_plan_invariants(plan, base, army)
     abil = [(a.unit, a.t_ms) for a in plan.actions if a.type == "hero_ability"]
-    assert abil == [("battle_machine", 4400), ("boxer_giant", 4500)]
+    assert ("battle_machine", 4400) in abil and ("boxer_giant", 4500) in abil
+    bm_t = [t for u, t in abil if u == "battle_machine"]
+    assert len(bm_t) == config.BB_HERO_MAX_ABILITY_USES_PER_STAGE and bm_t[0] == 4400
+    assert [t for u, t in abil if u == "boxer_giant"] == [4500]
 
 
 def test_parse_hero_ability_capped_per_stage():
     base, army = bb_base(), bb_army([("battle_copter", "hero", 1)])
     spawns = usable_spawn_points(base, army)
+    cap = config.BB_HERO_MAX_ABILITY_USES_PER_STAGE
     acts = [{"t_ms": 0, "type": "deploy", "unit": "battle_copter", "side": "TL"}]
     acts += [
         {"t_ms": 4000 + k * config.BB_HERO_ABILITY_RECHARGE_MS, "type": "hero_ability", "unit": "battle_copter"}
-        for k in range(5)
+        for k in range(cap + 2)
+        if 4000 + k * config.BB_HERO_ABILITY_RECHARGE_MS <= config.BB_MAX_T_MS
     ]
     parsed = parse_bb_plan(pj(acts), base, army, spawns)
-    assert len([a for a in parsed.actions if a.type == "hero_ability"]) == 3
-    assert len(parsed.dropped) == 2
+    assert len([a for a in parsed.actions if a.type == "hero_ability"]) == cap
+    assert len(parsed.dropped) == len(acts) - 1 - cap
 
 
 def test_parse_hero_ability_recharge_spacing():
     base, army = bb_base(), bb_army([("battle_machine", "hero", 1)])
     spawns = usable_spawn_points(base, army)
+    cap = config.BB_HERO_MAX_ABILITY_USES_PER_STAGE
     acts = [
         {"t_ms": 0, "type": "deploy", "unit": "battle_machine", "side": "TL"},
         {"t_ms": 4000, "type": "hero_ability", "unit": "battle_machine"},
@@ -528,15 +544,16 @@ def test_parse_hero_ability_recharge_spacing():
         {"t_ms": 4200, "type": "hero_ability", "unit": "battle_machine"},  # terlalu cepat
         {"t_ms": 19000, "type": "hero_ability", "unit": "battle_machine"},  # tepat +15000ms -> lolos
         {"t_ms": 33999, "type": "hero_ability", "unit": "battle_machine"},  # 14999ms < 15000ms -> tolak
-        {"t_ms": 34000, "type": "hero_ability", "unit": "battle_machine"},  # tepat +15000ms -> lolos
-        {"t_ms": 49000, "type": "hero_ability", "unit": "battle_machine"},  # melebihi 3x -> tolak
+    ] + [
+        {"t_ms": 4000 + k * config.BB_HERO_ABILITY_RECHARGE_MS, "type": "hero_ability", "unit": "battle_machine"}
+        for k in range(2, cap + 1)
     ]
     parsed = parse_bb_plan(pj(acts), base, army, spawns)
     times = [a.t_ms for a in parsed.actions if a.type == "hero_ability"]
-    assert times == [4000, 19000, 34000]
+    assert times == [4000 + k * config.BB_HERO_ABILITY_RECHARGE_MS for k in range(cap)]
     assert len(parsed.dropped) == 4
     assert sum("recharge" in msg for msg in parsed.dropped) == 3
-    assert sum("melebihi 3x" in msg for msg in parsed.dropped) == 1
+    assert sum(f"melebihi {cap}x" in msg for msg in parsed.dropped) == 1
 
 
 def test_parse_rejects_t_ms_above_bb_max_t_ms():
@@ -564,7 +581,8 @@ def test_parse_same_t_ms_orders_deploy_before_hero_ability():
     ]
     parsed = parse_bb_plan(pj(acts), base, army, spawns)
     types = [a.type for a in parsed.actions]
-    assert types == ["deploy", "hero_ability", "end"]
+    assert types[0] == "deploy" and types[1] == "hero_ability" and types[-1] == "end"
+    assert all(t == "hero_ability" for t in types[1:-1])
     assert parsed.actions[0].t_ms == parsed.actions[1].t_ms == 1000
 
 

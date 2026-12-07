@@ -46,7 +46,8 @@ BB_TROOP_ABILITY_DEFAULT_DELAY_MS = 2500
 BB_HERO_FIRST_ABILITY_DELAY_MS = 4000
 # APK: ActivationCooldown hero charge ability = 14000 ms; +1 dtk cadangan.
 BB_HERO_ABILITY_RECHARGE_MS = 15000
-BB_HERO_MAX_ABILITY_USES_PER_STAGE = 3
+# Cukup untuk seluruh durasi battle (~140 dtk); BBExecutor early-stop saat selesai & skip jika kartu mati.
+BB_HERO_MAX_ABILITY_USES_PER_STAGE = 10
 
 # ---------- Pro-player (T52) ----------
 
