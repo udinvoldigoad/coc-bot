@@ -11,7 +11,8 @@ import cv2
 import numpy as np
 import pytest
 
-from builder_base.executor import BBExecutor
+from builder_base.executor import BBExecutor, _is_safe_battlefield_point as bb_safe_point
+from executor.executor import Executor, _is_safe_battlefield_point as home_safe_point
 from builder_base.navigation import (
     BBNavResult,
     bb_navigate_to_scouting,
@@ -499,6 +500,24 @@ def test_bb_executor_dry_run_default_writes_stage_overlay_without_tapping(
     assert not np.array_equal(overlay, original)
 
 
+def test_bb_overlay_labels_deploys_and_positions_summary_clear_of_army_cards(tmp_path):
+    frame = np.zeros((500, 1000, 3), dtype=np.uint8)
+    army = [ArmySlot("boxer_giant", "troop", 1, (100, 450))]
+    plan = BattlePlan([Action(0, "deploy", "boxer_giant", (500, 200))])
+
+    BBExecutor(tmp_path).execute(
+        plan,
+        army,
+        FakeDevice(screen_size=(1000, 500)),
+        frame=frame,
+    )
+
+    overlay = cv2.imread(str(tmp_path / "bb_stage1_overlay.png"))
+    assert overlay is not None
+    assert np.any(np.all(overlay[170:188, 512:550] == 255, axis=2))
+    assert np.any(overlay[95:115, 830:1000] != 0)
+
+
 def test_bb_executor_live_deploy_troop_ability_and_3x_rechargeable_hero_ability(
     tmp_path, landscape_frame, caplog
 ):
@@ -561,6 +580,115 @@ def test_bb_executor_live_deploy_troop_ability_and_3x_rechargeable_hero_ability(
     assert "BB stage=1 executed action at t=0 ms: type=deploy unit=boxer_giant pos=(750, 380) count=2 note=tank TL" in caplog.text
     assert "BB stage=1 executed action at t=2900 ms: type=hero_ability unit=boxer_giant pos=None count=1 note=ability Boxer Giant Block" in caplog.text
     assert "BB stage=1 executed action at t=34400 ms: type=hero_ability unit=battle_machine pos=None count=1 note=hero ability 3/3" in caplog.text
+
+
+def test_bb_executor_preserves_deploy_and_ability_gaps_under_tap_latency(monkeypatch):
+    monkeypatch.setattr("builder_base.executor.SLOT_SELECT_DELAY_MS", 0)
+    monkeypatch.setattr("builder_base.executor.REPEAT_TAP_DELAY_MS", 0)
+    now = 0.0
+    ability_tap_starts: list[float] = []
+    slot_pos = (10, 1000)
+    deploy_pos = (500, 500)
+
+    def clock() -> float:
+        return now
+
+    def advance(seconds: float) -> None:
+        nonlocal now
+        now += seconds
+
+    device = FakeDevice(screen_size=(2400, 1080))
+
+    def slow_tap(x: int, y: int) -> None:
+        nonlocal now
+        if (x, y) == slot_pos:
+            ability_tap_starts.append(now)
+            now += 0.2
+        elif (x, y) == deploy_pos:
+            now += 1.5
+
+    device.tap = slow_tap  # type: ignore[method-assign]
+    army = [ArmySlot("cannon_cart", "troop", 1, slot_pos)]
+    plan = BattlePlan([
+        Action(0, "deploy", "cannon_cart", deploy_pos),
+        Action(9000, "hero_ability", "cannon_cart"),
+        Action(15000, "hero_ability", "cannon_cart"),
+    ])
+
+    BBExecutor().execute(
+        plan,
+        army,
+        device,
+        dry_run=False,
+        clock=clock,
+        sleep=advance,
+    )
+
+    assert len(ability_tap_starts) == 3  # deploy slot plus two ability taps
+    first_ability_end = ability_tap_starts[1] + 0.2
+    assert ability_tap_starts[1] - ability_tap_starts[0] >= 10.5
+    assert ability_tap_starts[2] - first_ability_end >= 6.0
+
+
+@pytest.mark.parametrize(
+    ("safe_point", "pos", "expected"),
+    [
+        (bb_safe_point, (-1, 100), False),
+        (bb_safe_point, (2400, 100), False),
+        (bb_safe_point, (400, 950), False),
+        (bb_safe_point, (850, 850), True),
+        (home_safe_point, (400, 950), False),
+        (home_safe_point, (850, 850), True),
+    ],
+)
+def test_safe_battlefield_point_checks_bounds_and_army_cards(safe_point, pos, expected):
+    army = [ArmySlot("unit", "troop", 1, (400, 1000))]
+    assert safe_point(pos, (2400, 1080), army) is expected
+    assert safe_point((15, 85), (100, 100), [ArmySlot("synthetic", "troop", 1, (10, 20))])
+
+
+@pytest.mark.parametrize("executor_type", [BBExecutor, Executor])
+def test_executors_skip_unsafe_live_deploy_targets(executor_type, caplog):
+    army = [ArmySlot("unit", "troop", 2, (400, 1000))]
+    device = FakeDevice(screen_size=(2400, 1080))
+    plan = BattlePlan([
+        Action(0, "deploy", "unit", (-1, 100)),
+        Action(100, "deploy", "unit", (400, 950)),
+        Action(200, "deploy", "unit", (850, 850)),
+    ])
+
+    with caplog.at_level(logging.WARNING):
+        if executor_type is BBExecutor:
+            BBExecutor().execute(plan, army, device, dry_run=False, sleep=lambda _: None)
+        else:
+            Executor().execute(plan, army, device, dry_run=False, sleep=lambda _: None)
+
+    assert device.taps == [(400, 1000), (850, 850)]
+    assert caplog.text.lower().count("skipping unsafe deploy target") == 2
+
+
+def test_bb_executor_skips_unsafe_live_spell_target(caplog):
+    army = [ArmySlot("spell", "spell", 1, (400, 1000))]
+    device = FakeDevice(screen_size=(2400, 1080))
+    plan = BattlePlan([Action(0, "spell", "spell", (400, 950))])
+
+    with caplog.at_level(logging.WARNING):
+        BBExecutor().execute(plan, army, device, dry_run=False)
+
+    assert device.taps == []
+    assert "skipping unsafe spell target" in caplog.text.lower()
+
+
+def test_home_executor_skips_unsafe_live_spell_target(caplog):
+    army = [ArmySlot("spell", "spell", 1, (400, 1000))]
+    device = FakeDevice(screen_size=(2400, 1080))
+    plan = BattlePlan([Action(0, "spell", "spell", (400, 950))])
+
+    with caplog.at_level(logging.WARNING):
+        Executor().execute(plan, army, device, dry_run=False)
+
+    assert device.taps == []
+    assert "skipping unsafe spell target" in caplog.text.lower()
 
 
 def test_bb_executor_early_stop_during_15s_hero_recharge_wait(caplog):
