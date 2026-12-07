@@ -44,6 +44,30 @@ BB_DEAD_CARD_MAX_SAT_P75: float = 22.0
 # Kotak artwork kartu relatif ke slot_pos (koordinat referensi 2400x1080, diskalakan).
 BB_CARD_ART_HALF_W: int = 44
 BB_CARD_ART_DY: tuple[int, int] = (-30, 60)
+BB_BATTLE_CARD_HALF_W_REF: int = 50
+BB_BATTLE_CARD_HALF_H_REF: int = 70
+
+
+def _is_safe_battlefield_point(
+    pos: Point,
+    screen_size: tuple[int, int],
+    army: list[ArmySlot],
+) -> bool:
+    """Reject off-screen targets and points inside a visible bottom army card."""
+    w, h = screen_size
+    x, y = pos
+    if not (0 <= x < w and 0 <= y < h):
+        return False
+
+    scale = h / 1080.0
+    card_half_w = BB_BATTLE_CARD_HALF_W_REF * scale
+    card_half_h = BB_BATTLE_CARD_HALF_H_REF * scale
+    return not any(
+        slot.slot_pos[1] > h * 0.75
+        and abs(x - slot.slot_pos[0]) <= card_half_w
+        and y >= slot.slot_pos[1] - card_half_h
+        for slot in army
+    )
 
 
 def _is_slot_card_alive(frame: Image | None, slot_pos: Point, profile: ScreenProfile | None = None) -> bool:
@@ -145,8 +169,13 @@ class BBExecutor:
             latest_frame_fn = lambda: getattr(should_stop_fn, "last_frame", None)  # noqa: E731
 
         executed = 0
-        started_at = clock()
         stop_failures = [0]
+        unit_deployed_at: dict[str, float] = {}
+        unit_planned_deploy_t: dict[str, int] = {}
+        unit_last_ability_at: dict[str, float] = {}
+        unit_last_ability_t: dict[str, int] = {}
+        screen_size = device.screen_size()
+        started_at = clock()
 
         for action in plan.actions:
             if action.type == "end":
@@ -159,6 +188,19 @@ class BBExecutor:
                 break
 
             target_time = started_at + action.t_ms / 1000.0
+            if action.type == "hero_ability" and action.unit is not None:
+                unit = action.unit
+                if unit in unit_deployed_at:
+                    deploy_gap = max(
+                        0.0, (action.t_ms - unit_planned_deploy_t[unit]) / 1000.0
+                    )
+                    target_time = max(target_time, unit_deployed_at[unit] + deploy_gap)
+                if unit in unit_last_ability_at:
+                    ability_gap = max(
+                        0.0, (action.t_ms - unit_last_ability_t[unit]) / 1000.0
+                    )
+                    target_time = max(target_time, unit_last_ability_at[unit] + ability_gap)
+
             if self._wait_until(
                 target_time,
                 should_stop_fn=should_stop_fn,
@@ -191,6 +233,19 @@ class BBExecutor:
                 continue
 
             if action.type == "spell":
+                if action.pos is not None and not _is_safe_battlefield_point(
+                    action.pos, screen_size, army
+                ):
+                    logger.warning(
+                        "BB stage=%d skipping unsafe %s target for %s at %s "
+                        "(screen=%s; outside battlefield or overlaps army card)",
+                        stage,
+                        action.type,
+                        action.unit,
+                        action.pos,
+                        screen_size,
+                    )
+                    continue
                 logger.warning(
                     "BB stage=%d skipping unsupported spell action at t=%d ms: unit=%s",
                     stage,
@@ -210,6 +265,19 @@ class BBExecutor:
                     )
                     continue
 
+                if action.type == "deploy" and action.pos is not None:
+                    if not _is_safe_battlefield_point(action.pos, screen_size, army):
+                        logger.warning(
+                            "BB stage=%d skipping unsafe %s target for %s at %s "
+                            "(screen=%s; outside battlefield or overlaps army card)",
+                            stage,
+                            action.type,
+                            slot.name,
+                            action.pos,
+                            screen_size,
+                        )
+                        continue
+
                 if action.type == "hero_ability" and not self._card_alive(latest_frame_fn, slot):
                     logger.info("BB stage=%d skip ability %s (kartu mati/grayscale)", stage, slot.name)
                     continue
@@ -224,6 +292,16 @@ class BBExecutor:
                         device.tap(*action.pos)
                         if idx + 1 < action.count and REPEAT_TAP_DELAY_MS > 0:
                             sleep(REPEAT_TAP_DELAY_MS / 1000.0)
+                    # Preserve the old timeline for fixed executor pauses; excess tap time is drift.
+                    expected_deploy_overhead = (
+                        max(0, SLOT_SELECT_DELAY_MS)
+                        + max(0, REPEAT_TAP_DELAY_MS) * max(0, action.count - 1)
+                    ) / 1000.0
+                    unit_deployed_at[slot.name] = clock() - expected_deploy_overhead
+                    unit_planned_deploy_t[slot.name] = action.t_ms
+                elif action.type == "hero_ability":
+                    unit_last_ability_at[slot.name] = clock()
+                    unit_last_ability_t[slot.name] = action.t_ms
 
                 executed += 1
                 logger.info(
@@ -345,6 +423,63 @@ class BBExecutor:
         markers = self._overlay_markers(plan, slots)
         for point, color in markers:
             cv2.circle(image, point, TAP_MARKER_RADIUS, color, thickness=3)
+
+        h, w = image.shape[:2]
+        labels: dict[Point, list[str]] = {}
+        deploy_count = 0
+        cannon_cart_toggles = 0
+        abbreviations = {
+            "boxer_giant": "BG",
+            "cannon_cart": "CC",
+            "battle_machine": "BM",
+            "baby_dragon": "BD",
+            "baby_dragon_2": "BD2",
+            "sneaky_archer": "SA",
+            "raged_barbarian": "RB",
+            "bomber": "Bo",
+        }
+        for action in plan.actions:
+            if action.type == "end":
+                break
+            if action.type == "deploy" and action.pos is not None:
+                slot = self._slot_for_action(action, slots)
+                if not slot.ready:
+                    continue
+                label = abbreviations.get(action.unit or "", (action.unit or "U")[:3].upper())
+                point_labels = labels.setdefault(action.pos, [])
+                if label not in point_labels:
+                    point_labels.append(label)
+                deploy_count += action.count
+            elif action.type == "hero_ability" and action.unit == "cannon_cart":
+                cannon_cart_toggles += 1
+
+        for point, point_labels in labels.items():
+            label = "/".join(point_labels)
+            text_size, _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.65, 1)
+            x = max(3, min(point[0] + 12, w - text_size[0] - 3))
+            y = max(text_size[1] + 3, min(point[1] - 12, h - 3))
+            cv2.putText(
+                image, label, (x, y), cv2.FONT_HERSHEY_SIMPLEX, 0.65,
+                (0, 0, 0), thickness=3, lineType=cv2.LINE_AA,
+            )
+            cv2.putText(
+                image, label, (x, y), cv2.FONT_HERSHEY_SIMPLEX, 0.65,
+                (255, 255, 255), thickness=1, lineType=cv2.LINE_AA,
+            )
+
+        summary = f"Deploy: {deploy_count} | CC toggles: {cannon_cart_toggles}"
+        summary_size, _ = cv2.getTextSize(summary, cv2.FONT_HERSHEY_SIMPLEX, 0.5, 1)
+        summary_x = max(4, w - summary_size[0] - 14)
+        summary_y = int(h * 0.23)
+        summary_y = min(max(summary_size[1] + 4, summary_y), h - 4)
+        cv2.putText(
+            image, summary, (summary_x, summary_y), cv2.FONT_HERSHEY_SIMPLEX, 0.5,
+            (0, 0, 0), thickness=3, lineType=cv2.LINE_AA,
+        )
+        cv2.putText(
+            image, summary, (summary_x, summary_y), cv2.FONT_HERSHEY_SIMPLEX, 0.5,
+            (255, 255, 255), thickness=1, lineType=cv2.LINE_AA,
+        )
 
         self.debug_out.mkdir(parents=True, exist_ok=True)
         output = self.debug_out / (overlay_name or f"bb_stage{stage}_overlay.png")

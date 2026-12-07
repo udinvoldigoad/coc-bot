@@ -18,6 +18,30 @@ from .config import (
 logger = logging.getLogger(__name__)
 
 EARLY_STOP_POLL_S: float = 1.0
+_BATTLE_CARD_HALF_W_REF: int = 50
+_BATTLE_CARD_HALF_H_REF: int = 70
+
+
+def _is_safe_battlefield_point(
+    pos: Point,
+    screen_size: tuple[int, int],
+    army: list[ArmySlot],
+) -> bool:
+    """Reject off-screen targets and points inside a visible bottom army card."""
+    w, h = screen_size
+    x, y = pos
+    if not (0 <= x < w and 0 <= y < h):
+        return False
+
+    scale = h / 1080.0
+    card_half_w = _BATTLE_CARD_HALF_W_REF * scale
+    card_half_h = _BATTLE_CARD_HALF_H_REF * scale
+    return not any(
+        slot.slot_pos[1] > h * 0.75
+        and abs(x - slot.slot_pos[0]) <= card_half_w
+        and y >= slot.slot_pos[1] - card_half_h
+        for slot in army
+    )
 
 
 class Executor:
@@ -72,6 +96,7 @@ class Executor:
         hero_deployed_at: dict[str, float] = {}
         hero_planned_t: dict[str, int] = {}
 
+        screen_size = device.screen_size()
         started_at = clock_fn()
         for action in plan.actions:
             if action.type == "end":
@@ -101,6 +126,17 @@ class Executor:
                 if not slot.ready:
                     logger.info("Skipping action for not-ready slot %s", slot.name)
                     continue
+                if action.type in ("deploy", "spell") and action.pos is not None:
+                    if not _is_safe_battlefield_point(action.pos, screen_size, army):
+                        logger.warning(
+                            "Skipping unsafe %s target for %s at %s "
+                            "(screen=%s; outside battlefield or overlaps army card)",
+                            action.type,
+                            slot.name,
+                            action.pos,
+                            screen_size,
+                        )
+                        continue
                 device.tap(*slot.slot_pos)
                 if action.type in ("deploy", "spell"):
                     if SLOT_SELECT_DELAY_MS > 0:
