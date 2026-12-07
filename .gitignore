@@ -4,3 +4,5 @@ __pycache__/
 .pytest_cache/
 .env
 debug_out/
+ui/frontend/node_modules/
+ui/static/
