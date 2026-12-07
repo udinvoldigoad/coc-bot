@@ -1,0 +1,117 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --color-obsidian: #0B0D10;
+  --color-panel: #111419;
+  --color-elevated: #171B22;
+  --color-hover: #1D222B;
+  --color-line: #232933;
+  --color-line-hover: #313A47;
+
+  --color-ink: #F1F5F9;
+  --color-ink-secondary: #94A3B8;
+  --color-ink-muted: #64748B;
+
+  --color-gold: #D9A441;
+  --color-gold-hover: #E5B65B;
+
+  --color-emerald-signal: #22C55E;
+  --color-amber-signal: #F59E0B;
+  --color-crimson-signal: #EF4444;
+  --color-steel-signal: #38BDF8;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    min-height: 100dvh;
+    background-color: #0B0D10;
+    color: #F1F5F9;
+    font-family: var(--font-sans);
+  }
+
+  * {
+    border-color: #232933;
+  }
+
+  /* Crisp engineering scrollbars */
+  ::-webkit-scrollbar {
+    width: 7px;
+    height: 7px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: #0B0D10;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: #232933;
+    border-radius: 3px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: #313A47;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle tactical viewfinder corner brackets (1px forged gold ticks) */
+.tactical-frame {
+  position: relative;
+}
+
+.tactical-frame::before,
+.tactical-frame::after,
+.tactical-frame-inner::before,
+.tactical-frame-inner::after {
+  content: "";
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  pointer-events: none;
+  z-index: 10;
+  border-color: rgba(217, 164, 65, 0.72);
+}
+
+.tactical-frame::before {
+  top: -1px;
+  left: -1px;
+  border-top: 1.5px solid rgba(217, 164, 65, 0.72);
+  border-left: 1.5px solid rgba(217, 164, 65, 0.72);
+}
+
+.tactical-frame::after {
+  top: -1px;
+  right: -1px;
+  border-top: 1.5px solid rgba(217, 164, 65, 0.72);
+  border-right: 1.5px solid rgba(217, 164, 65, 0.72);
+}
+
+.tactical-frame-inner::before {
+  bottom: -1px;
+  left: -1px;
+  border-bottom: 1.5px solid rgba(217, 164, 65, 0.72);
+  border-left: 1.5px solid rgba(217, 164, 65, 0.72);
+}
+
+.tactical-frame-inner::after {
+  bottom: -1px;
+  right: -1px;
+  border-bottom: 1.5px solid rgba(217, 164, 65, 0.72);
+  border-right: 1.5px solid rgba(217, 164, 65, 0.72);
+}
+
+/* Subtle tactical grid texture for empty viewport only */
+.tactical-grid-bg {
+  background-image:
+    linear-gradient(to right, rgba(35, 41, 51, 0.32) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(35, 41, 51, 0.32) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
