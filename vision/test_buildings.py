@@ -253,6 +253,7 @@ def test_production_approved_buildings_stay_out_of_hud(path):
     if not vision.buildings.templates:
         pytest.skip('Building templates await explicit user approval.')
     base=vision.analyze_base(read_image(path))
+    assert len(base.defenses)<=4
     found=base.defenses+([base.town_hall] if base.town_hall else [])
     # Reference masks mirrored from strategy HUD_MASK_REF, all original fixtures.
     for detection in found:
@@ -460,3 +461,59 @@ def test_town_hall_approval_does_not_change_air_defense_holdout(tmp_path,monkeyp
     assert ad_after['approved_ad_template_count']==14
     assert 'base_006.png' in ad_after['ad_template_sources']
     assert ad_after['holdout_fixture_sources']==['base_005.png','base_007.png']
+
+
+def test_t60_new_templates_strictly_non_holdout_and_signed():
+    labels=load_labels(config.TEMPLATE_DIR)
+    t60_records=[r for r in labels['templates']
+                 if r.get('origin')=='auto_buildings' and r.get('building_review_id',0)>=24]
+    assert len(t60_records)==13
+    holdout_names={'base_005.png','base_006.png','base_007.png'}
+    for record in t60_records:
+        assert record['approved'] is True
+        assert record['source'].split('/')[-1] not in holdout_names
+        assert record['approved_signature']==building_signature(record)
+        path=config.TEMPLATE_DIR/record['path']
+        assert hashlib.sha256(path.read_bytes()).hexdigest()==record['sha256']
+        crop=read_image(path)
+        assert crop.shape[0]<=140 and crop.shape[1]<=140
+
+
+def test_t60_strict_oos_and_full_holdout_recall_zero_fp():
+    from vision.boundary import analyze_boundary
+    from vision.tools.audit_buildings import score_centers
+    provisional=json.loads((config.TEMPLATE_DIR/'buildings_holdout_provisional.json').read_text())
+    holdout_names={'base_005.png','base_006.png','base_007.png'}
+    expected_th={'base_005.png':(1192,492),'base_006.png':(1165,475),'base_007.png':(1197,498)}
+
+    full_matcher=BuildingMatcher(config.TEMPLATE_DIR)
+    oos_matcher=BuildingMatcher(config.TEMPLATE_DIR)
+    oos_pairs=[(t,r) for t,r in zip(oos_matcher.templates,oos_matcher.records)
+               if r['source'].split('/')[-1] not in holdout_names]
+    oos_matcher.templates=[t for t,_ in oos_pairs]
+    oos_matcher.records=[r for _,r in oos_pairs]
+    oos_matcher._scaled_cache.clear()
+
+    oos_tp=oos_fp=oos_fn=0
+    full_tp=full_fp=full_fn=0
+    for fixture in provisional['fixtures']:
+        name=fixture['source']
+        image=read_image(config.FIXTURE_DIR/'bases'/name)
+        profile=ScreenProfile(image.shape[1::-1])
+        _,_,_,center=analyze_boundary(image,profile)
+        centers=[b['center'] for b in fixture['buildings'] if b['label']=='AirDefense']
+
+        th_oos,ads_oos=oos_matcher.find(image,profile,center)
+        sc_oos=score_centers(ads_oos,centers,config.BUILDING_EVAL_CENTER_TOLERANCE)
+        oos_tp+=sc_oos['tp']; oos_fp+=sc_oos['fp']; oos_fn+=sc_oos['fn']
+        assert th_oos is not None and th_oos.label=='TownHall10'
+        tx,ty=expected_th[name]
+        assert (th_oos.bbox.center[0]-tx)**2+(th_oos.bbox.center[1]-ty)**2<=35**2
+
+        th_full,ads_full=full_matcher.find(image,profile,center)
+        sc_full=score_centers(ads_full,centers,config.BUILDING_EVAL_CENTER_TOLERANCE)
+        full_tp+=sc_full['tp']; full_fp+=sc_full['fp']; full_fn+=sc_full['fn']
+        assert th_full is not None and th_full.label=='TownHall10'
+
+    assert oos_fp==0 and oos_tp>=11 and oos_tp/(oos_tp+oos_fn)>=0.90
+    assert (full_tp,full_fp,full_fn)==(12,0,0)
