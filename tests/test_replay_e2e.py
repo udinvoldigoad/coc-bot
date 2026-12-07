@@ -78,7 +78,7 @@ def _strategy(llm):
     ("base_001.png", 9),
     ("base_006.png", 10),
     ("base_010.png", 11),
-    ("base_005.png", None),
+    ("base_005.png", 10),
 ], ids=lambda case: case[0])
 def analyzed_fixture(request):
     name, level = request.param
